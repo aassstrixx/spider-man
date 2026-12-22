@@ -6,6 +6,8 @@ export interface Prim {
   bone: string;
   dist(x: number, y: number, z: number): number;
   k: number; // smooth-union radius
+  /** 'sub' carves this shape out of everything listed before it */
+  op?: 'sub';
   min: Vec3;
   max: Vec3;
 }
@@ -50,8 +52,13 @@ export function fieldDist(prims: Prim[], x: number, y: number, z: number): numbe
     const { min, max } = p;
     if (x < min[0] - 0.03 || x > max[0] + 0.03 || y < min[1] - 0.03 || y > max[1] + 0.03 || z < min[2] - 0.03 || z > max[2] + 0.03) continue;
     const e = p.dist(x, y, z);
-    const h = Math.max(p.k - Math.abs(d - e), 0) / p.k;
-    d = Math.min(d, e) - h * h * p.k * 0.25;
+    if (p.op === 'sub') {
+      const h = Math.max(p.k - Math.abs(d + e), 0) / p.k;
+      d = Math.max(d, -e) + h * h * p.k * 0.25;
+    } else {
+      const h = Math.max(p.k - Math.abs(d - e), 0) / p.k;
+      d = Math.min(d, e) - h * h * p.k * 0.25;
+    }
   }
   return d;
 }
@@ -66,8 +73,16 @@ export function surfaceNets(prims: Prim[], voxel: number): RawMesh {
   for (let i = 0; i < 3; i++) lo[i] -= voxel;
   const [nx, ny, nz] = n;
   const field = new Float32Array(nx * ny * nz);
-  for (let k = 0; k < nz; k++) for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++)
-    field[i + nx * (j + ny * k)] = fieldDist(prims, lo[0] + i * voxel, lo[1] + j * voxel, lo[2] + k * voxel);
+  // evaluate in blocks: each block only tests the shapes that can reach it
+  const B = 8, reach = (B * voxel * Math.sqrt(3)) / 2;
+  for (let bk = 0; bk < nz; bk += B) for (let bj = 0; bj < ny; bj += B) for (let bi = 0; bi < nx; bi += B) {
+    const a = [lo[0] + bi * voxel, lo[1] + bj * voxel, lo[2] + bk * voxel];
+    const near = prims.filter((p) => p.min.every((m, c) => m - 0.03 <= a[c] + B * voxel) && p.max.every((m, c) => m + 0.03 >= a[c]));
+    const mid = near.length ? fieldDist(near, a[0] + (B * voxel) / 2, a[1] + (B * voxel) / 2, a[2] + (B * voxel) / 2) : 1e3;
+    const skip = Math.abs(mid) > reach * 1.8 + 0.008;
+    for (let k = bk; k < Math.min(nz, bk + B); k++) for (let j = bj; j < Math.min(ny, bj + B); j++) for (let i = bi; i < Math.min(nx, bi + B); i++)
+      field[i + nx * (j + ny * k)] = skip ? mid : fieldDist(near, lo[0] + i * voxel, lo[1] + j * voxel, lo[2] + k * voxel);
+  }
 
   const vid = new Int32Array(nx * ny * nz).fill(-1);
   const positions: number[] = [];
@@ -162,37 +177,214 @@ export function cluster(mesh: RawMesh, cell: number): RawMesh {
   return { positions, indices };
 }
 
-/** [y, halfWidth, halfDepth, zCentre] */
-export type Section = [number, number, number, number];
+/** Turns a union shape into a carving one (see Prim.op). */
+export const carve = (p: Prim): Prim => ({ ...p, op: 'sub' });
+
+/** [s, halfWidth(e1), radius(+e2), radius(-e2), offset(e1), offset(e2), squareness] */
+export type Station = [number, number, number, number, number, number, number];
 
 /**
- * Lofted elliptical cross-sections: gives exact control over a torso silhouette.
- * Only the sections between y0 and y1 are used, so one profile can be split per bone.
+ * A spline tube: smoothly interpolated (super)elliptical cross-sections along one
+ * axis. One tube per limb segment gives clean anatomy without the creases that a
+ * chain of tapered capsules leaves behind.
  */
-export function loft(bone: string, sections: Section[], y0: number, y1: number, k = 0.002): Prim {
-  const at = (y: number): Section => {
-    let i = 0;
-    while (i < sections.length - 2 && y > sections[i + 1][0]) i++;
-    const p0 = sections[Math.max(0, i - 1)], p1 = sections[i], p2 = sections[i + 1], p3 = sections[Math.min(sections.length - 1, i + 2)];
-    const t = Math.max(0, Math.min(1, (y - p1[0]) / (p2[0] - p1[0])));
-    // Catmull-Rom so the outline has no kinks at the control sections
-    const c = (j: number) => 0.5 * (2 * p1[j] + (p2[j] - p0[j]) * t + (2 * p0[j] - 5 * p1[j] + 4 * p2[j] - p3[j]) * t * t + (3 * p1[j] - p0[j] - 3 * p2[j] + p3[j]) * t * t * t);
-    return [y, c(1), c(2), c(3)];
-  };
-  const W = Math.max(...sections.map((s) => s[1])) + 0.03;
-  const D = Math.max(...sections.map((s) => s[2] + Math.abs(s[3]))) + 0.03;
+export function tube(bone: string, origin: Vec3, u: Vec3, e1: Vec3, e2: Vec3, st: Station[], k = 0.004): Prim {
+  const s0 = st[0][0], s1 = st[st.length - 1][0];
+  const N = 256;
+  const lut = new Float64Array((N + 1) * 6);
+  for (let c = 1; c < 7; c++) {
+    // monotone cubic so radii never overshoot between stations
+    const n = st.length;
+    const d = st.slice(0, -1).map((a, i) => (st[i + 1][c] - a[c]) / (st[i + 1][0] - a[0]));
+    const m = st.map((_, i) => (i === 0 ? d[0] : i === n - 1 ? d[n - 2] : d[i - 1] * d[i] <= 0 ? 0 : (2 * d[i - 1] * d[i]) / (d[i - 1] + d[i])));
+    for (let j = 0; j <= N; j++) {
+      const s = s0 + ((s1 - s0) * j) / N;
+      let i = 0;
+      while (i < n - 2 && s > st[i + 1][0]) i++;
+      const h = st[i + 1][0] - st[i][0], t = (s - st[i][0]) / h, t2 = t * t, t3 = t2 * t;
+      lut[j * 6 + c - 1] = (2 * t3 - 3 * t2 + 1) * st[i][c] + (t3 - 2 * t2 + t) * h * m[i] + (-2 * t3 + 3 * t2) * st[i + 1][c] + (t3 - t2) * h * m[i + 1];
+    }
+  }
+  const min: Vec3 = [1e9, 1e9, 1e9], max: Vec3 = [-1e9, -1e9, -1e9];
+  for (const a of st) {
+    const R = Math.max(a[1], a[2], a[3]) + k + 0.004;
+    for (let i = 0; i < 3; i++) {
+      const c = origin[i] + u[i] * a[0] + e1[i] * a[4] + e2[i] * a[5];
+      min[i] = Math.min(min[i], c - R); max[i] = Math.max(max[i], c + R);
+    }
+  }
   return {
-    bone, k,
-    min: [-W, y0 - 0.03, -D],
-    max: [W, y1 + 0.03, D],
+    bone, k, min, max,
     dist(x, y, z) {
-      const [, a, b, zc] = at(Math.max(y0, Math.min(y1, y)));
-      const pz = z - zc;
-      const q = Math.hypot(x / a, pz / b);
-      const g = Math.hypot(x / (a * a), pz / (b * b));
-      const side = g === 0 ? -Math.min(a, b) : (q * (q - 1)) / g;
-      const cap = Math.max(y0 - y, y - y1);
-      return cap > 0 ? Math.hypot(Math.max(side, 0), cap) : Math.max(side, cap);
+      const rx = x - origin[0], ry = y - origin[1], rz = z - origin[2];
+      const s = rx * u[0] + ry * u[1] + rz * u[2];
+      const f = Math.max(0, Math.min(N, ((s - s0) / (s1 - s0)) * N));
+      const j = Math.min(N - 1, f | 0), t = f - j, o = j * 6;
+      const at = (c: number) => lut[o + c] + (lut[o + 6 + c] - lut[o + c]) * t;
+      const lx = rx * e1[0] + ry * e1[1] + rz * e1[2] - at(3);
+      const ly = rx * e2[0] + ry * e2[1] + rz * e2[2] - at(4);
+      const a = at(0), b = ly >= 0 ? at(1) : at(2), n = at(5);
+      const px = Math.abs(lx) / a, py = Math.abs(ly) / b;
+      const q = Math.pow(Math.pow(px, n) + Math.pow(py, n), 1 / n);
+      let d = -Math.min(a, b);
+      if (q > 1e-3) {
+        const g = Math.pow(q, 1 - n) * Math.hypot(Math.pow(px, n - 1) / a, Math.pow(py, n - 1) / b);
+        if (g > 1e-6) d = Math.max(-Math.min(a, b), (q - 1) / g);
+      }
+      const cap = Math.max(s0 - s, s - s1);
+      return cap > 0 ? Math.hypot(Math.max(d, 0), cap) : Math.max(d, cap);
     },
   };
+}
+
+/** Pull vertices back onto the exact isosurface (removes voxel stair-stepping). */
+export function project(mesh: RawMesh, prims: Prim[], limit: number, iterations = 2): void {
+  const e = 0.0006, p = mesh.positions;
+  for (let it = 0; it < iterations; it++) for (let i = 0; i < p.length; i += 3) {
+    const x = p[i], y = p[i + 1], z = p[i + 2];
+    const d = fieldDist(prims, x, y, z);
+    const gx = (fieldDist(prims, x + e, y, z) - fieldDist(prims, x - e, y, z)) / (2 * e);
+    const gy = (fieldDist(prims, x, y + e, z) - fieldDist(prims, x, y - e, z)) / (2 * e);
+    const gz = (fieldDist(prims, x, y, z + e) - fieldDist(prims, x, y, z - e)) / (2 * e);
+    const g2 = gx * gx + gy * gy + gz * gz;
+    if (g2 < 0.05) continue;
+    let k = d / g2;
+    const step = Math.abs(k) * Math.sqrt(g2);
+    if (step > limit) k *= limit / step;
+    p[i] = x - gx * k; p[i + 1] = y - gy * k; p[i + 2] = z - gz * k;
+  }
+}
+
+/**
+ * Quadric edge-collapse decimation. `maxEdge` keeps enough vertices where the
+ * surface has to bend with a joint even though it is flat in the bind pose.
+ */
+export function simplify(mesh: RawMesh, target: number, maxEdge: (x: number, y: number, z: number) => number): RawMesh {
+  const P = mesh.positions.slice();
+  const count = P.length / 3;
+  const tris = mesh.indices.slice();
+  const alive = new Uint8Array(tris.length / 3).fill(1);
+  const faces: Set<number>[] = Array.from({ length: count }, () => new Set<number>());
+  const Q = new Float64Array(count * 10);
+  const version = new Int32Array(count);
+
+  const normal = (a: number[], b: number[], c: number[]) => {
+    const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
+    return [uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx];
+  };
+  const at = (i: number) => [P[i * 3], P[i * 3 + 1], P[i * 3 + 2]];
+  let live = 0;
+  for (let t = 0; t < alive.length; t++) {
+    const [a, b, c] = [tris[t * 3], tris[t * 3 + 1], tris[t * 3 + 2]];
+    const n = normal(at(a), at(b), at(c));
+    const l = Math.hypot(n[0], n[1], n[2]);
+    live++;
+    faces[a].add(t); faces[b].add(t); faces[c].add(t);
+    if (l < 1e-14) continue;
+    const nx = n[0] / l, ny = n[1] / l, nz = n[2] / l, d = -(nx * P[a * 3] + ny * P[a * 3 + 1] + nz * P[a * 3 + 2]), w = l;
+    const q = [nx * nx, nx * ny, nx * nz, nx * d, ny * ny, ny * nz, ny * d, nz * nz, nz * d, d * d];
+    for (const v of [a, b, c]) for (let k = 0; k < 10; k++) Q[v * 10 + k] += q[k] * w;
+  }
+
+  interface Edge { cost: number; a: number; b: number; va: number; vb: number; x: number; y: number; z: number }
+  const heap: Edge[] = [];
+  const push = (e: Edge) => {
+    heap.push(e);
+    let i = heap.length - 1;
+    while (i > 0) {
+      const up = (i - 1) >> 1;
+      if (heap[up].cost <= e.cost) break;
+      heap[i] = heap[up]; i = up;
+    }
+    heap[i] = e;
+  };
+  const pop = (): Edge => {
+    const top = heap[0], last = heap.pop()!;
+    if (heap.length) {
+      let i = 0;
+      for (;;) {
+        let c = i * 2 + 1;
+        if (c >= heap.length) break;
+        if (c + 1 < heap.length && heap[c + 1].cost < heap[c].cost) c++;
+        if (heap[c].cost >= last.cost) break;
+        heap[i] = heap[c]; i = c;
+      }
+      heap[i] = last;
+    }
+    return top;
+  };
+  const consider = (a: number, b: number) => {
+    const q = Array.from({ length: 10 }, (_, k) => Q[a * 10 + k] + Q[b * 10 + k]);
+    const err = (x: number, y: number, z: number) =>
+      q[0] * x * x + 2 * q[1] * x * y + 2 * q[2] * x * z + 2 * q[3] * x + q[4] * y * y + 2 * q[5] * y * z + 2 * q[6] * y + q[7] * z * z + 2 * q[8] * z + q[9];
+    const pa = at(a), pb = at(b);
+    const mid = [(pa[0] + pb[0]) / 2, (pa[1] + pb[1]) / 2, (pa[2] + pb[2]) / 2];
+    // tiny length term keeps flat areas evenly spread instead of slivered
+    const len2 = (pa[0] - pb[0]) ** 2 + (pa[1] - pb[1]) ** 2 + (pa[2] - pb[2]) ** 2;
+    let best = mid, cost = err(mid[0], mid[1], mid[2]);
+    for (const c of [pa, pb]) { const e = err(c[0], c[1], c[2]); if (e < cost) { cost = e; best = c; } }
+    push({ cost: Math.max(0, cost) + len2 * len2 * 0.02, a, b, va: version[a], vb: version[b], x: best[0], y: best[1], z: best[2] });
+  };
+  const neighbours = (v: number) => {
+    const out = new Set<number>();
+    for (const t of faces[v]) for (let k = 0; k < 3; k++) if (tris[t * 3 + k] !== v) out.add(tris[t * 3 + k]);
+    return out;
+  };
+  for (let i = 0; i < count; i++) for (const j of neighbours(i)) if (j > i) consider(i, j);
+
+  while (live > target && heap.length) {
+    const e = pop();
+    if (e.va !== version[e.a] || e.vb !== version[e.b]) continue;
+    const { a, b } = e;
+    const na = neighbours(a), nb = neighbours(b);
+    let shared = 0;
+    for (const v of na) if (nb.has(v)) shared++;
+    if (shared !== 2) continue;
+    const limit = maxEdge(e.x, e.y, e.z) ** 2;
+    let ok = true;
+    for (const set of [na, nb]) for (const v of set) {
+      if (v === a || v === b) continue;
+      if ((P[v * 3] - e.x) ** 2 + (P[v * 3 + 1] - e.y) ** 2 + (P[v * 3 + 2] - e.z) ** 2 > limit) { ok = false; break; }
+    }
+    if (!ok) continue;
+    for (const [v, other] of [[a, b], [b, a]]) {
+      for (const t of faces[v]) {
+        const ids = [tris[t * 3], tris[t * 3 + 1], tris[t * 3 + 2]];
+        if (ids.includes(other)) continue;
+        const before = normal(at(ids[0]), at(ids[1]), at(ids[2]));
+        const moved = ids.map((i) => (i === v ? [e.x, e.y, e.z] : at(i)));
+        const after = normal(moved[0], moved[1], moved[2]);
+        const dot = before[0] * after[0] + before[1] * after[1] + before[2] * after[2];
+        if (dot <= 0.3 * Math.hypot(before[0], before[1], before[2]) * Math.hypot(after[0], after[1], after[2])) { ok = false; break; }
+      }
+      if (!ok) break;
+    }
+    if (!ok) continue;
+    P[a * 3] = e.x; P[a * 3 + 1] = e.y; P[a * 3 + 2] = e.z;
+    for (let k = 0; k < 10; k++) Q[a * 10 + k] += Q[b * 10 + k];
+    for (const t of [...faces[b]]) {
+      const ids = [tris[t * 3], tris[t * 3 + 1], tris[t * 3 + 2]];
+      if (ids.includes(a)) {
+        alive[t] = 0; live--;
+        for (const v of ids) faces[v].delete(t);
+      } else {
+        tris[t * 3 + ids.indexOf(b)] = a;
+        faces[b].delete(t); faces[a].add(t);
+      }
+    }
+    version[a]++; version[b]++;
+    for (const v of neighbours(a)) consider(a, v);
+  }
+
+  const remap = new Int32Array(count).fill(-1);
+  const positions: number[] = [], indices: number[] = [];
+  for (let t = 0; t < alive.length; t++) {
+    if (!alive[t]) continue;
+    for (let k = 0; k < 3; k++) {
+      const v = tris[t * 3 + k];
+      if (remap[v] < 0) { remap[v] = positions.length / 3; positions.push(P[v * 3], P[v * 3 + 1], P[v * 3 + 2]); }
+      indices.push(remap[v]);
+    }
+  }
+  return { positions, indices };
 }

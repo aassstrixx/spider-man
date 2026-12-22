@@ -1,32 +1,12 @@
 // Builds skinned humanoid geometry for the game's original characters.
 import { BONES, BONE_INDEX, HAND_END_L, bonePos, type Vec3 } from '../src/character/rig';
-import { cone, ellipsoid, loft, surfaceNets, smooth, cluster, fieldDist, type Prim, type RawMesh, type Section } from './sdf';
+import { cone, ellipsoid, surfaceNets, smooth, cluster, fieldDist, type Prim, type RawMesh } from './sdf';
 
 export interface Build { girth: number; shoulders: number; legs: number; /** cap on the upper-thigh radius */ hip?: number }
 
 const add = (a: Vec3, x: number, y: number, z: number): Vec3 => [a[0] + x, a[1] + y, a[2] + z];
 const lerp3 = (a: Vec3, b: Vec3, t: number): Vec3 => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 const side = (p: Vec3, s: number): Vec3 => [p[0] * s, p[1], p[2]];
-
-/** extra muscle masses for the athletic hero build */
-export function musclePrims(): Prim[] {
-  const out: Prim[] = [];
-  for (const s of [1, -1]) {
-    const sfx = s > 0 ? 'L' : 'R';
-    const sho = side(bonePos('upperArmL'), s), elb = side(bonePos('foreArmL'), s);
-    const hip = side(bonePos('thighL'), s), knee = side(bonePos('shinL'), s), ank = side(bonePos('footL'), s);
-    out.push(
-      ellipsoid('chest', [0.068 * s, 1.335, 0.072], [0.07, 0.048, 0.036], 0.014), // pectoral
-      ellipsoid('chest', [0.098 * s, 1.25, -0.03], [0.062, 0.1, 0.06], 0.03), // lats
-      ellipsoid(`upperArm${sfx}`, add(sho, 0.004 * s, -0.03, 0.002), [0.052, 0.068, 0.056], 0.012), // deltoid
-      ellipsoid(`upperArm${sfx}`, add(lerp3(sho, elb, 0.55), 0, 0, 0.016), [0.037, 0.058, 0.037], 0.012), // biceps
-      ellipsoid(`thigh${sfx}`, add(lerp3(hip, knee, 0.45), 0.004 * s, 0, 0.024), [0.052, 0.125, 0.052], 0.018), // quadriceps
-      ellipsoid(`shin${sfx}`, add(lerp3(knee, ank, 0.28), 0, 0, -0.028), [0.038, 0.085, 0.038], 0.014), // calf
-    );
-    for (let i = 0; i < 3; i++) out.push(ellipsoid(i < 2 ? 'spine' : 'hips', [0.031 * s, 1.185 - i * 0.063, 0.081 - i * 0.002], [0.029, 0.027, 0.022], 0.009)); // abdominals
-  }
-  return out;
-}
 
 export function facePrims(): Prim[] {
   return [
@@ -76,50 +56,6 @@ export function bodyPrims(b: Build, features = true): Prim[] {
       cone(`foot${sfx}`, add(ank, 0, 0.035, 0), add(ank, 0, -0.02, 0.0), 0.046, 0.05, 0.012),
       cone(`foot${sfx}`, [ank[0], 0.047, -0.04], [ank[0] + 0.004 * s, 0.043, 0.075], 0.047, 0.047, 0.025, 1.1, 1),
       cone(`toe${sfx}`, [ank[0] + 0.004 * s, 0.043, 0.075], [ank[0] + 0.006 * s, 0.038, 0.132], 0.047, 0.037, 0.018, 1.12, 1),
-    );
-  }
-  return out;
-}
-
-/** Lean young male anatomy, about seven and a half heads tall. */
-export function leanPrims(features: boolean): Prim[] {
-  const torso: Section[] = [
-    [0.865, 0.085, 0.064, -0.006], [0.905, 0.134, 0.086, -0.012], [0.955, 0.149, 0.096, -0.014], [1.02, 0.137, 0.088, -0.006],
-    [1.095, 0.127, 0.083, 0.0], [1.17, 0.134, 0.087, 0.001], [1.25, 0.149, 0.097, -0.002], [1.33, 0.162, 0.101, -0.006],
-    [1.39, 0.166, 0.094, -0.011], [1.44, 0.142, 0.079, -0.017], [1.48, 0.084, 0.064, -0.018], [1.515, 0.05, 0.05, -0.012],
-  ];
-  const out: Prim[] = [
-    loft('hips', torso, 0.865, 1.05), loft('spine', torso, 1.03, 1.21), loft('chest', torso, 1.19, 1.515),
-    // neck and the slope of the trapezius
-    cone('neck', [0, 1.45, -0.016], [0, 1.585, -0.002], 0.056, 0.049, 0.022),
-    // head: cranium, face and a youthful jaw
-    ellipsoid('head', [0, 1.675, -0.004], [0.091, 0.108, 0.104], 0.02),
-    ellipsoid('head', [0, 1.635, 0.022], [0.074, 0.072, 0.082], 0.03),
-    ellipsoid('head', [0, 1.595, 0.062], [0.033, 0.026, 0.032], 0.028),
-    ...(features ? facePrims() : []),
-  ];
-  for (const s of [1, -1]) {
-    const S = s > 0 ? 'L' : 'R';
-    const sho = side(bonePos('upperArmL'), s), elb = side(bonePos('foreArmL'), s), wr = side(bonePos('handL'), s);
-    const hip = side(bonePos('thighL'), s), knee = side(bonePos('shinL'), s), ank = side(bonePos('footL'), s);
-    out.push(
-      cone('chest', [0.028 * s, 1.505, -0.022], [0.155 * s, 1.437, -0.016], 0.03, 0.033, 0.04), // trapezius
-      ellipsoid('chest', [0.064 * s, 1.34, 0.05], [0.072, 0.052, 0.042], 0.04), // soft chest
-      ellipsoid(`upperArm${S}`, add(sho, -0.004 * s, -0.022, 0), [0.052, 0.07, 0.05], 0.034), // shoulder
-      // consecutive limb segments use a tiny blend radius, otherwise joints swell into beads
-      cone(`upperArm${S}`, sho, lerp3(sho, elb, 0.55), 0.044, 0.039, 0.003),
-      cone(`upperArm${S}`, lerp3(sho, elb, 0.55), elb, 0.039, 0.0325, 0.003),
-      cone(`foreArm${S}`, elb, lerp3(elb, wr, 0.28), 0.0325, 0.0355, 0.003),
-      cone(`foreArm${S}`, lerp3(elb, wr, 0.28), wr, 0.0355, 0.0225, 0.003),
-      ellipsoid('hips', [0.062 * s, 0.928, -0.048], [0.072, 0.078, 0.062], 0.04), // glutes
-      cone(`thigh${S}`, add(hip, -0.006 * s, 0.012, -0.004), lerp3(hip, knee, 0.42), 0.072, 0.061, 0.035),
-      cone(`thigh${S}`, lerp3(hip, knee, 0.42), knee, 0.061, 0.0435, 0.003),
-      cone(`shin${S}`, knee, add(lerp3(knee, ank, 0.3), 0, 0, -0.008), 0.0435, 0.0455, 0.003),
-      cone(`shin${S}`, add(lerp3(knee, ank, 0.3), 0, 0, -0.008), add(ank, 0, 0.03, -0.004), 0.0455, 0.029, 0.003),
-      // foot: ankle, heel, instep and a low toe box
-      cone(`foot${S}`, add(ank, 0, 0.04, -0.004), add(ank, 0, -0.022, -0.006), 0.03, 0.038, 0.02),
-      cone(`foot${S}`, [ank[0], 0.042, -0.042], [ank[0] + 0.003 * s, 0.044, 0.055], 0.04, 0.04, 0.025),
-      cone(`toe${S}`, [ank[0] + 0.003 * s, 0.037, 0.055], [ank[0] + 0.007 * s, 0.028, 0.128], 0.037, 0.028, 0.022, 1.2, 1),
     );
   }
   return out;

@@ -1,26 +1,46 @@
 <!doctype html><html><body style="margin:0;background:#cfc8b8"><script type="module">
+// Pose viewer using the game's own character materials.
+// ?poses=clip:t:yaw,...  &m=hero|echo|grunt|brute  &face=1  &bg=night
+//   &frame=head|hand|torso|feet|full (single close-up framing per pose)
+//   &bg=sunset|night|grey  &aim=R (aim that arm up, as the rope does)  &pitch=0.9 (look down on the figure)
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { Character, loadCharacters } from '../src/character/CharacterModel.ts';
 const q = new URLSearchParams(location.search);
 const poses = (q.get('poses') || 'idle:0:0,idle:0:1.57,idle:0:3.14,run:0.2:1.57').split(',');
 const W = innerWidth, H = innerHeight;
+await loadCharacters(() => {});
 const r = new THREE.WebGLRenderer({ antialias: true }); r.setSize(W, H); document.body.appendChild(r.domElement);
-const scene = new THREE.Scene(); scene.background = new THREE.Color('#b9b2a4');
-scene.add(new THREE.HemisphereLight('#ffffff', '#555566', 2.2)); const d = new THREE.DirectionalLight('#fff', 1.8); d.position.set(2, 3, 4); scene.add(d);
-const head = q.get('head');
+const bg = q.get('bg') || 'sunset';
+const scene = new THREE.Scene();
+const LOOKS = {
+  sunset: { back: '#e8905a', sky: '#b48ad0', ground: '#8a4a52', hemi: 1.1, sun: '#ffb060', power: 2.2, from: [-0.6, 0.35, 0.5] },
+  night: { back: '#1d2555', sky: '#7488e0', ground: '#5a3466', hemi: 1.15, sun: '#9fb6ff', power: 1.35, from: [-0.35, 0.56, 0.62] },
+  grey: { back: '#b9b2a4', sky: '#ffffff', ground: '#555566', hemi: 1.6, sun: '#ffffff', power: 1.8, from: [0.3, 0.5, 0.7] },
+};
+const look = LOOKS[bg];
+scene.background = new THREE.Color(look.back);
+scene.add(new THREE.HemisphereLight(look.sky, look.ground, look.hemi));
+const sunLight = new THREE.DirectionalLight(look.sun, look.power); sunLight.position.set(...look.from); scene.add(sunLight);
+const frames = { full: [0.95, 2.1, 1.3], head: [1.675, 0.36, 0.34], torso: [1.28, 0.75, 0.6], hand: [0.85, 0.3, 0.3], feet: [0.1, 0.36, 0.42], upper: [1.45, 0.9, 0.75] };
+const [cy, hspan, wspan] = frames[q.get('frame') || 'full'];
 const n = poses.length;
-const cam = new THREE.OrthographicCamera();
-const span = head ? 0.42 * n : Math.max(1.35 * n, 2.1 * W / H);
-cam.left = -span / 2; cam.right = span / 2; cam.top = span * H / W / 2; cam.bottom = -cam.top; cam.near = 0.1; cam.far = 20;
-cam.position.set(0, head ? 1.66 : 0.95, 5); cam.updateProjectionMatrix();
+const cell = Math.max(wspan, hspan * (W / n) / H);
+const span = cell * n;
+const cam = new THREE.OrthographicCamera(-span / 2, span / 2, span * H / W / 2, -span * H / W / 2, 0.1, 20);
+cam.position.set(0, +(q.get('cy') ?? cy), 5);
 for (let i = 0; i < n; i++) {
   const [clip, t, yaw] = poses[i].split(':');
-  const g = await new GLTFLoader().loadAsync(`/src/assets/models/${q.get('m') || 'hero'}.glb`);
-  g.scene.traverse((o) => { if (o.isMesh) { o.material = o.name === 'glow' ? new THREE.MeshBasicMaterial({ vertexColors: true }) : new THREE.MeshToonMaterial({ vertexColors: true }); o.frustumCulled = false; } });
-  const mixer = new THREE.AnimationMixer(g.scene);
-  const c = g.animations.find((a) => a.name === clip); const act = mixer.clipAction(c); act.play(); mixer.setTime(+t * c.duration * 0.999);
-  g.scene.rotation.y = +yaw; g.scene.position.x = (i - (n - 1) / 2) * (head ? 0.4 : span / n);
-  scene.add(g.scene);
+  const ch = new Character(q.get('m') || 'hero');
+  ch.setMasked(q.get('face') !== '1');
+  if (!ch.has(clip)) { console.log('missing clip ' + clip); continue; }
+  ch.play(clip, { once: true, fade: 0 });
+  ch.update(+t * ch.duration(clip) * 0.999);
+  const wrap = new THREE.Group(), tilt = new THREE.Group(); wrap.add(tilt); tilt.add(ch.root);
+  ch.root.rotation.y = +yaw; ch.root.position.y = -0.98; tilt.position.y = 0.98; tilt.rotation.x = +(q.get('pitch') || 0);
+  wrap.position.x = (i - (n - 1) / 2) * cell;
+  if (q.get('frame') === 'hand') wrap.position.x -= Math.cos(+yaw) * 0.46;
+  scene.add(wrap);
+  if (q.get('aim')) { const side = q.get('aim'); wrap.updateMatrixWorld(true); ch.aimArm(side, ch.worldPos('upperArm' + side).add(new THREE.Vector3(side === 'L' ? 0.3 : -0.3, 2, 0.5)), 1); }
 }
 r.render(scene, cam); window.done = true;
 </script></body></html>

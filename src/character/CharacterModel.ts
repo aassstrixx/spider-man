@@ -1,6 +1,7 @@
 import {
-  AnimationClip, AnimationMixer, Bone, Color, Group, LoopOnce, LoopRepeat, Mesh, MeshBasicMaterial,
-  MeshToonMaterial, Object3D, Quaternion, SkinnedMesh, Vector3, type AnimationAction,
+  AnimationClip, AnimationMixer, BackSide, Bone, Color, Euler, Group, LoopOnce, LoopRepeat, Mesh,
+  MeshBasicMaterial, MeshToonMaterial, Object3D, Quaternion, SkinnedMesh, Vector2, Vector3, Vector4,
+  type AnimationAction, type WebGLRenderer,
 } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js';
@@ -9,7 +10,7 @@ import heroUrl from '../assets/models/hero.glb?url';
 import echoUrl from '../assets/models/echo.glb?url';
 import gruntUrl from '../assets/models/grunt.glb?url';
 import bruteUrl from '../assets/models/brute.glb?url';
-import { BONES } from './rig';
+import { BONES, FINGERS, clavicle, fingerQuat } from './rig';
 
 export type CharacterKind = 'hero' | 'echo' | 'grunt' | 'brute';
 const URLS: Record<CharacterKind, string> = { hero: heroUrl, echo: echoUrl, grunt: gruntUrl, brute: bruteUrl };
@@ -41,6 +42,143 @@ export async function loadCharacters(progress: (p: number) => void): Promise<voi
   }));
 }
 
+type Surface = 'glow' | 'woven' | 'latex' | 'skin' | 'eye' | 'hair';
+
+/**
+ * The comic treatment of the figures, shared by all of them: `ink` scales the
+ * outline weight and `dots` the halftone in the shadows (0 turns either off,
+ * e.g. if a screen-wide pass draws its own).
+ */
+export const comic = { ink: { value: 1 }, dots: { value: 1 } };
+/** size in pixels of the surface being drawn to, so line and dot sizes hold steady on screen */
+const view = { value: new Vector2(1280, 720) };
+const viewport = new Vector4();
+const measure = (renderer: WebGLRenderer) => { renderer.getCurrentViewport(viewport); view.value.set(viewport.z, viewport.w); };
+
+/** ink line: the back faces pushed out by a constant number of pixels */
+function inkMaterial(uniforms: Record<string, { value: unknown }>, weight: number): MeshBasicMaterial {
+  const mat = new MeshBasicMaterial({ color: '#0c0618', side: BackSide });
+  mat.onBeforeCompile = (s) => {
+    Object.assign(s.uniforms, uniforms, { uView: view, uInk: comic.ink, uWeight: { value: weight } });
+    s.vertexShader = 'uniform vec2 uView; uniform float uInk; uniform float uWeight;\n' + s.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
+      #ifdef USE_SKINNING
+        // (three flips the normal for back faces; flip it back)
+        vec2 inkDir = -transformedNormal.xy;
+        inkDir /= max(length(inkDir), 1e-4);
+        // about 2.3 px at 1080p, thinning only when the figure is far away
+        float inkPx = min(uView.y * 0.0021, 0.022 * projectionMatrix[1][1] * uView.y * 0.5 / max(gl_Position.w, 0.1)) * uWeight * uInk;
+        gl_Position.xy += inkDir * inkPx * 2.0 / uView * gl_Position.w;
+      #endif`);
+    s.fragmentShader = 'uniform float uCamo; uniform vec3 uRim;\n' + s.fragmentShader.replace('#include <opaque_fragment>', `
+      outgoingLight = mix(outgoingLight, uRim * 0.6, uCamo);
+      diffuseColor.a *= 1.0 - uCamo * 0.8;
+      #include <opaque_fragment>`);
+  };
+  mat.customProgramCacheKey = () => 'char-ink';
+  return mat;
+}
+
+/**
+ * The hero is painted like an animation cel: three stepped tones with a brushed
+ * edge, cool violet shadows against warm light, and a crisp rim that takes the
+ * sun's colour on one side and a cool sky on the other.
+ */
+const PAINT = `
+  vec3 view = normalize(vViewPosition);
+  float nv = clamp(dot(view, normal), 0.0, 1.0);
+  #if NUM_DIR_LIGHTS > 0
+    vec3 sun = directionalLights[0].direction;
+    vec3 sunColor = directionalLights[0].color;
+  #else
+    vec3 sun = vec3(0.6, 0.5, 0.6);
+    vec3 sunColor = vec3(1.0, 0.75, 0.5);
+  #endif
+  vec3 tint = sunColor / max(0.001, max(sunColor.r, max(sunColor.g, sunColor.b)));
+  // lean the key toward the camera so the side we see always has shape
+  vec3 key = normalize(sun * 0.95 + vec3(0.3, 0.45, 0.75) * 0.42);
+  float brush = paintNoise(vRest * 46.0) * 0.65 + paintNoise(vRest * 120.0) * 0.35 - 0.5;
+  float facing = dot(normal, key) + brush * 0.2;
+  float halfLit = smoothstep(-0.16, -0.1, facing);
+  float lit = smoothstep(0.4, 0.45, facing);
+  vec3 albedo = diffuseColor.rgb;
+  vec3 shadow = albedo * vec3(0.4, 0.3, 0.66) + vec3(0.01, 0.005, 0.028);
+  vec3 middle = albedo * vec3(0.8, 0.72, 0.84) + vec3(0.004);
+  vec3 bright = albedo * mix(vec3(1.18, 1.1, 1.0), tint * 1.32, 0.42);
+  vec3 painted = mix(mix(shadow, middle, halfLit), bright, lit);
+  float edge = smoothstep(0.6, 0.66, 1.0 - nv + brush * 0.08);
+  float sunSide = smoothstep(-0.15, 0.3, dot(normal.xy, normalize(sun.xy + vec2(0.001))));
+  // halftone on the shadow side only: dots swell as the form turns from the light
+  float pitch = max(4.0, uView.y * 0.0056);
+  vec2 cell = mat2(0.7071, 0.7071, -0.7071, 0.7071) * gl_FragCoord.xy / pitch;
+  float turned = 1.0 - smoothstep(-0.75, -0.08, dot(normal, key));
+  float radius = 0.1 + 0.27 * turned;
+  float dots = (1.0 - smoothstep(radius - 0.09, radius + 0.09, length(fract(cell) - 0.5))) * smoothstep(0.0, 0.25, turned) * uDots;
+`;
+
+const SHADING: Record<Exclude<Surface, 'glow'>, string> = {
+  // the enemies' woven coats
+  woven: `
+    vec3 view = normalize(vViewPosition);
+    float nv = clamp(dot(view, normal), 0.0, 1.0);
+    vec2 wv = vec2(vRest.x + vRest.z, vRest.y) * 190.0;
+    float weave = sin(wv.x + wv.y) * sin(wv.x - wv.y);
+    outgoingLight *= 1.0 + 0.09 * weave * (1.0 - smoothstep(0.6, 2.2, fwidth(wv.x)));
+    outgoingLight += uRim * step(0.72, 1.0 - nv) * 0.2;`,
+  // glossy black latex: deep violet shadow and three clean tones, one hard-edged
+  // shape of gloss, then a rim that is the sun on one side and cool sky on the other
+  latex: `${PAINT}
+    vec3 refl = reflect(-view, normal);
+    // crisp cel edges: no brush grain on polished latex
+    float clean = dot(normal, key);
+    halfLit = smoothstep(-0.14, -0.11, clean);
+    lit = smoothstep(0.5, 0.53, clean);
+    vec3 deep = albedo * vec3(0.4, 0.3, 0.75) + vec3(0.0025, 0.001, 0.01);
+    vec3 half_ = albedo * 0.75 + vec3(0.0042, 0.0034, 0.015);
+    vec3 full_ = albedo * mix(vec3(1.0), tint * 1.25, 0.5) + vec3(0.01, 0.009, 0.031) + tint * 0.007;
+    painted = mix(mix(deep, half_, halfLit), full_, lit);
+    painted += vec3(0.024, 0.013, 0.085) * dots * (1.0 - halfLit);
+    float k1 = length(vec2((refl.x - 0.52) / 0.17, (refl.y - 0.42) / 0.46)) + brush * 0.03;
+    float k2 = length(vec2((refl.x + 0.8) / 0.1, (refl.y - 0.06) / 0.5)) + brush * 0.03;
+    painted += mix(vec3(0.12, 0.15, 0.27), tint * 0.22, 0.4) * smoothstep(1.0, 0.9, k1);
+    painted += vec3(0.3, 0.34, 0.45) * smoothstep(0.46, 0.38, k1);
+    painted += vec3(0.07, 0.05, 0.17) * smoothstep(1.0, 0.86, k2);
+    // (a narrower rim than on skin: thin limbs seen at a slant must not wash out)
+    // far from the camera the rim widens and brightens, or he would sink into dark walls
+    float far = smoothstep(5.0, 14.0, length(vViewPosition));
+    float rim = smoothstep(0.71 - 0.2 * far, 0.76 - 0.2 * far, 1.0 - nv);
+    painted += rim * mix(uRim * 0.34, mix(vec3(1.0, 0.45, 0.12), tint, 0.35) * 0.75, sunSide) * (1.0 + 0.45 * far);
+    outgoingLight = painted;`,
+  skin: `${PAINT}
+    // faces take broader, gentler steps than cloth, without the brush grain, so features don't break up
+    float smoothFacing = dot(normal, normalize(key + vec3(0.0, 0.15, 0.7)));
+    halfLit = smoothstep(-0.28, 0.14, smoothFacing);
+    lit = smoothstep(0.54, 0.86, smoothFacing);
+    painted = mix(mix(albedo * vec3(0.7, 0.52, 0.62), albedo * vec3(1.08, 0.98, 0.95), halfLit), bright * 1.16, lit);
+    painted += albedo * 0.06;
+    painted *= 1.0 - 0.24 * dots * (1.0 - halfLit);
+    painted += smoothstep(0.84, 0.94, 1.0 - nv) * sunSide * vec3(0.9, 0.4, 0.14) * 0.14;
+    outgoingLight = painted;`,
+  hair: `${PAINT}
+    painted = mix(painted, painted * 1.35 + tint * 0.008, lit);
+    painted += edge * mix(uRim * 0.1, vec3(0.9, 0.38, 0.12) * 0.22, sunSide);
+    outgoingLight = painted;`,
+  eye: `
+    vec3 view = normalize(vViewPosition);
+    vec3 refl = reflect(-view, normal);
+    outgoingLight = diffuseColor.rgb * 0.92;
+    outgoingLight += vec3(0.9, 0.93, 1.0) * step(0.985, dot(refl, normalize(vec3(-0.35, 0.4, 0.84)))) * 0.6;`,
+};
+
+const NOISE = `
+  float paintHash(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }
+  float paintNoise(vec3 p) {
+    vec3 i = floor(p), f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(mix(paintHash(i), paintHash(i + vec3(1, 0, 0)), f.x), mix(paintHash(i + vec3(0, 1, 0)), paintHash(i + vec3(1, 1, 0)), f.x), f.y),
+      mix(mix(paintHash(i + vec3(0, 0, 1)), paintHash(i + vec3(1, 0, 1)), f.x), mix(paintHash(i + vec3(0, 1, 1)), paintHash(i + vec3(1, 1, 1)), f.x), f.y), f.z);
+  }
+`;
+
 export interface PlayOptions { fade?: number; once?: boolean; speed?: number; restart?: boolean }
 
 export class Character {
@@ -51,7 +189,7 @@ export class Character {
   private current: AnimationAction | null = null;
   currentName = '';
   private materials: (MeshToonMaterial | MeshBasicMaterial)[] = [];
-  readonly uniforms = { uRim: { value: new Color('#6fb4ff') }, uCamo: { value: 0 }, uTime: { value: 0 }, uFlash: { value: 0 } };
+  readonly uniforms = { uRim: { value: new Color('#5fd0ff') }, uCamo: { value: 0 }, uTime: { value: 0 }, uFlash: { value: 0 } };
 
   constructor(readonly kind: CharacterKind) {
     const t = templates.get(kind);
@@ -64,29 +202,17 @@ export class Character {
       if ((o as SkinnedMesh).isSkinnedMesh) meshes.push(o as SkinnedMesh);
     });
     for (const mesh of meshes) {
-      const glow = mesh.name.endsWith('glow');
-      // only the coated suit and mask are glossy, never skin or hair
-      const glossy = (this.kind === 'hero' || this.kind === 'echo') && mesh.name !== 'face';
+      const surface = this.surfaceOf(mesh.name);
+      const glow = surface === 'glow';
       const mat = glow
         ? new MeshBasicMaterial({ vertexColors: true, color: new Color(1.5, 1.5, 1.5) })
         : new MeshToonMaterial({ vertexColors: true, gradientMap: toonGradient() });
       mat.onBeforeCompile = (s) => {
-        Object.assign(s.uniforms, this.uniforms);
+        Object.assign(s.uniforms, this.uniforms, { uView: view, uDots: comic.dots });
         s.vertexShader = 'varying vec3 vRest;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvRest = position;');
-        s.fragmentShader = 'uniform vec3 uRim; uniform float uCamo; uniform float uTime; uniform float uFlash; varying vec3 vRest;\n' +
+        s.fragmentShader = 'uniform vec3 uRim; uniform float uCamo; uniform float uTime; uniform float uFlash; uniform vec2 uView; uniform float uDots; varying vec3 vRest;\n' + NOISE +
           s.fragmentShader.replace('#include <opaque_fragment>', `
-            ${glow ? '' : `
-            // woven fabric: fine diagonal threads that fade out with distance
-            vec2 wv = vec2(vRest.x + vRest.z, vRest.y) * 190.0;
-            float weave = sin(wv.x + wv.y) * sin(wv.x - wv.y);
-            outgoingLight *= 1.0 + 0.09 * weave * (1.0 - smoothstep(0.6, 2.2, fwidth(wv.x)));
-            float rim = 1.0 - abs(dot(normalize(vViewPosition), normal));
-            outgoingLight += uRim * ${glossy ? 'smoothstep(0.55, 0.95, rim) * 0.32' : 'step(0.72, rim) * 0.2'};
-            // hard comic gloss on the coated panels
-            float gloss = dot(reflect(-normalize(vec3(0.45, 0.75, 0.55)), normal), normalize(vViewPosition));
-            float gloss2 = dot(reflect(-normalize(vec3(-0.75, 0.2, 0.45)), normal), normalize(vViewPosition));
-            // latex: a soft sheen plus two hard highlights
-            ${glossy ? 'outgoingLight += vec3(0.4, 0.46, 0.68) * (smoothstep(0.3, 1.0, gloss) * 0.07 + smoothstep(0.955, 0.99, gloss) * 0.09) + uRim * pow(rim, 3.0) * 0.16;' : ''}`}
+            ${surface === 'glow' ? '' : `{${SHADING[surface]}}`}
             outgoingLight = mix(outgoingLight, vec3(1.0, 0.96, 0.85), uFlash);
             if (uCamo > 0.001) {
               float band = sin(vRest.y * 70.0 - uTime * 7.0 + sin(vRest.x * 30.0 + uTime * 2.0) * 2.0);
@@ -96,11 +222,23 @@ export class Character {
             }
             #include <opaque_fragment>`);
       };
-      mat.customProgramCacheKey = () => (glow ? 'char-glow' : `char-toon-${glossy}`);
+      mat.customProgramCacheKey = () => `char-${surface}`;
       mesh.material = mat;
       this.materials.push(mat);
       mesh.castShadow = !glow;
       mesh.frustumCulled = false;
+      mesh.onBeforeRender = measure;
+      // no lines around lights or eyes; hair gets a fine one so brows and curls don't clot
+      if (!glow && surface !== 'eye') {
+        const line = inkMaterial(this.uniforms, surface === 'hair' ? 0.45 : surface === 'skin' ? 0.7 : 1);
+        const ink = new SkinnedMesh(mesh.geometry, line);
+        ink.name = 'ink';
+        ink.bind(mesh.skeleton, mesh.bindMatrix);
+        ink.frustumCulled = false;
+        ink.onBeforeRender = measure;
+        mesh.add(ink); // a child, so it hides together with a swapped mask
+        this.materials.push(line);
+      }
     }
     this.mixer = new AnimationMixer(model);
     for (const c of t.clips) this.actions.set(c.name, this.mixer.clipAction(c));
@@ -108,9 +246,20 @@ export class Character {
     this.play('idle', { fade: 0 });
   }
 
+  /** mesh names written by tools/buildModels.ts decide the material */
+  private surfaceOf(name: string): Surface {
+    if (name.endsWith('glow')) return 'glow';
+    if (this.kind === 'grunt' || this.kind === 'brute') return 'woven';
+    if (name.endsWith('skin')) return 'skin';
+    if (name.endsWith('eye')) return 'eye';
+    if (name.endsWith('hair')) return 'hair';
+    return 'latex';
+  }
+
   /** swap the hero's mask for the bare face (models without a face ignore this) */
   setMasked(masked: boolean) {
-    const hasFace = !!this.root.getObjectByName('face');
+    let hasFace = false;
+    this.root.traverse((o) => { hasFace ||= o.name.startsWith('face'); });
     this.root.traverse((o) => {
       if (o.name.startsWith('mask')) o.visible = masked || !hasFace;
       else if (o.name.startsWith('face')) o.visible = !masked;
@@ -159,21 +308,29 @@ export class Character {
     return b ? b.getWorldPosition(out) : out.copy(this.root.position);
   }
 
-  /** Point an arm at a world position, blended over the current animation. */
+  /** Point an arm at a world position, blended over the current animation; the hand closes on the rope. */
   aimArm(side: 'L' | 'R', target: Vector3, weight: number) {
-    const upper = this.bones.get(`upperArm${side}`), fore = this.bones.get(`foreArm${side}`), hand = this.bones.get(`hand${side}`);
-    if (!upper || !fore || !hand || weight <= 0) return;
+    const shoulder = this.bones.get(`shoulder${side}`), upper = this.bones.get(`upperArm${side}`);
+    const fore = this.bones.get(`foreArm${side}`), hand = this.bones.get(`hand${side}`);
+    if (!shoulder || !upper || !fore || !hand || weight <= 0) return;
+    const s = side === 'L' ? 1 : -1;
     this.root.updateMatrixWorld(true);
-    const from = upper.getWorldPosition(new Vector3());
-    const dir = target.clone().sub(from).normalize();
-    const parentQ = upper.parent!.getWorldQuaternion(new Quaternion()).invert();
-    dir.applyQuaternion(parentQ);
+    const world = target.clone().sub(upper.getWorldPosition(new Vector3())).normalize();
+    // the collarbone lifts first, then the arm is solved relative to it
+    const inChest = world.clone().applyQuaternion(shoulder.parent!.getWorldQuaternion(new Quaternion()).invert());
+    const lift = clavicle([inChest.x, inChest.y, inChest.z], s);
+    shoulder.quaternion.slerp(new Quaternion().setFromEuler(new Euler(lift[0], lift[1], lift[2], 'YXZ')), weight);
+    shoulder.updateMatrixWorld(true);
+    const dir = world.applyQuaternion(shoulder.getWorldQuaternion(new Quaternion()).invert());
     const restUpper = fore.position.clone().normalize();
     const restFore = hand.position.clone().normalize();
     const qu = new Quaternion().setFromUnitVectors(restUpper, dir);
     const qf = new Quaternion().setFromUnitVectors(restFore, dir.clone().applyQuaternion(qu.clone().invert()));
     upper.quaternion.slerp(qu, weight);
     fore.quaternion.slerp(qf, weight);
+    this.bones.get(`delt${side}`)?.quaternion.identity().slerp(upper.quaternion, 0.5);
+    hand.quaternion.slerp(new Quaternion(), weight);
+    for (const f of FINGERS) for (const j of [1, 2] as const) this.bones.get(`${f}${j}${side}`)?.quaternion.slerp(fingerQuat(f, j, s, 1.25, 0), weight);
   }
 
   dispose(parent: Object3D) {

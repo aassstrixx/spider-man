@@ -1,10 +1,20 @@
 // Original character designs: palettes, costume colour zones and accessories.
 import { HAND_END_L, bonePos, type Vec3 } from '../src/character/rig';
-import { bodyPrims, leanPrims, makeBody, merge, splitByField, rigid, decal, side, type Build, type Surface } from './body';
+import { makeBody, merge, splitByField, rigid, decal, side, type Build, type Surface } from './body';
+import { suitSurfaces } from './hero';
+import { brows, curls, eyes, faceSurface, glints, hairMass, hex as hexRGB, maskSurface, skinColor, type RGB } from './head';
 import { cone, ellipsoid } from './sdf';
 
-export interface Part { surface: Surface; color: (tri: number, c: Vec3) => string; glow?: boolean; group?: 'mask' | 'face' }
-
+export interface Part {
+  surface: Surface;
+  color: (tri: number, c: Vec3) => string;
+  /** smooth per-vertex colour (linear blend of sRGB values); wins over color */
+  paint?: (p: Vec3) => RGB;
+  glow?: boolean;
+  group?: 'mask' | 'face';
+  /** picks a different material at runtime */
+  kind?: 'skin' | 'hair' | 'eye';
+}
 const dist3 = (a: Vec3, b: Vec3) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 /** parameter along a limb segment plus distance from its axis */
 function along(p: Vec3, a: Vec3, b: Vec3): { t: number; d: number } {
@@ -32,74 +42,53 @@ export interface Palette { suit: string; accent: string }
 
 /** the hero wears plain black latex; the rival is its bone-white negative */
 export const HERO: Palette = { suit: '#101016', accent: '#101016' };
-export const ECHO: Palette = { suit: '#ded9cf', accent: '#c6ff3d' };
+export const ECHO: Palette = { suit: '#b7b3c2', accent: '#c6ff3d' };
 
-const SKIN = '#8a5236', LIPS = '#8f4f49', HAIR = '#181210';
+const SKIN = '#8c553a', BROW = '#17100d', HAIRS = ['#170f0c', '#23150f', '#311d13'];
 
-function curlyHair(): Surface {
-  // small overlapping knots scattered over the scalp read as short tight curls
-  let seed = 17;
-  const rand = () => ((seed = (seed * 48271) % 2147483647) / 2147483647);
-  const prims = [ellipsoid('head', [0, 1.722, -0.018], [0.09, 0.062, 0.093], 0.012)];
-  const n = 230;
-  for (let i = 0; i < n; i++) {
-    const v = (i + 0.5) / n, phi = Math.acos(1 - v * 1.25), th = i * 2.399963;
-    const x = Math.sin(phi) * Math.cos(th), y = Math.cos(phi), z = Math.sin(phi) * Math.sin(th);
-    if (z > 0.45 && y < 0.62) continue; // keep the forehead clear
-    if (z > -0.35 && y < 0.02) continue; // and the ears
-    const fade = y > 0.45 ? 1 : 0.7;
-    const c: Vec3 = [x * 0.093 * (1 + (rand() - 0.5) * 0.06), 1.706 + y * 0.092 + (y > 0.6 ? 0.006 : 0), -0.012 + z * 0.1];
-    prims.push(ellipsoid('head', c, [0.0125 * fade, 0.0125 * fade, 0.0125 * fade], 0.004));
+/** where each enlarged vertex was sculpted, so painted features stay on their forms */
+const sculpted = new WeakMap<Vec3, Vec3>();
+
+/** the head is drawn a size up, scaled about the neck so it stays seated */
+function enlargeHead(parts: Part[]) {
+  const done = new Set<unknown>();
+  for (const { surface } of parts) for (const v of surface.verts) {
+    if (done.has(v)) continue;
+    done.add(v);
+    const k = 1 + 0.085 * Math.max(0, Math.min(1, (v.p[1] - 1.55) / 0.06));
+    const from = v.p;
+    v.p = [from[0] * k, 1.56 + (from[1] - 1.56) * k, from[2] * k];
+    sculpted.set(v.p, from);
   }
-  return rigid(prims, 0.0052, 'head', 1, 0.0075);
 }
 
 export function heroParts(pal: Palette, variant: 'hero' | 'echo'): Part[] {
-  const build: Build = { girth: 0.92, shoulders: 1, legs: 0.9 };
-  const prims = leanPrims(false);
-  // meshed directly at a slightly coarser voxel: cleaner topology than decimating
-  const body = makeBody(build, 1, prims, 0.0102, 0);
-  splitByField(body, (p) => p[1] - 1.515);
+  const { body, hands } = suitSurfaces();
+  const suit = () => pal.suit;
+  const parts: Part[] = [body, ...hands].map((surface) => ({ surface, color: suit }));
 
   // the head is exported separately so the mask can be swapped for the face
-  const headTris: number[] = [], bodyTris: number[] = [];
-  for (let i = 0; i < body.tris.length; i += 3) {
-    const t = [body.tris[i], body.tris[i + 1], body.tris[i + 2]];
-    const cy = (body.verts[t[0]].p[1] + body.verts[t[1]].p[1] + body.verts[t[2]].p[1]) / 3;
-    const cx = (body.verts[t[0]].p[0] + body.verts[t[1]].p[0] + body.verts[t[2]].p[0]) / 3;
-    (cy > 1.515 && Math.abs(cx) < 0.15 ? headTris : bodyTris).push(...t);
-  }
-  const head: Surface = { verts: body.verts, tris: headTris };
-  body.tris = bodyTris;
+  const mask = maskSurface();
+  const head: Part[] = [{ surface: mask.surface, group: 'mask', color: suit }];
 
-  const parts: Part[] = [{ surface: body, color: () => pal.suit }, { surface: head, group: 'mask', color: () => pal.suit }];
-  const flat = (surface: Surface, c: string, glow = false, group?: Part['group']) => parts.push({ surface, color: () => c, glow, group });
-
-  if (variant === 'hero') {
-    // unmasked: Niko's own face
-    // the bare head is sculpted with nose and ears blended in
-    const facial = leanPrims(true).filter((m) => m.bone === 'head' || m.bone === 'neck');
-    const bare = rigid(facial, 0.0055, 'head', 3, 0.0068);
-    splitByField(bare, (p) => p[1] - 1.515);
-    const above: number[] = [];
-    for (let i = 0; i < bare.tris.length; i += 3) {
-      const t = [bare.tris[i], bare.tris[i + 1], bare.tris[i + 2]];
-      if ((bare.verts[t[0]].p[1] + bare.verts[t[1]].p[1] + bare.verts[t[2]].p[1]) / 3 > 1.515) above.push(...t);
-    }
-    bare.tris = above;
-    flat(bare, SKIN, false, 'face');
-    for (const s of [1, -1]) {
-      flat(rigid([ellipsoid('head', [0.033 * s, 1.672, 0.092], [0.0165, 0.0095, 0.01], 0.002)], 0.0027, 'head', 1, 0.0032), '#efe7dc', false, 'face');
-      flat(rigid([ellipsoid('head', [0.032 * s, 1.672, 0.101], [0.0068, 0.0078, 0.004], 0.001)], 0.0018, 'head', 1), '#3a2416', false, 'face');
-      flat(rigid([cone('head', [0.013 * s, 1.693, 0.102], [0.034 * s, 1.697, 0.1], 0.0038, 0.0038, 0.002), cone('head', [0.034 * s, 1.697, 0.1], [0.06 * s, 1.692, 0.084], 0.0038, 0.0022, 0.002)], 0.0026, 'head', 1, 0.003), HAIR, false, 'face');
-    }
-    flat(rigid([cone('head', [-0.022, 1.619, 0.094], [0, 1.621, 0.101], 0.004, 0.0055, 0.003), cone('head', [0, 1.621, 0.101], [0.022, 1.619, 0.094], 0.0055, 0.004, 0.003), cone('head', [-0.016, 1.611, 0.093], [0.016, 1.611, 0.093], 0.0055, 0.0055, 0.004)], 0.0026, 'head', 1, 0.0032), LIPS, false, 'face');
-    flat(curlyHair(), HAIR, false, 'face');
-  } else {
+  if (variant === 'echo') {
     // the rival keeps a single slit of light so the two read apart in a fight
-    flat(decal(prims, body, [[-0.066, 1.684], [0.066, 1.684], [0.058, 1.668], [-0.058, 1.668]], 1, 0.004, 0.003), pal.accent, true, 'mask');
+    head.push({ surface: decal(mask.prims, mask.surface, [[-0.064, 1.679], [0.064, 1.679], [0.055, 1.664], [-0.055, 1.664]], 1, 0.0035, 0.003), color: () => pal.accent, glow: true, group: 'mask' });
+  } else {
+    // unmasked: Niko's own face
+    const on = (surface: Surface, hex: string, extra: Partial<Part> = {}) => head.push({ surface, color: () => hex, group: 'face', ...extra });
+    const skin = hexRGB(SKIN), brow = hexRGB(BROW);
+    const face = faceSurface();
+    on(face.surface, SKIN, { paint: (p) => skinColor(sculpted.get(p) ?? p, skin, brow), kind: 'skin' });
+    for (const e of eyes()) on(e.surface, '#000000', { paint: () => e.color, kind: 'eye' });
+    for (const g of glints()) on(g, '#cfe0f0', { glow: true });
+    on(brows(face.prims), BROW, { kind: 'hair' });
+    const mass = hairMass();
+    on(mass, HAIRS[0], { kind: 'hair' });
+    for (const curl of curls(mass, 300)) on(curl.surface, HAIRS[curl.color], { kind: 'hair' });
   }
-  return parts;
+  enlargeHead(head);
+  return [...parts, ...head];
 }
 
 /** "Correctors": faceless editor-agents in ink coats. */

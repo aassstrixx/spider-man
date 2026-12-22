@@ -1,7 +1,7 @@
 // `npm run models` — sculpts, rigs and animates the characters and writes GLB files.
 import { writeFileSync, mkdirSync } from 'node:fs';
 import {
-  Bone, BufferAttribute, BufferGeometry, Color, Group, MeshStandardMaterial, Scene, Skeleton, SkinnedMesh, Vector3,
+  Bone, BufferAttribute, BufferGeometry, Color, Group, MeshStandardMaterial, Scene, Skeleton, SkinnedMesh, SRGBColorSpace, Vector3,
   type AnimationClip,
 } from 'three';
 import { GLTFExporter } from 'three/examples/jsm/exporters/GLTFExporter.js';
@@ -39,14 +39,15 @@ function geometryOf(parts: Part[]): BufferGeometry {
     for (let t = 0; t < s.tris.length; t += 3) {
       const tri = [s.tris[t], s.tris[t + 1], s.tris[t + 2]];
       const centre = [0, 1, 2].map((a) => (s.verts[tri[0]].p[a] + s.verts[tri[1]].p[a] + s.verts[tri[2]].p[a]) / 3) as Vec3;
-      const hex = part.color(t / 3, centre);
+      const hex = part.paint ? '' : part.color(t / 3, centre);
       for (const vi of tri) {
         const key = `${vi}|${hex}`;
         let id = map.get(key);
         if (id === undefined) {
           id = pos.length / 3;
           const v = s.verts[vi];
-          c.set(hex);
+          if (part.paint) c.setRGB(...part.paint(v.p), SRGBColorSpace);
+          else c.set(hex);
           pos.push(...v.p); nor.push(...v.n); col.push(c.r, c.g, c.b);
           skinI.push(...v.bones); skinW.push(...v.weights);
           map.set(key, id);
@@ -56,11 +57,13 @@ function geometryOf(parts: Part[]): BufferGeometry {
     }
   }
   const g = new BufferGeometry();
+  // colours and weights are stored as normalised integers to keep the files small
+  const u16 = (a: number[]) => Uint16Array.from(a, (v) => Math.round(Math.max(0, Math.min(1, v)) * 65535));
   g.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3));
   g.setAttribute('normal', new BufferAttribute(new Float32Array(nor), 3));
-  g.setAttribute('color', new BufferAttribute(new Float32Array(col), 3));
-  g.setAttribute('skinIndex', new BufferAttribute(new Uint16Array(skinI), 4));
-  g.setAttribute('skinWeight', new BufferAttribute(new Float32Array(skinW), 4));
+  g.setAttribute('color', new BufferAttribute(u16(col), 3, true));
+  g.setAttribute('skinIndex', new BufferAttribute(new Uint8Array(skinI), 4));
+  g.setAttribute('skinWeight', new BufferAttribute(u16(skinW), 4, true));
   g.setIndex(idx);
   return g;
 }
@@ -72,14 +75,13 @@ async function exportCharacter(name: string, parts: Part[], clips: AnimationClip
   const { bones, skeleton } = makeSkeleton();
   root.add(bones[0]);
   let tris = 0;
-  // mesh names tell the runtime what glows and which head variant a mesh belongs to
-  for (const [suffix, glow, group] of [['body', false, undefined], ['glow', true, undefined], ['mask', false, 'mask'], ['maskglow', true, 'mask'], ['face', false, 'face'], ['faceglow', true, 'face']] as const) {
-    const list = parts.filter((p) => !!p.glow === glow && p.group === group);
-    if (!list.length) continue;
-    const g = geometryOf(list);
+  // mesh names tell the runtime what glows, which head variant and which material a mesh gets
+  const nameOf = (p: Part) => `${p.group ?? ''}${p.glow ? 'glow' : p.kind ?? ''}` || 'body';
+  for (const name of new Set(parts.map(nameOf))) {
+    const g = geometryOf(parts.filter((p) => nameOf(p) === name));
     tris += g.index!.count / 3;
-    const mesh = new SkinnedMesh(g, new MeshStandardMaterial({ name: suffix, vertexColors: true, roughness: 0.8 }));
-    mesh.name = suffix;
+    const mesh = new SkinnedMesh(g, new MeshStandardMaterial({ name, vertexColors: true, roughness: 0.8 }));
+    mesh.name = name;
     root.add(mesh);
     mesh.bind(skeleton);
   }
