@@ -9,7 +9,7 @@ interface Shot { from: Vector3; to: Vector3; look: () => Vector3; t: number; dur
 
 /** Third-person orbit camera with speed-aware framing, collision and cinematic shots. */
 export class CameraController {
-  readonly camera = new PerspectiveCamera(65, 1, 0.1, 2600);
+  readonly camera = new PerspectiveCamera(65, 1, 0.15, 4600);
   yaw = 0;
   pitch = 0.12;
   private dist = 6;
@@ -120,8 +120,8 @@ export class CameraController {
     this.focus.lerp(head, damp(14, dt));
     this.focus.addScaledVector(player.vel, dt * 0.55);
 
-    let want = 5.2 + clamp((speed - 8) * 0.11, 0, 5.2);
-    if (mode === 'swing') want += 1.4;
+    let want = 3.9 + clamp((speed - 8) * 0.09, 0, 4.4);
+    if (mode === 'swing') want += 1.1;
     if (mode === 'glide') want += 1;
     want += this.fall * 2.2;
     if (this.combat) want = 8;
@@ -165,7 +165,7 @@ export class CameraController {
     this.heading = heading;
     this.roll += (clamp(turning * 0.09, -0.14, 0.14) - this.roll) * damp(3, dt);
     cam.rotateZ(this.roll);
-    const fov = 64 + clamp((speed - 12) * 0.55, 0, 24) + this.fall * 5 + this.punch;
+    const fov = 64 + clamp((speed - 12) * 0.42, 0, 19) + this.fall * 5 + this.punch;
     cam.fov += (fov - cam.fov) * damp(6, dt);
     cam.updateProjectionMatrix();
   }

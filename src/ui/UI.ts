@@ -1,5 +1,5 @@
 import { Vector3, type PerspectiveCamera } from 'three';
-import { weather } from '../world/weather';
+import { sky, TIME_NAMES, WEATHER_NAMES, type TimeChoice, type WeatherChoice } from '../world/sky';
 import type { Settings, Quality, Comic } from '../core/Settings';
 import { DEFAULT_BINDINGS } from '../core/Settings';
 import type { Input } from '../core/Input';
@@ -20,7 +20,7 @@ export interface MenuActions {
 }
 
 const ACTION_NAMES: Record<string, string> = {
-  forward: 'Вперёд', back: 'Назад', left: 'Влево', right: 'Вправо', sprint: 'Хват за стены / ускорение', jump: 'Прыжок / отскок / крыло', tether: 'Трос (держать)',
+  forward: 'Вперёд', back: 'Назад', left: 'Влево', right: 'Вправо', sprint: 'Бег / вверх по стене', jump: 'Прыжок / отскок / крыло', tether: 'Трос (держать)',
   zip: 'Рывок к точке', dive: 'Пикирование', interact: 'Действие / добивание', power: 'Разряд', camo: 'Маскировка', attack: 'Удар', dodge: 'Уклонение', trick: 'Трюк', restart: 'Трасса заново', pause: 'Пауза',
 };
 
@@ -98,7 +98,7 @@ export class UI implements MissionUI {
     const t = el('div', '', this.title);
     el('h1', '', t, 'The Broken<br>Dimension');
     el('h4', '', t, 'Разлом измерений');
-    el('p', '', t, 'Нико Вега, крыши Бруклина и трещина в небе. Раскачивайся на тросе, бегай по стенам, бей разрядом и уходи в невидимость.');
+    el('p', '', t, 'Нико Вега, крыши большого города и трещина в небе. Раскачивайся на тросе, ползай по стенам, бей разрядом и уходи в невидимость.');
     el('div', 'load', t, '<i></i>');
 
     this.pauseEl = el('div', 'screen pause hidden', this.root);
@@ -142,11 +142,10 @@ export class UI implements MissionUI {
     const b = this.settings.data.bindings;
     const k = (a: string) => `<kbd>${keyName(b[a])}</kbd>`;
     this.hints.innerHTML = [
-      `${k('forward')}${k('left')}${k('back')}${k('right')} движение и поворот полёта`,
-      `${k('tether')} держать — трос, отпустить — полёт · ${k('zip')} рывок`,
-      `${k('jump')} прыжок, у стены — отскок, в небе — крыло`,
-      `${k('sprint')} держать — бег и хват за стену · ${k('dive')} пике / рогатка`,
-      `Трюки в полёте — сами · ${k('trick')} + направление — свой трюк`,
+      `${k('tether')} держать — герой летит сам · ${k('zip')} рывок`,
+      `${k('forward')}${k('left')}${k('back')}${k('right')} куда лететь и ползти`,
+      `Стены, трюки, уступы — сами`,
+      `${k('jump')} прыжок или соскочить · ${k('dive')} пике / рогатка`,
       `${k('attack')} удар · ${k('dodge')} уклонение · ${k('power')} разряд`,
       `${k('camo')} маскировка · ${k('interact')} действие · ${k('pause')} меню и трассы`,
     ].join('<br>');
@@ -199,7 +198,8 @@ export class UI implements MissionUI {
     };
     row(left, 'Качество графики', select<Quality>(s.quality, [['low', 'Низкое'], ['medium', 'Среднее'], ['high', 'Высокое']], (v) => this.settings.set('quality', v)));
     row(left, 'Комикс-стиль', select<Comic>(s.comic, [['full', 'Полный'], ['light', 'Мягкий'], ['off', 'Выключен']], (v) => this.settings.set('comic', v)));
-    row(left, 'Дождь', select(weather.on ? '1' : '0', [['1', 'Идёт'], ['0', 'Выключен']], (v) => weather.set(v === '1')));
+    row(left, 'Время суток', select<TimeChoice>(sky.time, TIME_NAMES, (v) => sky.setTime(v)));
+    row(left, 'Погода', select<WeatherChoice>(sky.choice, WEATHER_NAMES, (v) => sky.setWeather(v)));
     row(left, 'Чувствительность мыши', range(s.sensitivity, 0.2, 2.5, (v) => this.settings.set('sensitivity', v)));
     row(left, 'Инверсия по вертикали', select(s.invertY ? '1' : '0', [['0', 'Нет'], ['1', 'Да']], (v) => this.settings.set('invertY', v === '1')));
     row(left, 'Музыка', range(s.music, 0, 1, (v) => this.settings.set('music', v)));

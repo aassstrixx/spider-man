@@ -7,6 +7,8 @@ import {
 import { rng } from '../core/math';
 
 const FIBRES = 4, SEGMENTS = 56, SIDES = 4;
+/** points of the simulated strand */
+const KNOTS = 18;
 const SHOT_TIME = 0.09, FALL_TIME = 0.6;
 
 const SHADE = `
@@ -87,7 +89,7 @@ function tuftGeometry(): BufferGeometry {
 /** one line from a wrist to a surface */
 class Line {
   private u = {
-    uA: { value: new Vector3() }, uB: { value: new Vector3() }, uExtend: { value: 0 }, uSag: { value: 0 },
+    uP: { value: Array.from({ length: KNOTS }, () => new Vector3()) }, uExtend: { value: 0 }, uTight: { value: 1 },
     uWave: { value: 0 }, uTime: { value: 0 }, uFade: { value: 1 },
   };
   private tuftU = { uFade: { value: 1 }, uGrow: { value: 0 } };
@@ -95,30 +97,39 @@ class Line {
   private tuft: Mesh;
   private age = 0;
   private fall = -1;
-  private free = new Vector3();
+  private knots = this.u.uP.value;
+  private old = Array.from({ length: KNOTS }, () => new Vector3());
+  private a = new Vector3();
+  private b = new Vector3();
+  /** spare length beyond the straight distance, metres */
+  private spare = 0;
+  private fresh = true;
 
   constructor(strand: BufferGeometry, tuft: BufferGeometry) {
     const line = new Mesh(strand, new ShaderMaterial({
       uniforms: this.u, transparent: false,
       vertexShader: `
-        uniform vec3 uA; uniform vec3 uB; uniform float uExtend, uSag, uWave, uTime;
+        uniform vec3 uP[${KNOTS}]; uniform float uExtend, uTight, uWave, uTime;
         varying vec3 vN; varying vec3 vW; varying float vM; varying float vF;
         ${SHADE}
         vec3 path(float t){
-          float s = t * uExtend;
-          vec3 p = mix(uA, uB, s);
-          p.y -= uSag * 4.0 * s * (1.0 - s);
-          vec3 d = normalize(uB - uA + vec3(1e-4));
+          // a smooth curve through the simulated points
+          float s = t * uExtend * ${(KNOTS - 1).toFixed(1)};
+          int i = int(min(floor(s), ${(KNOTS - 2).toFixed(1)}));
+          float f = s - float(i);
+          vec3 p1 = uP[i], p2 = uP[i + 1], p0 = i > 0 ? uP[i - 1] : 2.0 * p1 - p2, p3 = i < ${KNOTS - 2} ? uP[i + 2] : 2.0 * p2 - p1;
+          vec3 p = 0.5 * (2.0 * p1 + (p2 - p0) * f + (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * f * f + (3.0 * (p1 - p2) + p3 - p0) * f * f * f);
+          vec3 d = normalize(uP[${KNOTS - 1}] - uP[0] + vec3(1e-4));
           vec3 side = normalize(cross(d, vec3(0.03, 1.0, 0.01)));
           vec3 over = cross(side, d);
-          float len = length(uB - uA);
+          float len = length(uP[${KNOTS - 1}] - uP[0]);
           float env = sin(3.14159 * t);
-          p += (side * sin(s * len * 1.45 - uTime * 62.0) + over * 0.6 * cos(s * len * 1.1 - uTime * 49.0)) * uWave * env;
+          p += (side * sin(t * len * 1.45 - uTime * 62.0) + over * 0.6 * cos(t * len * 1.1 - uTime * 49.0)) * uWave * env;
           return p;
         }
         void main(){
           float t = position.x, ang = position.y, f = position.z;
-          float len = length(uB - uA) * max(uExtend, 0.001);
+          float len = length(uP[${KNOTS - 1}] - uP[0]) * max(uExtend, 0.001);
           float m = t * len;                       // metres from the wrist
           vec3 p = path(t);
           vec3 d = normalize(path(min(t + 0.01, 1.0)) - path(max(t - 0.01, 0.0)) + vec3(1e-5));
@@ -126,10 +137,11 @@ class Line {
           vec3 over = cross(side, d);
           float dist = distance(cameraPosition, p);
           float thin = max(1.0, dist / 24.0);      // never thinner than about a pixel
-          float radius = (f < 0.5 ? 0.0165 : 0.0085) * (0.65 + 0.75 * wobble(m * 2.6 + f * 13.0));
+          // it draws thinner under load
+          float radius = (f < 0.5 ? 0.02 : 0.0095) * (0.65 + 0.75 * wobble(m * 2.6 + f * 13.0)) * (1.25 - 0.4 * uTight);
           float twist = f * 2.0944 + m * 3.1 + wobble(m * 0.7 + f * 5.0) * 2.2;
           float spread = f < 0.5 ? 0.0 : 0.02 + 0.026 * wobble(m * 1.35 + f * 31.0);
-          spread *= smoothstep(0.0, 0.7, m) * (1.0 - 0.5 * smoothstep(len - 0.5, len, m)) + 0.25;
+          spread *= (smoothstep(0.0, 0.7, m) * (1.0 - 0.5 * smoothstep(len - 0.5, len, m)) + 0.25) * (1.5 - 0.8 * uTight);
           p += (side * cos(twist) + over * sin(twist)) * spread * min(thin, 2.0);
           vec3 n = side * cos(ang) + over * sin(ang);
           vec3 w = p + n * radius * thin;
@@ -178,6 +190,7 @@ class Line {
   shoot(to: Vector3, normal: Vector3 | null, from: Vector3) {
     this.age = 0;
     this.fall = -1;
+    this.fresh = true;
     this.u.uFade.value = this.tuftU.uFade.value = 1;
     this.group.visible = true;
     const n = normal ?? from.clone().sub(to).normalize();
@@ -186,41 +199,79 @@ class Line {
     this.tuft.rotateZ((to.x + to.y * 3.1) % 6.28);
   }
 
-  /** `slack` 0 = drawn tight by the hero's weight, 1 = hanging loose */
+  /** `slack` is how much spare line there is (negative when stretched), 0..1 */
   hold(from: Vector3, to: Vector3, slack: number) {
-    this.u.uA.value.copy(from);
-    this.u.uB.value.copy(to);
+    this.a.copy(from);
+    this.b.copy(to);
     const len = from.distanceTo(to);
+    this.spare = Math.max(0, slack) * len * 0.16;
+    this.u.uTight.value = 1 - Math.min(1, Math.max(0, slack) * 3);
+    if (this.fresh) {
+      this.fresh = false;
+      // thrown with a flick: the points leave the hand with a sideways kick that rings down
+      const side = new Vector3().subVectors(to, from).cross(new Vector3(0.1, 1, 0.05)).normalize();
+      this.knots.forEach((k, i) => {
+        const t = i / (KNOTS - 1);
+        k.lerpVectors(from, to, t);
+        this.old[i].copy(k).addScaledVector(side, Math.sin(t * Math.PI * 3) * 0.14).y += Math.sin(t * Math.PI) * 0.06;
+      });
+    }
     const settled = Math.max(0, this.age - SHOT_TIME);
     this.u.uExtend.value = Math.min(1, this.age / SHOT_TIME);
-    // the throw ripples, then the pull straightens it out
-    this.u.uWave.value = Math.min(0.55, 0.08 + len * 0.008) * Math.exp(-settled * 13) + slack * 0.02;
-    this.u.uSag.value += (slack * Math.min(3.5, len * 0.07) - this.u.uSag.value) * 0.25;
+    this.u.uWave.value = Math.min(0.3, 0.05 + len * 0.004) * Math.exp(-settled * 11);
     this.tuftU.uGrow.value = this.age < SHOT_TIME ? 0 : Math.min(1, 0.35 + settled * 12);
   }
 
   drop() {
     if (!this.group.visible) return;
     this.fall = 0;
-    this.free.copy(this.u.uA.value);
+    this.spare = this.a.distanceTo(this.b) * 0.04;
+  }
+
+  /** a verlet strand: its end stays exactly on the spot it bit, the other in the hand or loose */
+  private simulate(dt: number) {
+    const k = this.knots, loose = this.fall >= 0, n = KNOTS - 1;
+    const segment = (this.a.distanceTo(this.b) + this.spare) / n;
+    const h = Math.min(dt, 1 / 30);
+    for (let i = 0; i <= n; i++) {
+      if (i === n || (i === 0 && !loose)) continue;
+      const p = k[i], was = this.old[i];
+      const drag = loose ? 0.975 : 0.9;
+      const vx = (p.x - was.x) * drag, vy = (p.y - was.y) * drag, vz = (p.z - was.z) * drag;
+      was.copy(p);
+      p.x += vx; p.y += vy - (loose ? 16 : 9) * h * h; p.z += vz;
+      if (loose) p.x += Math.sin(this.u.uTime.value * 13 + i * 1.7) * 0.012;
+    }
+    if (!loose) k[0].copy(this.a);
+    k[n].copy(this.b);
+    const d = new Vector3();
+    for (let it = 0; it < 14; it++) {
+      for (let j = 0; j < n; j++) {
+        // alternate the direction of the passes so tension travels both ways
+        const i = it % 2 ? n - 1 - j : j;
+        const p = k[i], q = k[i + 1];
+        d.subVectors(q, p);
+        const len = d.length();
+        if (len < 1e-5) continue;
+        d.multiplyScalar((len - segment) / len);
+        const pinP = i === 0 && !loose, pinQ = i + 1 === n;
+        if (!pinP) p.addScaledVector(d, pinQ ? 1 : 0.5);
+        if (!pinQ) q.addScaledVector(d, pinP ? -1 : -0.5);
+      }
+    }
   }
 
   update(dt: number) {
     if (!this.group.visible) return;
     this.age += dt;
     this.u.uTime.value += dt;
+    if (dt > 0) this.simulate(dt);
     if (this.fall < 0) return;
-    // let go: the loose end drops and swings in under the tuft while the silk frays away
+    // let go: the loose end drops and flutters under the tuft while the silk frays away
     this.fall += dt;
     const t = this.fall / FALL_TIME;
     if (t >= 1) { this.group.visible = false; this.fall = -1; return; }
-    const b = this.u.uB.value, a = this.u.uA.value;
-    a.copy(this.free);
-    a.y -= 14 * this.fall * this.fall;
-    a.x += (b.x - a.x) * t * t * 0.5;
-    a.z += (b.z - a.z) * t * t * 0.5;
-    this.u.uSag.value = Math.min(4, this.u.uSag.value + dt * 9);
-    this.u.uWave.value = 0.12 * (1 - t);
+    this.u.uWave.value = 0.06 * (1 - t);
     this.u.uFade.value = this.tuftU.uFade.value = 1 - t * t;
   }
 }

@@ -6,6 +6,8 @@ import { Physics } from '../physics/Physics';
 import { WorldManager } from '../world/WorldManager';
 import { Environment } from '../world/Environment';
 import { Life } from '../world/Life';
+import { sky } from '../world/sky';
+import { soak } from '../character/CharacterModel';
 import { districtAt, DISTRICT_NAMES, RIVER_HALF } from '../world/layout';
 import { Character, loadCharacters, comic } from '../character/CharacterModel';
 import { PlayerController } from '../character/PlayerController';
@@ -33,6 +35,8 @@ export class Game {
   readonly physics = new Physics();
   world!: WorldManager;
   env!: Environment;
+  /** the hour and the weather, also handy from tests */
+  readonly sky = sky;
   life!: Life;
   fx!: EffectsManager;
   post!: PostPipeline;
@@ -305,6 +309,7 @@ export class Game {
     this.life.panic = this.combat.engaged ? p.pos : null;
     this.world.update(h, p.pos);
     this.env.update(p.pos, cam.position);
+    soak.value = sky.wet;
     this.life.update(h, p.pos);
     this.audio.surroundings(h, this.life.sound, (x, z) => this.panOf(new Vector3(x, p.pos.y, z)));
     this.silk();
@@ -342,6 +347,12 @@ export class Game {
     this.audio.update(dt, p.speed, motion, p.vel.y);
 
     const boss = this.combat.boss;
+    // the edge of the city: the flight turns back by itself, and says why
+    this.edgeClock -= dt;
+    if (p.nearEdge && this.edgeClock <= 0) {
+      this.ui.notify('Дальше не пройти — поворачиваем назад');
+      this.edgeClock = 7;
+    }
     this.ui.update(dt, {
       hp: this.combat.hp, energy: this.abilities.energy, camo: this.abilities.camo,
       district: Math.abs(p.pos.x) < RIVER_HALF ? 'Мост через реку' : DISTRICT_NAMES[districtAt(p.pos.x, p.pos.z)],
@@ -355,6 +366,8 @@ export class Game {
     }, cam);
     input.endStep();
   }
+
+  private edgeClock = 0;
 
   private jolt(amount: number) {
     if (this.settings.data.comic !== 'off') this.post.uniforms.uJolt.value = amount;
@@ -412,6 +425,7 @@ export class Game {
     p.model.root.rotation.set(0, p.yaw, 0);
     this.world.update(dt, p.pos);
     this.env.update(p.pos, cam.position);
+    soak.value = sky.wet;
     this.life.update(dt, p.pos);
     this.input.endStep();
   }

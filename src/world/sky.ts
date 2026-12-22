@@ -1,0 +1,254 @@
+// Time of day and weather: what the player chose, how it runs on by itself, and
+// the colours and lights that follow from it. The results are packed into one
+// small array of uniforms (see `skyData`) that every shader of the city reads.
+import { Color, ShaderLib, UniformsLib } from 'three';
+
+export type TimeChoice = 'auto' | 'morning' | 'day' | 'sunset' | 'night';
+export type WeatherKind = 'clear' | 'cloudy' | 'fog' | 'rain' | 'storm' | 'snow';
+export type WeatherChoice = 'auto' | WeatherKind;
+
+export const TIME_NAMES: [TimeChoice, string][] = [['auto', 'Идёт само'], ['morning', 'Утро'], ['day', 'День'], ['sunset', 'Закат'], ['night', 'Ночь']];
+export const WEATHER_NAMES: [WeatherChoice, string][] = [['auto', 'Меняется сама'], ['clear', 'Ясно'], ['cloudy', 'Облачно'], ['fog', 'Туман'], ['rain', 'Дождь'], ['storm', 'Гроза'], ['snow', 'Снег']];
+
+const KEY = 'broken-dimension.sky.v2';
+const HOURS: Record<Exclude<TimeChoice, 'auto'>, number> = { morning: 7.6, day: 13, sunset: 18.5, night: 23 };
+/** game hours that pass in a second when time runs by itself: a day in twelve minutes */
+const PACE = 24 / 720;
+/** where an automatic day begins: the sun going down */
+const FIRST_HOUR = 18.2;
+
+/** directions towards whatever lights the sky: morning, high day, evening, moon */
+export const SUN_DIRS: [number, number, number][] = (
+  [[0.74, 0.62, 0.26], [0.3, 0.86, 0.41], [-0.4, 0.34, 0.85], [-0.38, 0.55, -0.74]] as const
+).map(([x, y, z]) => { const l = Math.hypot(x, y, z); return [x / l, y / l, z / l]; });
+
+interface Look {
+  top: string; mid: string; low: string; after: string; haze: string; horizon: string;
+  /** how far haze and horizon give up the colour of the district for that of the hour */
+  wash: number;
+  sun: string; sunI: number; fill: string; fillI: number; hemiSky: string; hemiGround: string; hemiI: number;
+  /** 1 when lamps and windows carry the picture, 0 in full daylight */
+  night: number;
+  dir: number; disc: string; cloud: string; cloudLit: string; grey: string; murk: string;
+  /** the print grade: what shadows and lights are pushed towards, and saturation */
+  shade: [number, number, number]; light: [number, number, number]; sat: number; bloom: number;
+}
+
+const night: Look = {
+  top: '#05083a', mid: '#111e7c', low: '#3e1e9c', after: '#b0406e', haze: '#321a60', horizon: '#8c4484', wash: 0,
+  sun: '#82a8ff', sunI: 1.35, fill: '#6c58c4', fillI: 0.46, hemiSky: '#5670d0', hemiGround: '#a85030', hemiI: 1.5,
+  night: 1, dir: 3, disc: '#eef3ff', cloud: '#24127a', cloudLit: '#5a3a9a', grey: '#1a1c3a', murk: '#2c3054',
+  shade: [0.98, 0.96, 1.18], light: [1.12, 1.0, 0.86], sat: 1.32, bloom: 0.78,
+};
+const dawn: Look = {
+  top: '#101a5e', mid: '#2c3298', low: '#b0588e', after: '#ff8a70', haze: '#54407e', horizon: '#d87884', wash: 0.6,
+  sun: '#ffaa90', sunI: 1.15, fill: '#6c64c8', fillI: 0.55, hemiSky: '#7a80d8', hemiGround: '#b06a60', hemiI: 1.45,
+  night: 0.7, dir: 0, disc: '#ffd0b0', cloud: '#50388c', cloudLit: '#ff9a8a', grey: '#4a4664', murk: '#8a7a92',
+  shade: [0.98, 0.96, 1.16], light: [1.13, 0.99, 0.9], sat: 1.25, bloom: 0.6,
+};
+const morning: Look = {
+  top: '#2456b8', mid: '#5c94e0', low: '#f6c0a4', after: '#ffc486', haze: '#aab4da', horizon: '#ffd0ac', wash: 0.75,
+  sun: '#ffd4a4', sunI: 2.3, fill: '#8a98e0', fillI: 0.6, hemiSky: '#b0c4ff', hemiGround: '#c89478', hemiI: 1.45,
+  night: 0.14, dir: 0, disc: '#fff0c8', cloud: '#d8a8b8', cloudLit: '#fff0dc', grey: '#98a0b4', murk: '#d6ccc8',
+  shade: [0.94, 0.98, 1.14], light: [1.08, 1.0, 0.9], sat: 1.22, bloom: 0.34,
+};
+const day: Look = {
+  top: '#0c4cc4', mid: '#2e8ae8', low: '#9cdcf8', after: '#d8f4ff', haze: '#94bce8', horizon: '#cce8fa', wash: 0.82,
+  sun: '#fff0d8', sunI: 2.7, fill: '#98b0e8', fillI: 0.66, hemiSky: '#c0dcff', hemiGround: '#b89c84', hemiI: 1.5,
+  night: 0, dir: 1, disc: '#fffbe8', cloud: '#a8c4ea', cloudLit: '#ffffff', grey: '#a2acbc', murk: '#c6ced8',
+  shade: [0.9, 0.97, 1.16], light: [1.05, 1.0, 0.94], sat: 1.2, bloom: 0.22,
+};
+const sunset: Look = {
+  top: '#1e1668', mid: '#6626a0', low: '#ee4a6c', after: '#ffa030', haze: '#923a80', horizon: '#ff7c48', wash: 0.7,
+  sun: '#ff9448', sunI: 2.25, fill: '#6c4cc8', fillI: 0.6, hemiSky: '#8c70dc', hemiGround: '#d86a40', hemiI: 1.35,
+  night: 0.55, dir: 2, disc: '#ffd27a', cloud: '#7a2c86', cloudLit: '#ff9a50', grey: '#5c4866', murk: '#a47c8c',
+  shade: [0.95, 0.92, 1.2], light: [1.15, 0.99, 0.82], sat: 1.3, bloom: 0.58,
+};
+const dusk: Look = {
+  top: '#0a0e4e', mid: '#1c228c', low: '#63289e', after: '#d44a6a', haze: '#402470', horizon: '#aa4672', wash: 0.45,
+  sun: '#8ca0ff', sunI: 1.15, fill: '#6c54c4', fillI: 0.52, hemiSky: '#6472d4', hemiGround: '#b05438', hemiI: 1.48,
+  night: 0.9, dir: 3, disc: '#eef0ff', cloud: '#2e1680', cloudLit: '#b04a8a', grey: '#28264a', murk: '#40385e',
+  shade: [0.97, 0.95, 1.19], light: [1.13, 1.0, 0.85], sat: 1.32, bloom: 0.74,
+};
+
+const TIMELINE: [number, Look][] = [
+  [0, night], [4.6, night], [5.7, dawn], [7.4, morning], [9.8, day], [16.4, day], [18.4, sunset], [19.7, dusk], [21, night], [24, night],
+];
+
+/** what the weather adds: each 0..1 */
+interface Air { overcast: number; fog: number; fall: number; snow: number; storm: number }
+const AIRS: Record<WeatherKind, Air> = {
+  clear: { overcast: 0, fog: 0, fall: 0, snow: 0, storm: 0 },
+  cloudy: { overcast: 0.72, fog: 0.04, fall: 0, snow: 0, storm: 0 },
+  fog: { overcast: 0.45, fog: 1, fall: 0, snow: 0, storm: 0 },
+  rain: { overcast: 0.82, fog: 0.16, fall: 1, snow: 0, storm: 0 },
+  storm: { overcast: 1, fog: 0.22, fall: 1, snow: 0, storm: 1 },
+  snow: { overcast: 0.68, fog: 0.26, fall: 0, snow: 1, storm: 0 },
+};
+/** how likely each is to come up next when the weather runs by itself */
+const ODDS: [WeatherKind, number][] = [['clear', 0.36], ['cloudy', 0.2], ['rain', 0.18], ['fog', 0.09], ['storm', 0.09], ['snow', 0.08]];
+
+interface Saved { time: TimeChoice; weather: WeatherChoice }
+function saved(): Saved {
+  const s: Saved = { time: 'auto', weather: 'auto' };
+  try { Object.assign(s, JSON.parse(localStorage.getItem(KEY) ?? '{}')); } catch { /* storage may be unavailable */ }
+  return s;
+}
+
+/** the size of the uniform array; the meaning of each slot is in `GLSL_SKY` */
+const SLOTS = 20;
+export const skyData = new Float32Array(SLOTS * 3);
+export const skyUniform = { value: skyData };
+
+export const GLSL_SKY = `
+#ifndef SKY_STATE
+#define SKY_STATE
+uniform vec3 uSky[${SLOTS}];
+#define SUNDIR uSky[12]
+#define SUNCOL uSky[13]
+#define NIGHT uSky[14].x
+#define OVERCAST uSky[14].y
+#define FOGGY uSky[14].z
+#define SNOW uSky[15].x
+#define FALL uSky[15].y
+#endif
+`;
+// every built-in material gets the array, so that the fog of all of them can read it
+(UniformsLib.fog as Record<string, unknown>).uSky = skyUniform;
+for (const lib of Object.values(ShaderLib)) (lib.uniforms as Record<string, unknown>).uSky = skyUniform;
+
+/** the colours each district has at night: brooklyn, midtown, the screens, docks */
+export const DISTRICT_AIR = [
+  { haze: '#321a52', horizon: '#8c4054' }, { haze: '#0e3286', horizon: '#4a44c4' },
+  { haze: '#44186c', horizon: '#a03684' }, { haze: '#06424e', horizon: '#1c8274' },
+];
+
+const settings = saved();
+let lookAt: [Look, Look, number] = [night, night, 0];
+const firstWeather: WeatherKind = settings.weather === 'auto' ? 'clear' : settings.weather;
+
+export const sky = {
+  time: settings.time,
+  choice: settings.weather,
+  /** 0..24 */
+  hour: settings.time === 'auto' ? FIRST_HOUR : HOURS[settings.time],
+  /** the weather under way (when automatic it changes now and then) */
+  weather: firstWeather,
+  /** seconds till the automatic weather turns again */
+  turn: 90,
+  /** the mix of weather as it is this moment, easing towards `weather` */
+  air: { ...AIRS[firstWeather] } as Air,
+  /** how wet the surfaces are: fills fast in rain and dries slowly */
+  wet: AIRS[firstWeather].fall ? 1 : settings.weather === 'auto' ? 0.3 : 0,
+  /** what the lights of the scene and the print grade should be now */
+  light: {
+    dir: [...SUN_DIRS[3]] as [number, number, number], from: 3, to: 3, mix: 0,
+    sun: new Color(), sunI: 1, fill: new Color(), fillI: 0.5, hemiSky: new Color(), hemiGround: new Color(), hemiI: 1.5,
+    shade: [1, 1, 1] as [number, number, number], lights: [1, 1, 1] as [number, number, number], sat: 1.3, bloom: 0.7, night: 1,
+  },
+
+  setTime(t: TimeChoice) {
+    this.time = t;
+    if (t !== 'auto') this.hour = HOURS[t];
+    this.save();
+    this.apply();
+  },
+  setWeather(w: WeatherChoice) {
+    this.choice = w;
+    if (w !== 'auto') {
+      this.weather = w;
+      Object.assign(this.air, AIRS[w]);
+      this.wet = AIRS[w].fall ? 1 : 0;
+    } else this.turn = 45;
+    this.save();
+    this.apply();
+  },
+  save() {
+    try { localStorage.setItem(KEY, JSON.stringify({ time: this.time, weather: this.choice })); } catch { /* storage may be unavailable */ }
+  },
+
+  /** let time and weather run on */
+  advance(dt: number) {
+    if (this.time === 'auto') this.hour = (this.hour + dt * PACE) % 24;
+    if (this.choice === 'auto' && (this.turn -= dt) <= 0) {
+      this.turn = 70 + Math.random() * 90;
+      let t = Math.random();
+      let next: WeatherKind = 'clear';
+      for (const [kind, p] of ODDS) { if (t < p) { next = kind; break; } t -= p; }
+      this.weather = next;
+    }
+    const to = AIRS[this.weather], step = dt * 0.14;
+    for (const k of Object.keys(to) as (keyof Air)[]) this.air[k] += Math.max(-step, Math.min(step, to[k] - this.air[k]));
+    this.wet = Math.max(0, Math.min(1, this.wet + (this.air.fall > 0.5 ? dt * 0.08 : -dt * 0.012)));
+    this.apply();
+  },
+
+  /** work out every colour for the hour and the weather and hand them to the shaders */
+  apply() {
+    const h = this.hour;
+    let i = 0;
+    while (i < TIMELINE.length - 2 && TIMELINE[i + 1][0] <= h) i++;
+    const [h0, a] = TIMELINE[i], [h1, b] = TIMELINE[i + 1];
+    const raw = Math.min(1, Math.max(0, (h - h0) / Math.max(0.001, h1 - h0)));
+    const t = raw * raw * (3 - 2 * raw);
+    lookAt = [a, b, t];
+    const { overcast, fog, fall, snow } = this.air;
+    const grey = colour('grey'), murk = colour('murk');
+    const put = (slot: number, c: Color) => skyData.set([c.r, c.g, c.b], slot * 3);
+    const veil = (c: Color, over: number, mist: number) => c.lerp(grey, overcast * over).lerp(murk, fog * mist);
+    const wash = num('wash');
+    const night_ = num('night');
+    DISTRICT_AIR.forEach((m, k) => {
+      put(k, veil(new Color(m.haze).lerp(colour('haze'), wash), 0.55, 0.85));
+      put(4 + k, veil(new Color(m.horizon).lerp(colour('horizon'), wash), 0.7, 0.9));
+    });
+    put(8, veil(colour('top'), 0.75, 0.55));
+    put(9, veil(colour('mid'), 0.78, 0.75));
+    put(10, veil(colour('low'), 0.8, 0.9));
+    put(11, colour('after').multiplyScalar((1 - overcast * 0.85) * (1 - fog)));
+
+    const light = this.light;
+    const da = SUN_DIRS[a.dir], db = SUN_DIRS[b.dir];
+    light.from = a.dir;
+    light.to = b.dir;
+    light.mix = a.dir === b.dir ? 0 : t;
+    const d = [0, 1, 2].map((k) => da[k] + (db[k] - da[k]) * light.mix);
+    const len = Math.hypot(d[0], d[1], d[2]);
+    light.dir = [d[0] / len, d[1] / len, d[2] / len];
+    skyData.set(light.dir, 12 * 3);
+    put(13, colour('disc').multiplyScalar((1 - overcast * 0.9) * (1 - fog * 0.9)));
+    skyData.set([night_, overcast, fog], 14 * 3);
+    skyData.set([snow, fall, this.wet], 15 * 3);
+    put(16, veil(colour('cloud'), 0.6, 0.8));
+    put(17, veil(colour('cloudLit'), 0.75, 0.8));
+    put(18, veil(colour('grey'), 0, 0.8));
+
+    light.night = night_;
+    light.sun.copy(colour('sun')).lerp(grey, overcast * 0.35);
+    light.sunI = num('sunI') * (1 - 0.66 * overcast) * (1 - 0.5 * fog);
+    light.fill.copy(colour('fill')).lerp(grey, overcast * 0.3);
+    light.fillI = num('fillI') * (1 + 0.35 * overcast);
+    light.hemiSky.copy(colour('hemiSky')).lerp(murk, fog * 0.5);
+    light.hemiGround.copy(colour('hemiGround'));
+    light.hemiI = num('hemiI') * (1 + 0.22 * overcast + 0.1 * snow);
+    for (let k = 0; k < 3; k++) {
+      light.shade[k] = a.shade[k] + (b.shade[k] - a.shade[k]) * t;
+      light.lights[k] = a.light[k] + (b.light[k] - a.light[k]) * t;
+    }
+    light.sat = num('sat') * (1 - 0.16 * overcast - 0.12 * fog);
+    light.bloom = num('bloom') * (1 + 0.3 * fog * night_);
+  },
+};
+
+type ColourKey = 'top' | 'mid' | 'low' | 'after' | 'haze' | 'horizon' | 'sun' | 'fill' | 'hemiSky' | 'hemiGround' | 'disc' | 'cloud' | 'cloudLit' | 'grey' | 'murk';
+/** a colour of the look between the two keyframes we are passing */
+function colour(key: ColourKey): Color {
+  const [a, b, t] = lookAt;
+  return new Color(a[key]).lerp(new Color(b[key]), t);
+}
+function num(key: 'wash' | 'night' | 'sunI' | 'fillI' | 'hemiI' | 'sat' | 'bloom'): number {
+  const [a, b, t] = lookAt;
+  return a[key] + (b[key] - a[key]) * t;
+}
+
+sky.apply();

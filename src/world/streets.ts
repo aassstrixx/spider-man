@@ -37,17 +37,17 @@ function base(axis: Axis, line: number): StreetKind {
   if (axis === 'z') {
     const c = column(line);
     if (c === 0) return 'promenade';
-    if (c === 3 || c === 7 || c === 11) return 'avenue';
+    if (c === 3 || c === 7 || c === 11 || c === 15) return 'avenue';
     if (c === 2 || c === 12) return 'oneway';
-    if (c === 5 || c === 9) return 'side';
+    if (c === 5 || c === 9 || c === 17) return 'side';
     return 'standard';
   }
   const k = row(line);
   if (k === 3 || k === 11) return 'standard'; // the bridge streets
   if (k === 7) return 'avenue';
-  if (k === -2 || k === 14) return 'boulevard';
+  if (k === -2 || k === 14 || k === 19 || k === -6) return 'boulevard';
   if (k === 5 || k === 9) return 'oneway';
-  if (k === 1 || k === 13) return 'side';
+  if (k === 1 || k === 13 || k === 17) return 'side';
   return 'standard';
 }
 

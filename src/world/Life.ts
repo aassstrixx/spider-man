@@ -1,5 +1,5 @@
 // The living city around the player: people with somewhere to go, traffic,
-// boats, fairground rides and pigeons. Only what is near is simulated.
+// boats and pigeons. Only what is near is simulated.
 import {
   BoxGeometry, InstancedMesh, Matrix4, MeshBasicMaterial, Quaternion, Scene, Vector3,
 } from 'three';
@@ -8,7 +8,6 @@ import { HALF_X, HALF_Z, PITCH, RIVER_HALF, Z0, zoneAt, type City, type Spot } f
 import { Crowd, lookFor, newPose, pose, type Look, type Mood } from './people';
 import { nextCross, signal, Traffic, type Axis } from './traffic';
 import { carsAllowed, streetKind } from './streets';
-import { Fairs } from './fairs';
 import { Harbour } from './boats';
 import { rng, clamp } from '../core/math';
 import { cyl, paint, box } from './vehicles';
@@ -16,7 +15,7 @@ import { cyl, paint, box } from './vehicles';
 export type CitySound = 'honk' | 'bus' | 'siren' | 'horn' | 'bighorn' | 'pigeons' | 'gasp';
 /** what can be heard from where the player is */
 export interface Soundscape {
-  traffic: number; crowd: number; water: number; fair: number; park: number;
+  traffic: number; crowd: number; water: number; park: number;
   music: number; instrument: 'guitar' | 'sax';
   events: { type: CitySound; level: number; x: number; z: number }[];
 }
@@ -40,7 +39,6 @@ const BIRDS = 54, FLOCK = 9;
 export class Life {
   private crowd: Crowd;
   private traffic: Traffic;
-  private fairs: Fairs;
   private harbour: Harbour;
   private walkers: Walker[] = [];
   private grid = new Map<string, number[]>();
@@ -61,12 +59,11 @@ export class Life {
   private pose = newPose();
   /** pedestrians flee from fights */
   panic: Vector3 | null = null;
-  readonly sound: Soundscape = { traffic: 0, crowd: 0, water: 0, fair: 0, park: 0, music: 0, instrument: 'guitar', events: [] };
+  readonly sound: Soundscape = { traffic: 0, crowd: 0, water: 0, park: 0, music: 0, instrument: 'guitar', events: [] };
 
   constructor(scene: Scene, private city: City) {
     this.crowd = new Crowd(scene, CAPACITY);
     this.traffic = new Traffic(scene, city);
-    this.fairs = new Fairs(scene, city.zones);
     this.harbour = new Harbour(scene);
     city.spots.forEach((s, i) => {
       const key = `${Math.floor(s.x / CELL)},${Math.floor(s.z / CELL)}`;
@@ -376,7 +373,6 @@ export class Life {
     this.crowd.end();
 
     this.traffic.update(dt, focus);
-    this.fairs.update(dt, focus);
     this.harbour.update(dt, focus);
     this.pigeons(dt, focus);
 
@@ -390,7 +386,6 @@ export class Life {
     this.sound.traffic = this.traffic.noise(focus, 60);
     this.sound.crowd = Math.min(1, close / 40) * air;
     this.sound.water = clamp((150 - Math.abs(focus.x)) / 90, 0, 1) * Math.max(0, 1 - focus.y / 110);
-    this.sound.fair = this.fairs.level(focus);
     this.sound.park = zoneAt(focus.x, focus.z)?.kind === 'park' ? air : 0;
     this.sound.music = music;
   }

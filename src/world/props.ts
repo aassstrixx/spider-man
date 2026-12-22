@@ -208,7 +208,7 @@ function cafe(parasol: boolean): BufferGeometry {
   return paint(parts);
 }
 
-/** a market or fairground stall: counter, striped canopy, goods and a string of bulbs */
+/** a market stall: counter, striped canopy, goods and a string of bulbs */
 function stall(): BufferGeometry {
   const wood = '#6a4a34';
   const parts: Part[] = [[box(3, 0.95, 0.8, 0, 0.48, 0.55), wood], [box(3.2, 0.08, 1, 0, 0.99, 0.55), '#8a6a48'], [box(3, 1.6, 0.1, 0, 1.3, -0.75), '#4a362a']];
@@ -414,6 +414,24 @@ export function propStyles(): Partial<Record<PropKind | 'tree1' | 'tree2' | 'caf
     busstop: { geometry: paint([[box(3.6, 0.1, 1.5, 0, 2.55, 0), '#3b4a5a'], [box(3.5, 2.1, 0.05, 0, 1.35, -0.7), '#8fc4dc'], [box(0.09, 2.55, 0.09, -1.75, 1.27, -0.7), '#3b4a5a'], [box(0.09, 2.55, 0.09, 1.75, 1.27, -0.7), '#3b4a5a'], [box(0.09, 2.55, 0.09, 1.75, 1.27, 0.65), '#3b4a5a'], [box(1.1, 1.6, 0.1, -1.1, 1.3, -0.66), '#c84a6a', 0.55], [box(0.7, 0.5, 0.11, -1.1, 1.5, -0.66), '#ffe9b0', 0.9], [box(3.3, 0.05, 1.2, 0, 2.47, 0), '#e8f0ff', 0.6], [box(2.2, 0.1, 0.45, 0.4, 0.55, -0.45), '#8a5a38']]) },
     car: { geometry: carGeometry(false), shadow: true, solid: [1.95, 1.5, 4.4, 0.75] },
     van: { geometry: vanGeometry(false), shadow: true, solid: [2.05, 2.3, 4.6, 1.15] },
+    // market goods: stacked slatted crates with fruit, casks, and strings of pennants
+    crates: { geometry: paint([
+      ...([[0, 0.28, 0, 0.1], [0.68, 0.28, 0.08, -0.15], [0.3, 0.84, 0.04, 0.35]] as const).flatMap(([x, y, z, a]) => [
+        [box(0.62, 0.52, 0.62).rotateY(a).translate(x, y, z), '#9a6a3a'] as Part,
+        [box(0.66, 0.07, 0.66).rotateY(a).translate(x, y + 0.14, z), '#c89a5c'] as Part,
+        [box(0.66, 0.07, 0.66).rotateY(a).translate(x, y - 0.14, z), '#c89a5c'] as Part,
+      ]),
+      ...[[-0.12, 0.6, 0.1, '#c8402c'], [0.1, 0.6, -0.1, '#e8902c'], [0.66, 0.6, 0.1, '#8ab03c'], [0.22, 1.16, 0.0, '#c8402c'], [0.42, 1.16, 0.1, '#e8b830']].map(([x, y, z, c]) => [new SphereGeometry(0.13, 7, 5).translate(x as number, y as number, z as number), c as string] as Part),
+    ]), shadow: true },
+    barrels: { geometry: paint([[-0.42, 0], [0.42, 0.12]].flatMap(([x, z]) => [
+      [cyl(0.3, 0.3, 0.92, x, 0.46, z, 12), '#7a4a2a'] as Part,
+      [cyl(0.34, 0.34, 0.5, x, 0.46, z, 12), '#8a5a34'] as Part,
+      ...[0.1, 0.46, 0.82].map((y) => [cyl(0.355, 0.355, 0.05, x, y, z, 12), '#2a2a30'] as Part),
+    ])), shadow: true },
+    bunting: { geometry: paint([
+      [box(10, 0.025, 0.025, 0, 0, 0), '#2a2a32'],
+      ...Array.from({ length: 17 }, (_, i) => [new ConeGeometry(0.2, 0.42, 3).rotateX(Math.PI).scale(1, 1, 0.12).translate(-4.6 + i * 0.575, -0.22, 0), ['#e8503c', '#f4c430', '#3a9a8a', '#f4efe4', '#7a5ac8'][i % 5]] as Part),
+    ]) },
     pond: { geometry: paint([[new CylinderGeometry(0.5, 0.5, 0.06, 28), '#060e1a', 0], [new TorusGeometry(0.5, 0.012, 5, 28).rotateX(Math.PI / 2).translate(0, 0.04, 0), '#8a8274']]), far: true },
   };
 }

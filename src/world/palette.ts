@@ -3,6 +3,7 @@
 // floodlit crowns and screens. Colour comes from those sources, not from tinted
 // walls. Districts differ only subtly, in the warmth of their haze and lamps.
 import { Color } from 'three';
+import { GLSL_SKY } from './sky';
 
 /** colours per mood, sRGB */
 interface Mood {
@@ -24,8 +25,6 @@ export const MOOD: Record<'brooklyn' | 'midtown' | 'neon' | 'docks', Mood> = {
   docks: { haze: '#06424e', horizon: '#1c8274', street: '#ff861c', accent: '#78ffd0' },
 };
 
-export const SKY = { top: '#05083a', mid: '#111e7c', low: '#3e1e9c', after: '#b0406e', moon: '#eef3ff' };
-
 const unit = (x: number, y: number, z: number): [number, number, number] => {
   const l = Math.hypot(x, y, z);
   return [x / l, y / l, z / l];
@@ -34,12 +33,6 @@ const unit = (x: number, y: number, z: number): [number, number, number] => {
 export const MOON_DIR = unit(-0.38, 0.55, -0.74);
 /** where the last of the dusk still lingers */
 export const DUSK_DIR = unit(-1, 0, -0.3);
-
-export const LIGHT = {
-  key: '#82a8ff', keyIntensity: 1.35, keyDir: MOON_DIR,
-  fill: '#6c58c4', fillIntensity: 0.46, fillDir: [0.55, 0.4, 0.73] as const,
-  hemiSky: '#5670d0', hemiGround: '#a85030', hemiIntensity: 1.5,
-};
 
 export interface Walls { brick: string[]; stone: string[]; deco: string[]; glass: string[]; office: string[]; trim: string[] }
 /** the materials themselves, in the colours they have by daylight */
@@ -87,7 +80,7 @@ const smooth = (a: number, b: number, x: number) => { const t = Math.min(1, Math
 export function districtWeights(x: number, z: number): [number, number, number, number] {
   const west = 1 - smooth(-100, 100, x);
   const docks = west * smooth(200, 280, z) * smooth(-540, -460, x);
-  const neon = (1 - west) * smooth(180, 260, x) * (1 - smooth(540, 620, x)) * smooth(-260, -170, z) * (1 - smooth(170, 260, z));
+  const neon = (1 - west) * smooth(180, 260, x) * (1 - smooth(540, 620, x)) * smooth(-260, -170, z) * (1 - smooth(240, 320, z));
   return [west - docks, 1 - west - neon, neon, docks];
 }
 
@@ -104,38 +97,39 @@ export function vec3(hex: string): string {
   return `vec3(${c.r.toFixed(4)}, ${c.g.toFixed(4)}, ${c.b.toFixed(4)})`;
 }
 
-const mood = (key: keyof Mood) => `(${NAMES.map((d, i) => `${vec3(MOOD[d][key])} * w.${'xyzw'[i]}`).join(' + ')})`;
+const mood = (key: 'street' | 'accent') => `(${NAMES.map((d, i) => `${vec3(MOOD[d][key])} * w.${'xyzw'[i]}`).join(' + ')})`;
 const glsl = (v: number[]) => `vec3(${v.map((n) => n.toFixed(4)).join(', ')})`;
-
-export const GLSL_MOON = glsl(MOON_DIR);
+/** haze and horizon change with the hour, so they come from the sky's uniforms */
+const live = (first: number) => `(${NAMES.map((_, i) => `uSky[${first + i}] * w.${'xyzw'[i]}`).join(' + ')})`;
 
 /** district blend, sky gradient and the lit city that glass and water mirror */
 export const GLSL_PALETTE = `
 #ifndef NIGHT_PALETTE
 #define NIGHT_PALETTE
+${GLSL_SKY}
 vec4 districtW(vec2 p){
   float west = 1.0 - smoothstep(-100.0, 100.0, p.x);
   float docks = west * smoothstep(200.0, 280.0, p.y) * smoothstep(-540.0, -460.0, p.x);
   float neon = (1.0 - west) * smoothstep(180.0, 260.0, p.x) * (1.0 - smoothstep(540.0, 620.0, p.x))
-    * smoothstep(-260.0, -170.0, p.y) * (1.0 - smoothstep(170.0, 260.0, p.y));
+    * smoothstep(-260.0, -170.0, p.y) * (1.0 - smoothstep(240.0, 320.0, p.y));
   return vec4(west - docks, 1.0 - west - neon, neon, docks);
 }
-vec3 hazeColor(vec4 w){ return ${mood('haze')}; }
-vec3 horizonColor(vec4 w){ return ${mood('horizon')}; }
+vec3 hazeColor(vec4 w){ return ${live(0)}; }
+vec3 horizonColor(vec4 w){ return ${live(4)}; }
 vec3 streetColor(vec4 w){ return ${mood('street')}; }
 vec3 accentColor(vec4 w){ return ${mood('accent')}; }
 float nightHash(vec2 p){ p = fract(p * vec2(127.34, 311.7)); p += dot(p, p + 34.23); return fract(p.x * p.y); }
-/** how much a direction looks towards the last of the dusk, 0..1 */
+/** how much a direction looks towards where the sun goes down, 0..1 */
 float duskward(vec3 d){ return smoothstep(-0.2, 1.0, dot(normalize(d.xz + 1e-4), normalize(${glsl(DUSK_DIR)}.xz))); }
 vec3 skyGradient(vec3 d, vec2 origin){
   vec4 w = districtW(origin + d.xz * 420.0);
   float y = max(d.y, 0.0), t = duskward(d);
-  vec3 col = mix(horizonColor(w), ${vec3(SKY.low)}, smoothstep(0.0, 0.16, y));
-  col = mix(col, ${vec3(SKY.mid)}, smoothstep(0.1, 0.42, y));
-  col = mix(col, ${vec3(SKY.top)}, smoothstep(0.36, 0.9, y));
-  col += ${vec3(SKY.after)} * t * t * (1.0 - smoothstep(0.0, 0.3, y)) * 0.75;
-  float s = max(dot(d, ${GLSL_MOON}), 0.0);
-  return col + vec3(0.09, 0.12, 0.22) * (pow(s, 12.0) * 0.5 + pow(s, 90.0));
+  vec3 col = mix(horizonColor(w), uSky[10], smoothstep(0.0, 0.16, y));
+  col = mix(col, uSky[9], smoothstep(0.1, 0.42, y));
+  col = mix(col, uSky[8], smoothstep(0.36, 0.9, y));
+  col += uSky[11] * t * t * (1.0 - smoothstep(0.0, 0.3, y)) * 0.75;
+  float s = max(dot(d, SUNDIR), 0.0);
+  return col + SUNCOL * (0.14 + 0.14 * (1.0 - NIGHT)) * (pow(s, 12.0) * 0.5 + pow(s, 90.0));
 }
 /** the colour of one lit window: mostly warm, some neutral, some cool */
 vec3 windowLight(float k){ return k < 0.55 ? vec3(1.0, 0.5, 0.12) : k < 0.8 ? vec3(1.0, 0.76, 0.4) : vec3(0.42, 0.78, 1.0); }
@@ -150,15 +144,15 @@ vec3 envCity(vec3 d, vec2 origin){
   float h0 = nightHash(vec2(c0, 3.0)), h1 = nightHash(vec2(c1, 3.0));
   float top = mix(0.06 + 0.5 * h0 * h0, 0.06 + 0.5 * h1 * h1, f);
   float tone = mix(nightHash(vec2(c0, 9.0)), nightHash(vec2(c1, 9.0)), f);
-  vec3 body = mix(vec3(0.006, 0.008, 0.022), hazeColor(w), 0.25 + 0.45 * tone);
+  vec3 body = mix(mix(vec3(0.12, 0.13, 0.17), vec3(0.006, 0.008, 0.022), NIGHT), hazeColor(w), 0.25 + 0.45 * tone);
   // a wide glow of lit floors part way up each, and the street's light along the foot
   float blob = 1.0 - smoothstep(0.1, 0.5, abs(fract(az) - 0.5));
   float level = top * (0.3 + 0.5 * nightHash(vec2(c0, 17.0)));
   float high = (d.y - level) / 0.07;
-  body += windowLight(nightHash(vec2(c0, 5.0))) * blob * exp(-high * high) * 0.16;
-  body += streetColor(w) * 0.2 * exp(-abs(d.y) / 0.07);
+  body += windowLight(nightHash(vec2(c0, 5.0))) * blob * exp(-high * high) * 0.16 * NIGHT;
+  body += streetColor(w) * 0.2 * exp(-abs(d.y) / 0.07) * NIGHT;
   col = mix(body, col, smoothstep(top - 0.035, top + 0.035, d.y));
-  return mix(col, ${vec3('#2a1e22')}, smoothstep(0.0, -0.3, d.y));
+  return mix(col, mix(${vec3('#6a6460')}, ${vec3('#2a1e22')}, NIGHT), smoothstep(0.0, -0.3, d.y));
 }
 #endif
 `;

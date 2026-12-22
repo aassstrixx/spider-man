@@ -73,13 +73,46 @@ check('found a facade to test against', !!wall);
 
 const bounce = await page.evaluate((w) => {
   const g = window.__game, T = window.T, p = g.player;
-  T.launchAt(w);
+  T.launchAt(w, 30);
+  T.press('Mouse0', true);
   const modes = new Set();
-  let back = 0, clip = false;
-  T.run(60, () => { modes.add(p.mode); back = Math.min(back, p.vel.x); clip ||= p.action?.name === 'wallbounce'; });
+  let touched = 0;
+  T.run(120, () => { modes.add(p.mode); const h = g.physics.raycast(p.chest, new T.V(1, 0, 0), 0.6); if (h && Math.abs(h.normal.x) > 0.9) touched++; });
+  T.clear();
+  return { modes: [...modes], touched, x: p.pos.x - w.x };
+}, wall);
+check('with the line held a wall is never stuck to', !bounce.modes.some((m) => m.startsWith('wall')) && bounce.touched < 30, JSON.stringify(bounce));
+
+const fast = await page.evaluate((w) => {
+  const g = window.__game, T = window.T, p = g.player;
+  T.launchAt(w, 32);
+  const modes = new Set();
+  let back = 0, clip = '';
+  T.run(45, () => { modes.add(p.mode); back = Math.min(back, p.vel.x); if (p.action && /^wall/.test(p.action.name)) clip ||= p.action.name; });
   return { modes: [...modes], back, clip };
 }, wall);
-check('a wall met in flight is bounced off, not stuck to', !bounce.modes.some((m) => m.startsWith('wall')) && bounce.back < -6 && bounce.clip, JSON.stringify(bounce));
+check('a very fast hit is kicked off with a turn', !fast.modes.some((m) => m.startsWith('wall')) && fast.back < -6 && !!fast.clip, JSON.stringify(fast));
+
+const cling = await page.evaluate((w) => {
+  const g = window.__game, T = window.T, p = g.player;
+  T.launchAt(w, 20);
+  T.run(90);
+  const rest = { mode: p.mode, y: p.pos.y, x: p.pos.x - w.x };
+  T.press('KeyW', true);
+  T.run(60);
+  const up = p.pos.y - rest.y;
+  T.clear();
+  T.run(30);
+  const still = p.mode;
+  T.press('Mouse0', true);
+  T.run(5);
+  const swung = p.mode;
+  T.clear();
+  return { rest, up, still, swung };
+}, wall);
+check('without the line he takes hold of the wall by himself and stays', cling.rest.mode === 'wall' && cling.still === 'wall', JSON.stringify(cling));
+check('W crawls up the wall with no other key', cling.up > 3, String(cling.up));
+check('holding the line takes him from the wall into a swing', cling.swung === 'swing' || cling.swung === 'air', cling.swung);
 
 const kick = await page.evaluate((w) => {
   const g = window.__game, T = window.T, p = g.player;
@@ -107,13 +140,14 @@ await shot('wallrun');
 
 const drop = await page.evaluate(() => {
   const g = window.__game, T = window.T, p = g.player;
-  T.press('ShiftLeft', false);
-  T.run(30);
-  const r = { mode: p.mode };
   T.clear();
-  return r;
+  T.run(20);
+  const held = p.mode;
+  T.tap('Space');
+  T.run(10);
+  return { held, mode: p.mode };
 });
-check('letting go of the grip leaves the wall', drop.mode === 'air' || drop.mode === 'glide' || drop.mode === 'ground', drop.mode);
+check('letting go of Shift keeps hold, Space jumps off', drop.mode === 'air', JSON.stringify(drop));
 
 const tricks = await page.evaluate(() => {
   const g = window.__game, T = window.T, p = g.player;

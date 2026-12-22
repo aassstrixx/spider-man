@@ -10,16 +10,58 @@ import { carsAllowed, streetKind, type StreetKind } from './streets';
 export const PITCH = 80;
 export const STREET = 18;
 export const BLOCK = PITCH - STREET;
-export const COLS = 13; // per bank
+export const COLS = 19; // per bank
 export const RIVER_HALF = 80;
-export const HALF_X = RIVER_HALF + COLS * PITCH; // 1120
-/** rows are numbered from here; the city reaches a few rows either side of 0..11 */
+export const HALF_X = RIVER_HALF + COLS * PITCH; // 1600
+/** rows are numbered from here; the city reaches well past 0..11 on both sides */
 export const Z0 = -480;
-export const ROW_MIN = -4, ROW_MAX = 15;
-export const HALF_Z = 800;
+export const ROW_MIN = -8, ROW_MAX = 19;
+export const HALF_Z = 1120;
+/** the embankment round the islands: highway, planting and promenade */
+export const EDGE_RING = 46;
+export const LAND_X = HALF_X + EDGE_RING, LAND_Z = HALF_Z + EDGE_RING;
+/** how far the city runs on past the edge of the part one can visit */
+export const OUT = 1300;
+export const OUT_X = HALF_X + OUT, OUT_N = -(HALF_Z + OUT);
+/** the width of the harbour south of the city, to the shore beyond */
+export const HARBOUR = 900;
+/** where the banks of the river end */
+export const BANK_IN = RIVER_HALF - 10.5;
+
+/** how far south one may go: a little past the promenade, further round the island's point */
+export function southLimit(x: number) {
+  return LAND_Z + 40 + 280 * Math.min(1, Math.max(0, Math.min(x - 30, 820 - x) / 60));
+}
+
+/** the line round the part of the city one can visit (clockwise from the north-west) */
+export const BOUNDARY: [number, number][] = [
+  [-HALF_X, -HALF_Z], [HALF_X, -HALF_Z], [HALF_X, LAND_Z + 40], [820, LAND_Z + 40], [760, LAND_Z + 320], [90, LAND_Z + 320], [30, LAND_Z + 40], [-HALF_X, LAND_Z + 40],
+];
+
+/**
+ * Where a point stands to the boundary: its distance from the line (negative
+ * outside) and the direction that leads back in.
+ */
+export function playEdge(x: number, z: number): { d: number; nx: number; nz: number } {
+  let best = Infinity, qx = 0, qz = 0, inside = false;
+  for (let i = 0, j = BOUNDARY.length - 1; i < BOUNDARY.length; j = i++) {
+    const [ax, az] = BOUNDARY[j], [bx, bz] = BOUNDARY[i];
+    const ex = bx - ax, ez = bz - az;
+    const t = Math.min(1, Math.max(0, ((x - ax) * ex + (z - az) * ez) / (ex * ex + ez * ez)));
+    const cx = ax + ex * t, cz = az + ez * t, far = (x - cx) ** 2 + (z - cz) ** 2;
+    if (far < best) { best = far; qx = cx; qz = cz; }
+    if ((bz > z) !== (az > z) && x < ((ax - bx) * (z - bz)) / (az - bz) + bx) inside = !inside;
+  }
+  const d = (inside ? 1 : -1) * Math.sqrt(best);
+  // right on the line: head for the middle of the city
+  if (Math.abs(d) < 1e-3) { const k = Math.hypot(x, z) || 1; return { d, nx: -x / k, nz: -z / k }; }
+  return { d, nx: (x - qx) / d, nz: (z - qz) / d };
+}
+/** the southern tip of the right-hand island, out into the harbour (clockwise) */
+export const TIP: [number, number][] = [[92, LAND_Z - 2], [96, LAND_Z + 90], [160, LAND_Z + 200], [262, LAND_Z + 275], [370, LAND_Z + 292], [480, LAND_Z + 250], [610, LAND_Z + 140], [760, LAND_Z - 2]];
 export const SECTOR = PITCH * 2;
 
-export type District = 'brooklyn' | 'midtown' | 'neon' | 'docks' | 'park' | 'finance' | 'uptown' | 'fair' | 'market';
+export type District = 'brooklyn' | 'midtown' | 'neon' | 'docks' | 'park' | 'finance' | 'uptown' | 'market';
 
 /** massing volume; `style` selects the facade pattern in the shader */
 export interface Box {
@@ -36,7 +78,7 @@ export type PropKind =
   | 'spire' | 'band' | 'sawtooth' | 'pyramid' | 'wedge' | 'frame' | 'crane'
   | 'lamp' | 'tree' | 'subway' | 'container' | 'hydrant' | 'trash' | 'mailbox' | 'bench' | 'cart' | 'busstop' | 'car' | 'van' | 'pond'
   | 'cafe' | 'stall' | 'kiosk' | 'marquee' | 'portico' | 'bollard' | 'bikerack' | 'grate' | 'fountain' | 'bandstand' | 'copse' | 'tent'
-  | 'lantern' | 'globe' | 'excavator' | 'railing' | 'dumpster' | 'barrier' | 'cone' | 'meter' | 'alleyfloor' | 'bleachers';
+  | 'lantern' | 'globe' | 'excavator' | 'railing' | 'dumpster' | 'barrier' | 'cone' | 'meter' | 'alleyfloor' | 'bleachers' | 'crates' | 'barrels' | 'bunting';
 export interface Prop {
   kind: PropKind;
   x: number; y: number; z: number; rot: number; sx: number; sy: number; sz: number; variant: number; color?: string;
@@ -50,7 +92,7 @@ export type Activity = 'sit' | 'talk' | 'queue' | 'watch' | 'vendor' | 'guitar' 
 export interface Spot { x: number; y: number; z: number; yaw: number; act: Activity }
 /** a lit screen or billboard on a wall or roof */
 export interface Screen { x: number; y: number; z: number; rot: number; w: number; h: number; kind: 'wide' | 'tall' | 'ticker' | 'gate'; seed: number }
-export interface Zone { kind: 'park' | 'fair'; name: string; x0: number; x1: number; z0: number; z1: number }
+export interface Zone { kind: 'park'; name: string; x0: number; x1: number; z0: number; z1: number }
 
 export interface City {
   sectors: Sector[];
@@ -77,29 +119,24 @@ export const ZONES: Zone[] = [
   zone('park', 'Сквер Ткачей', -1, 5, 5, 4, 5),
   zone('park', 'Сквер Фонарей', 1, 4, 4, 8, 9),
   zone('park', 'Южный сад', 1, 2, 3, 13, 14),
-  zone('fair', 'Луна-парк «Маяк»', -1, 0, 2, 12, 14),
-  zone('fair', 'Ярмарка на холме', 1, 9, 10, -3, -2),
+  zone('park', 'Маячный луг', -1, 0, 2, 12, 14),
+  zone('park', 'Сад на холме', 1, 9, 10, -3, -2),
+  zone('park', 'Северный лесопарк', -1, 6, 9, -7, -5),
+  zone('park', 'Ботанический сад', 1, 2, 4, -7, -6),
+  zone('park', 'Приречный луг', -1, 0, 1, -5, -4),
+  zone('park', 'Восточный парк', 1, 13, 15, 2, 5),
+  zone('park', 'Западный парк', -1, 13, 14, 8, 11),
+  zone('park', 'Сквер Часовщиков', -1, 3, 3, -2, -2),
+  zone('park', 'Сквер Печатников', 1, 6, 6, 1, 1),
+  zone('park', 'Сквер Паромщиков', -1, 2, 2, 7, 7),
+  zone('park', 'Сквер Стекольщиков', 1, 11, 11, 8, 9),
+  zone('park', 'Речной сад', 1, 6, 8, 15, 17),
 ];
-export interface Ride { kind: 'wheel' | 'carousel' | 'swing' | 'ship' | 'bumper'; x: number; z: number; r: number }
-/** where the rides of a fairground stand; also keeps the crowd out from under them */
-export function fairRides(q: Zone): Ride[] {
-  const cx = (q.x0 + q.x1) / 2, cz = (q.z0 + q.z1) / 2;
-  if (q.x1 - q.x0 < 200) return [
-    { kind: 'wheel', x: cx - 36, z: cz - 40, r: 18 }, { kind: 'carousel', x: cx + 36, z: cz + 40, r: 9 },
-    { kind: 'ship', x: cx + 36, z: cz - 36, r: 8 }, { kind: 'bumper', x: cx - 36, z: cz + 36, r: 10 },
-  ];
-  return [
-    { kind: 'wheel', x: cx - 68, z: cz - 62, r: 32 }, { kind: 'carousel', x: cx + 58, z: cz - 56, r: 10 },
-    { kind: 'swing', x: cx + 60, z: cz + 60, r: 11 }, { kind: 'carousel', x: cx - 62, z: cz + 62, r: 8 },
-    { kind: 'ship', x: cx - 38, z: cz + 30, r: 9 }, { kind: 'bumper', x: cx + 40, z: cz + 30, r: 11 },
-    { kind: 'ship', x: cx + 90, z: cz - 34, r: 9 }, { kind: 'bumper', x: cx - 40, z: cz - 26, r: 9 },
-  ];
-}
 export const zoneAt = (x: number, z: number) => ZONES.find((q) => x > q.x0 && x < q.x1 && z > q.z0 && z < q.z1);
 
 export const DISTRICT_NAMES: Record<District, string> = {
   brooklyn: 'Бруклин', midtown: 'Манхэттен · Мидтаун', neon: 'Манхэттен · Таймс-сквер', docks: 'Бруклин · Доки', park: 'Парк',
-  finance: 'Манхэттен · Банковский квартал', uptown: 'Жилые высотки', fair: 'Луна-парк', market: 'Рынок',
+  finance: 'Манхэттен · Банковский квартал', uptown: 'Жилые высотки', market: 'Рынок',
 };
 
 export function districtAt(x: number, z: number): District {
@@ -179,7 +216,6 @@ export function generateCity(seed = 7): City {
         const arena = Object.values(ARENAS).find((a) => at(a.bank, a.col, a.row));
 
         if (district === 'park') { parkBlock(b, c.x, c.z); continue; }
-        if (district === 'fair') continue;
         if (arena) arenaBlock(b, c.x, c.z, arena.height);
         else if (isStart) start = startBlock(b, c.x, c.z);
         else if (at(-1, 0, 2)) clockTower(b, c.x, c.z);
@@ -196,7 +232,7 @@ export function generateCity(seed = 7): City {
     }
   }
   for (const q of ZONES) {
-    if (q.kind === 'park') parkGrounds(b, q); else fairGrounds(b, q);
+    parkGrounds(b, q);
     perimeterLamps(b, q);
   }
   return { sectors: [...sectors.values()], roofs, start, spots: b.spots, screens: b.screens, stops: b.stops, doors: b.doors, zones: ZONES };
@@ -216,7 +252,7 @@ function sidesOf(x: number, z: number, w: number, d: number, cx: number, cz: num
 /** height range of the high-rises in each district */
 const HEIGHTS: Record<District, [number, number]> = {
   brooklyn: [52, 142], docks: [50, 124], midtown: [84, 224], neon: [62, 188], finance: [96, 240], uptown: [56, 150],
-  park: [0, 0], fair: [0, 0], market: [60, 120],
+  park: [0, 0], market: [60, 120],
 };
 
 type Archetype = (b: Builder, lot: Lot, h: number) => void;
@@ -237,6 +273,12 @@ const HOMES: [number, Archetype][] = [
   [0.36, prewar], [0.26, brickTower], [0.14, bays], [0.1, ziggurat], [0.08, decoMaybeCrowned], [0.06, glassTower],
 ];
 const TABLES: Partial<Record<District, [number, Archetype][]>> = { brooklyn: OUTER, docks: OUTER, finance: BANKING, uptown: HOMES };
+
+/** 1 in the heart of the city, less over its last three blocks */
+function taperAt(x: number, z: number) {
+  const out = Math.min(HALF_X - Math.abs(x), HALF_Z - Math.abs(z)) / PITCH;   // blocks from the edge
+  return out >= 3.5 ? 1 : 0.42 + 0.58 * Math.max(0, out - 0.5) / 3;
+}
 
 /** every block is high-rise: usually four towers, often six slender ones, sometimes two slabs or one giant */
 function towerBlock(b: Builder, cx: number, cz: number, district: District, picturePalace: boolean) {
@@ -267,8 +309,9 @@ function towerBlock(b: Builder, cx: number, cz: number, district: District, pict
   plots.forEach((plot, index) => {
     const x = cx + plot.u, z = cz + plot.v;
     const lot: Lot = { x, z, w: plot.w, d: plot.d, sides: sidesOf(x, z, plot.w, plot.d, cx, cz) };
-    // mostly middling, some far above their neighbours: the skyline is never level
-    const h = b.r() < 0.07 ? hi * b.range(1.05, 1.28) : lo + (hi - lo) * Math.pow(b.r(), 1.35);
+    // mostly middling, some far above their neighbours: the skyline is never level,
+    // and it steps down over the last few blocks before the water
+    const h = (b.r() < 0.07 ? hi * b.range(1.05, 1.28) : lo + (hi - lo) * Math.pow(b.r(), 1.35)) * taperAt(cx, cz);
     let t = b.r();
     if (picturePalace && index < 2) b.business = index ? 'theatre' : 'cinema';
     if (giant && t < 0.6) twin(b, lot, h + 20);
@@ -388,16 +431,16 @@ function dressing(b: Builder, lot: Lot, district: District) {
 function parkBlock(b: Builder, cx: number, cz: number) {
   const q = zoneAt(cx, cz)!;
   const mx = (q.x0 + q.x1) / 2, mz = (q.z0 + q.z1) / 2;
-  for (let i = 0; i < 18; i++) {
+  for (let i = 0; i < 34; i++) {
     const x = cx + b.range(-38, 38), z = cz + b.range(-38, 38);
     // leave the paths that cross in the middle clear, and the street around the edge
     if (Math.abs(x - mx) < 8 || Math.abs(z - mz) < 8 || x < q.x0 + 10 || x > q.x1 - 10 || z < q.z0 + 10 || z > q.z1 - 10) continue;
     b.prop('tree', x, 0, z, { sy: b.range(0.8, 1.7), sx: b.range(0.9, 1.4), sz: 1.1, rot: b.range(0, 6), variant: (b.r() * 3) | 0, color: b.pick(['#2c5a3c', '#3f6a34', '#556a30', '#2a4c44', '#5a5a2c']) });
   }
   // cheap crowns that keep the park green seen from far off
-  for (let i = 0; i < 7; i++) {
-    const x = cx + b.range(-31, 31), z = cz + b.range(-31, 31);
-    if (Math.abs(x - mx) < 12 || Math.abs(z - mz) < 12) continue;
+  for (let i = 0; i < 16; i++) {
+    const x = cx + b.range(-33, 33), z = cz + b.range(-33, 33);
+    if (Math.abs(x - mx) < 10 || Math.abs(z - mz) < 10) continue;
     b.prop('copse', x, 0, z, { sx: b.range(5, 9), sy: b.range(3, 6), sz: b.range(5, 9), color: b.pick(['#1e3628', '#2a4228', '#223430']) });
   }
 }
@@ -444,68 +487,7 @@ function parkGrounds(b: Builder, q: Zone) {
 /** lamps standing round the oval walk of a park; the ground shader lights the same places */
 export const PARK_LAMPS = 26;
 
-/** the fairground's stalls and crowds; its rides are built separately */
-function fairGrounds(b: Builder, q: Zone) {
-  const cx = (q.x0 + q.x1) / 2, cz = (q.z0 + q.z1) / 2, w = q.x1 - q.x0, d = q.z1 - q.z0;
-  b.district = 'fair';
-  const cloths = ['#8a2a34', '#1c5a6c', '#9a6820', '#4a3a74', '#2a6a44'];
-  // two rows of stalls along the cross aisle
-  for (let x = q.x0 + 20; x < q.x1 - 18; x += 8) for (const side of [-1, 1]) {
-    if (Math.abs(x - cx) < 14) continue;
-    const z = cz + side * 9;
-    b.prop('stall', x, 0, z, { rot: side > 0 ? Math.PI : 0, color: b.pick(cloths) });
-    b.spot(x, 0, z + side * 1.5, side > 0 ? Math.PI : 0, 'vendor');
-    if (b.r() < 0.55) for (let k = 0, n = 1 + ((b.r() * 3) | 0); k < n; k++) b.spot(x + b.range(-1, 1), 0, z - side * (2.2 + k * 0.8), side > 0 ? 0 : Math.PI, 'queue');
-  }
-  const rides = fairRides(q);
-  const tents: [number, number, number][] = [];
-  const under = (x: number, z: number) => rides.some((o) => Math.hypot(x - o.x, z - o.z) < (o.kind === 'wheel' ? 9 : o.r + 1.5))
-    || tents.some(([tx, tz, s]) => Math.hypot(x - tx, z - tz) < 3.6 * s);
-  // show tents in the gaps between the rides
-  for (let i = 0; i < 80 && tents.length < (w > 200 ? 16 : 7); i++) {
-    const x = b.range(q.x0 + 20, q.x1 - 20), z = b.range(q.z0 + 24, q.z1 - 20), s = b.range(1, 1.7);
-    if (Math.abs(x - cx) < 16 || Math.abs(z - cz) < 17 || under(x, z)) continue;
-    if (rides.some((o) => Math.hypot(x - o.x, z - o.z) < o.r + 4 * s + 3 || (Math.abs(x - o.x) < 8 && z > o.z && z < o.z + o.r + 14))) continue;
-    if (tents.some(([tx, tz, ts]) => Math.hypot(x - tx, z - tz) < 3.6 * (s + ts) + 2)) continue;
-    tents.push([x, z, s]);
-    b.prop('tent', x, 0, z, { rot: Math.atan2(cx - x, cz - z), sx: s, sy: s, sz: s, color: b.pick(['#ffffff', '#c8d8ff', '#ffe0b0']) });
-  }
-  // and more stalls down the other aisle, with ticket booths by its ends
-  for (let z = q.z0 + 24; z < q.z1 - 18; z += 8) for (const side of [-1, 1]) {
-    if (Math.abs(z - cz) < 16) continue;
-    const x = cx + side * 9;
-    if (under(x, z)) continue;
-    b.prop('stall', x, 0, z, { rot: side > 0 ? -Math.PI / 2 : Math.PI / 2, color: b.pick(cloths) });
-    b.spot(x + side * 1.5, 0, z, side > 0 ? -Math.PI / 2 : Math.PI / 2, 'vendor');
-    if (b.r() < 0.5) for (let k = 0, n = 1 + ((b.r() * 3) | 0); k < n; k++) b.spot(x - side * (2.2 + k * 0.8), 0, z + b.range(-1, 1), side > 0 ? Math.PI / 2 : -Math.PI / 2, 'queue');
-  }
-  for (const side of [-1, 1]) b.prop('kiosk', cx + side * 13, 0, q.z0 + 15, { rot: Math.PI });
-  // trees and lamps around the edge
-  for (let x = q.x0 + 16; x < q.x1 - 12; x += 11) for (const z of [q.z0 + 13, q.z1 - 13]) if (Math.abs(x - cx) > 18) b.prop('tree', x, 0, z, { variant: (b.r() * 3) | 0, color: b.pick(['#3a5a3a', '#5a6a34', '#6a4a2a']) });
-  // a queue at every ride
-  for (const o of rides) {
-    const from = o.kind === 'wheel' ? 10 : o.r + 2.5;
-    for (let i = 0; i < 9; i++) b.spot(o.x + (i % 2) * 0.3, 0, o.z + from + i * 0.75, Math.PI, 'queue');
-    for (let i = 0; i < 9; i++) { const a = b.range(0, 6.28), rr = o.r * b.range(0.4, 0.6) + from; const x = o.x + Math.sin(a) * rr, z = o.z + Math.cos(a) * rr; b.spot(x, 0, z, a + Math.PI, 'watch'); }
-  }
-  const crowd = Math.round((w * d) / 250);
-  for (let i = 0; i < crowd; i++) {
-    const x = b.range(q.x0 + 12, q.x1 - 12), z = b.range(q.z0 + 12, q.z1 - 12), k = b.r();
-    if (under(x, z)) continue;
-    if (k < 0.6) b.spot(x, 0, z, b.range(0, 6.28), 'stroll');
-    else if (k < 0.8) b.group(x, z, 2 + ((b.r() * 3) | 0), 'talk');
-    else b.spot(x, 0, z, Math.atan2(cx - x, cz - z), 'watch');
-  }
-  for (let i = 0; i < 26; i++) {
-    const x = b.range(q.x0 + 12, q.x1 - 12), z = b.range(q.z0 + 12, q.z1 - 12);
-    if (Math.abs(z - cz) < 14) continue;
-    b.prop(b.pick(['trash', 'bench', 'trash'] as const), x, 0, z, { rot: b.range(0, 6) });
-  }
-  // the gate over the way in, facing the city
-  b.screens.push({ x: cx, y: 9.2, z: q.z0 + 9, rot: Math.PI, w: 20, h: 3.4, kind: 'gate', seed: b.r() });
-}
-
-/** street lamps along a park or fairground, where no block places them */
+/** street lamps round a park, where no block places them */
 function perimeterLamps(b: Builder, q: Zone) {
   for (let x = q.x0 + 20; x < q.x1; x += 34) {
     b.prop('lamp', x, 0, q.z0 + 6.8, { rot: Math.PI });
@@ -520,19 +502,35 @@ function perimeterLamps(b: Builder, q: Zone) {
 /** an open square full of stalls, with two towers along one edge */
 function marketBlock(b: Builder, cx: number, cz: number) {
   const north = b.r() < 0.5 ? -1 : 1;
+  // two tall ones behind, and a lower pair on the flanks of the square
   for (const i of [-1, 1]) {
     const lot: Lot = { x: cx + i * 15, z: cz + north * 18, w: 27, d: 22, sides: [{ nx: i, nz: 0 }, { nx: 0, nz: north }, { nx: 0, nz: -north }] };
-    (b.r() < 0.5 ? brickTower : prewar)(b, lot, b.range(62, 118));
+    (b.r() < 0.5 ? brickTower : prewar)(b, lot, b.range(62, 118) * taperAt(cx, cz));
     dressing(b, lot, 'market');
+    const flank: Lot = { x: cx + i * 25, z: cz - north * 9, w: 10, d: 30, sides: [{ nx: i, nz: 0 }, { nx: -i, nz: 0 }, { nx: 0, nz: -north }] };
+    bays(b, flank, b.range(26, 48));
+    dressing(b, flank, 'market');
   }
-  for (const row of [-18, -10, -2]) for (let x = -22; x <= 22; x += 7.5) {
-    if (b.r() < 0.15) continue;
+  for (const row of [-24, -17, -10, -3, 4]) for (let x = -15; x <= 15; x += 6) {
+    if (b.r() < 0.18) continue;
     const z = cz + north * row, face = b.r() < 0.5 ? 0 : Math.PI;
     b.prop('stall', cx + x, 0, z, { rot: face, color: b.pick(['#8a2a34', '#1c5a6c', '#9a6820', '#3a5a2a', '#6a3a5a']) });
     b.spot(cx + x, 0, z - Math.cos(face) * 1.5, face, 'vendor');
     if (b.r() < 0.6) for (let k = 0, n = 1 + ((b.r() * 2) | 0); k < n; k++) b.spot(cx + x + b.range(-1.2, 1.2), 0, z + Math.cos(face) * (2 + k * 0.8), face + Math.PI, 'queue');
   }
-  for (let i = 0; i < 6; i++) b.group(cx + b.range(-24, 24), cz + north * b.range(-24, 4), 2, 'talk');
+  for (let i = 0; i < 12; i++) b.group(cx + b.range(-18, 18), cz + north * b.range(-26, 6), 2 + ((b.r() * 2) | 0), 'talk');
+  for (let i = 0; i < 26; i++) {
+    const x = cx + b.range(-19, 19), z = cz + north * (b.pick([-20.5, -13.5, -6.5, 0.5, 7.5]) + b.range(-1, 1));
+    const k = b.r();
+    if (k < 0.34) b.prop('crates', x, 0, z, { rot: b.range(0, 6), variant: 0 });
+    else if (k < 0.56) b.prop('barrels', x, 0, z, { rot: b.range(0, 6) });
+    else if (k < 0.7) b.prop('planter', x, 0, z, { rot: b.range(0, 6), color: b.pick(['#3f6a34', '#556a30']) });
+    else if (k < 0.82) b.prop('bikerack', x, 0, z, { rot: b.range(0, 6) });
+    else b.prop('trash', x, 0, z, { rot: b.range(0, 6) });
+  }
+  // lamps with bunting strung between them
+  for (const z of [-21, -7, 7]) for (const x of [-20, 20]) b.prop('globe', cx + x, 0, cz + north * z, {});
+  for (const z of [-21, -7, 7]) b.prop('bunting', cx, 4.6, cz + north * z, { sx: 40 / 10 });
 }
 
 /** a big building whose roof stays clear in the middle */

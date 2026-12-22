@@ -1,18 +1,12 @@
 // What the city around the hero sounds like: traffic, voices, the river, the
-// fairground organ, street musicians, crickets in the parks and the odd event.
+// street musicians, crickets in the parks and the odd event.
 // Everything is made here from noise and oscillators.
 import type { Soundscape } from '../world/Life';
-import { worldUniforms } from '../world/materials';
 import { weather } from '../world/weather';
+import { sky } from '../world/sky';
 
 const hz = (m: number) => 440 * 2 ** ((m - 69) / 12);
 
-/** the fairground waltz: sixteen beats in three-time, [beat, midi note, beats long] */
-const WALTZ: [number, number, number][] = [
-  [0, 74, 1], [1, 78, 1], [2, 81, 1], [3, 79, 2], [5, 76, 1], [6, 73, 1], [7, 76, 1], [8, 79, 1], [9, 78, 3],
-  [12, 71, 1], [13, 74, 1], [14, 79, 1], [15, 78, 2], [17, 74, 1], [18, 76, 1], [19, 73, 1], [20, 69, 1], [21, 74, 3],
-];
-const WALTZ_BASS = [50, 50, 45, 50, 43, 50, 45, 50];
 /** phrases for the players on the pavement */
 const GUITAR = [52, 59, 64, 67, 64, 59, 48, 55, 60, 64, 60, 55, 43, 50, 55, 59, 55, 50, 50, 57, 62, 66, 62, 57];
 const SAX: [number, number][] = [[64, 2], [67, 1], [69, 3], [71, 1], [69, 1], [67, 2], [64, 4], [0, 2], [62, 1], [64, 1], [67, 2], [62, 4], [0, 3]];
@@ -21,11 +15,11 @@ export class Ambience {
   private noise: AudioBuffer;
   private beds: Record<'traffic' | 'crowd' | 'water', { gain: GainNode; filter: BiquadFilterNode }>;
   private t = 0;
-  private fairAt = 0;
-  private fairBeat = 0;
   private playAt = 0;
   private playStep = 0;
   private cricket = 0;
+  private gust = 0;
+  private bird = 0;
   private voice = 0;
   private lap = 0;
   private hiss: { gain: GainNode; filter: BiquadFilterNode };
@@ -116,7 +110,7 @@ export class Ambience {
 
   /** rain louder and brighter the faster one flies through it, muffled under a roof */
   private rainfall(dt: number, now: number) {
-    const rain = worldUniforms.uRain.value, set = (p: AudioParam, v: number) => p.setTargetAtTime(v, now, 0.25);
+    const rain = sky.air.fall, set = (p: AudioParam, v: number) => p.setTargetAtTime(v, now, 0.25);
     const rush = Math.min(1, weather.speed / 50), low = Math.max(0, 1 - weather.height / 45), roof = weather.cover;
     set(this.hiss.gain.gain, rain * (0.075 + 0.11 * rush) * (1 - 0.75 * roof));
     set(this.hiss.filter.frequency, 2200 + 2600 * rush - 900 * roof);
@@ -128,6 +122,20 @@ export class Ambience {
       this.drip = roof > 0.5 ? 0.12 + Math.random() * 0.4 : 0.03 + Math.random() * 0.09 + (1 - low) * 0.3;
       if (roof > 0.5) this.tone(900 + Math.random() * 900, now, 0.07, rain * 0.022, 'sine', { pan: Math.random() * 1.6 - 0.8, bend: 1.7, echo: 0.3, attack: 0.003 });
       else if (low > 0.2) this.burst(now, 0.025, rain * low * 0.05, 1500 + Math.random() * 4000, 'bandpass', Math.random() * 1.8 - 0.9, 0.05);
+    }
+    // wind, gusting harder in a storm and hushed in snow
+    const { storm, snow } = sky.air;
+    this.gust -= dt;
+    if ((storm > 0.3 || snow > 0.3) && this.gust <= 0) {
+      this.gust = storm > 0.3 ? 1.2 + Math.random() * 2 : 3 + Math.random() * 4;
+      this.burst(now, 1.4 + Math.random() * 1.6, (storm > 0.3 ? 0.09 : 0.035) * (1 - 0.7 * roof), 260 + Math.random() * 420, 'bandpass', Math.random() * 1.4 - 0.7, 0.3);
+    }
+    // birds sing while the day begins
+    this.bird -= dt;
+    if (sky.hour > 5.5 && sky.hour < 9.5 && rain < 0.2 && snow < 0.2 && this.bird <= 0) {
+      this.bird = 0.6 + Math.random() * 2.4;
+      const f = 2400 + Math.random() * 1800, side = Math.random() * 1.8 - 0.9;
+      for (let i = 0, n = 2 + ((Math.random() * 4) | 0); i < n; i++) this.tone(f * (1 + 0.12 * Math.sin(i * 2.1)), now + i * 0.09, 0.06, 0.012 * (0.3 + 0.7 * low), 'sine', { pan: side, bend: 1.25, attack: 0.005, echo: 0.25 });
     }
     for (let i = weather.thunder.length - 1; i >= 0; i--) {
       const t = weather.thunder[i];
@@ -174,24 +182,6 @@ export class Ambience {
     }
 
     this.rainfall(dt, now);
-
-    // the barrel organ at the fair
-    const beat = 0.34;
-    if (s.fair > 0.02) {
-      if (this.fairAt < now - 0.3) this.fairAt = now;
-      while (this.fairAt < now + 0.2) {
-        const b = this.fairBeat % 24, v = s.fair * s.fair;
-        for (const [at, note, len] of WALTZ) if (at === b) {
-          this.tone(hz(note), this.fairAt, len * beat * 0.92, v * 0.05, 'square', { cutoff: 2400, echo: 0.3, pan: 0.1 });
-          this.tone(hz(note + 12) * 1.003, this.fairAt, len * beat * 0.7, v * 0.018, 'triangle', { pan: -0.1 });
-        }
-        const bass = WALTZ_BASS[((b / 3) | 0) % WALTZ_BASS.length];
-        if (b % 3 === 0) this.tone(hz(bass), this.fairAt, beat * 0.9, v * 0.11, 'triangle', { echo: 0.2 });
-        else for (const up of [16, 19]) this.tone(hz(bass + up), this.fairAt, beat * 0.45, v * 0.022, 'square', { cutoff: 1500, pan: -0.2 });
-        this.fairBeat++;
-        this.fairAt += beat;
-      }
-    }
 
     // whoever is busking nearby
     if (s.music > 0.02) {

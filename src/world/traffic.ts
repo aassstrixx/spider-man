@@ -11,6 +11,7 @@ import {
   BRIDGE2_Z, BRIDGE_Y, BRIDGE_Z, HALF_X, HALF_Z, PITCH, RAIL_X, RIVER_HALF, ZONES, Z0, type City,
 } from './layout';
 import { rng } from '../core/math';
+import { skyUniform, GLSL_SKY } from './sky';
 import { box, cyl, paint, sedanBody, vanBody, wheels, type Part } from './vehicles';
 
 export type Axis = 'x' | 'z';
@@ -393,9 +394,11 @@ export class Traffic {
 function beamMaterial() {
   return new ShaderMaterial({
     transparent: true, depthWrite: false, blending: AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -2,
+    uniforms: { uSky: skyUniform },
     vertexShader: 'varying vec2 vP; varying float vDist; void main(){ vP = position.xz; vec4 mv = modelViewMatrix * instanceMatrix * vec4(position, 1.0); vDist = -mv.z; gl_Position = projectionMatrix * mv; }',
     fragmentShader: `
       varying vec2 vP; varying float vDist;
+      ${GLSL_SKY}
       void main(){
         float ahead = vP.y - 2.4;
         float beam = 0.0;
@@ -406,7 +409,7 @@ function beamMaterial() {
         float behind = -2.4 - vP.y;
         float tail = behind > 0.0 ? exp(-behind / 1.1) * exp(-vP.x * vP.x / 0.9) : 0.0;
         vec3 col = vec3(1.0, 0.76, 0.46) * beam * 0.26 + vec3(1.0, 0.03, 0.08) * tail * 0.28;
-        gl_FragColor = vec4(col * (1.0 - smoothstep(110.0, 260.0, vDist)), 1.0);
+        gl_FragColor = vec4(col * (1.0 - smoothstep(110.0, 260.0, vDist)) * max(NIGHT, FOGGY * 0.7), 1.0);
       }`,
   });
 }

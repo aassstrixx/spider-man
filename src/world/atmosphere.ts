@@ -36,7 +36,7 @@ ShaderChunk.fog_fragment = /* glsl */`
     vec3 ray = vFogWorld - cameraPosition;
     float dist = length(ray);
     ray /= max(dist, 0.001);
-    vec4 fw = districtW(vFogWorld.xz);
+    vec4 fw = mix(districtW(vFogWorld.xz), districtW(cameraPosition.xz), smoothstep(150.0, 650.0, dist));
     float up = max(vFogWorld.y, 0.0);
     #ifdef FOG_EXP2
       float fn = 100.0, ff = 1100.0;
@@ -48,15 +48,20 @@ ShaderChunk.fog_fragment = /* glsl */`
     vec3 haze = mix(hazeColor(fw), horizonColor(fw), t * t * 0.45);
     // looking down from height the air is clear; haze gathers along level lines of sight
     float level = 1.0 - smoothstep(0.1, 0.65, abs(ray.y));
-    float mid = smoothstep(fn + 40.0, fn + 420.0, dist) * 0.6 * mix(1.0, 0.65, smoothstep(30.0, 190.0, up)) * (0.45 + 0.55 * level);
+    float mid = smoothstep(fn + 120.0, ff * 0.55, dist) * 0.55 * mix(1.0, 0.65, smoothstep(30.0, 190.0, up)) * (0.45 + 0.55 * level);
     gl_FragColor.rgb = mix(gl_FragColor.rgb, haze * 0.95, mid);
     // the air over the streets catches the glow of the lamps
-    float mist = exp(-up / 18.0) * smoothstep(50.0, 340.0, dist) * 0.24 * level;
+    float mist = exp(-up / 18.0) * smoothstep(70.0, 520.0, dist) * 0.2 * level;
     gl_FragColor.rgb = mix(gl_FragColor.rgb, haze + streetColor(fw) * 0.09, mist);
+    // fog closes everything in, thinning with height
+    if (FOGGY > 0.01) {
+      float murk = (1.0 - exp(-max(dist - 14.0, 0.0) * 0.0085)) * FOGGY * mix(1.0, 0.45, smoothstep(40.0, 260.0, up));
+      gl_FragColor.rgb = mix(gl_FragColor.rgb, uSky[18] + haze * 0.25, murk);
+    }
     // far layer: silhouettes fading into the sky behind them
-    float far = smoothstep(fn + 380.0, ff + 120.0, dist);
+    float far = smoothstep(ff * 0.5, ff * 1.45, dist);
     vec3 behind = skyGradient(normalize(vec3(ray.x, max(ray.y, 0.0) * 0.5 + 0.035, ray.z)), cameraPosition.xz);
-    gl_FragColor.rgb = mix(gl_FragColor.rgb, behind * 0.9, far * 0.85);
+    gl_FragColor.rgb = mix(gl_FragColor.rgb, behind * 0.9, far * 0.8);
   }
 #endif
 `;

@@ -1,11 +1,12 @@
 // The townspeople's bodies: a jointed figure built from a handful of instanced
 // parts, so that a few hundred of them cost a dozen draw calls. Every frame the
 // simulation poses whoever is near and the figures are written out afresh.
+import { sky } from './sky';
 import {
   CapsuleGeometry, Color, ConeGeometry, CylinderGeometry, Group, InstancedMesh, Matrix4, Quaternion, SphereGeometry, TorusGeometry, Vector3,
   type BufferGeometry, type Material, type Object3D,
 } from 'three';
-import { partMaterial, worldUniforms } from './materials';
+import { partMaterial } from './materials';
 import { box, cyl, paint } from './vehicles';
 import { rng } from '../core/math';
 
@@ -171,7 +172,7 @@ export class Crowd {
     this.put(this.head, this.limb, look.skin);
     this.put(this.hair[look.style], this.limb, look.hair);
     // with a free hand and somewhere to be, up goes the umbrella
-    const sheltering = worldUniforms.uRain.value > 0.35 && look.umbrella !== null && p.item === 'none' && p.drop < 0.1 && p.armR < 0.7 && p.armL < 0.7;
+    const sheltering = sky.air.fall > 0.35 && look.umbrella !== null && p.item === 'none' && p.drop < 0.1 && p.armR < 0.7 && p.armL < 0.7;
     const armR = sheltering ? 0.32 : p.armR, elbowR = sheltering ? 1.85 : p.elbowR, outR = sheltering ? 0.02 : p.outR;
     if (sheltering) this.put(this.umbrella, this.joint(this.limb, this.chest, -0.17, 0.02, 0.16, -p.lean, 0, -p.sway), look.umbrella!);
     const arm = this.arm, fore = this.fore3, end = this.end3;

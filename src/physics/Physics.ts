@@ -31,9 +31,10 @@ export class Physics {
     return this.world.createCollider(RAPIER.ColliderDesc.cylinder(h / 2, radius).setTranslation(x, y, z));
   }
 
-  addBox(x: number, y: number, z: number, w: number, h: number, d: number, rotZ = 0) {
+  addBox(x: number, y: number, z: number, w: number, h: number, d: number, rotZ = 0, rotX = 0) {
     const desc = RAPIER.ColliderDesc.cuboid(w / 2, h / 2, d / 2).setTranslation(x, y, z);
     if (rotZ) desc.setRotation({ x: 0, y: 0, z: Math.sin(rotZ / 2), w: Math.cos(rotZ / 2) });
+    else if (rotX) desc.setRotation({ x: Math.sin(rotX / 2), y: 0, z: 0, w: Math.cos(rotX / 2) });
     return this.world.createCollider(desc);
   }
 

@@ -6,13 +6,14 @@ import {
   CylinderGeometry,
 } from 'three';
 import { GLSL_PALETTE } from './palette';
+import { skyUniform, GLSL_SKY } from './sky';
 import { worldUniforms } from './materials';
 
 /** soft shafts of light hanging under the street lamps */
 export function lampCones(at: { x: number; y: number; z: number }[]): InstancedMesh {
   const geo = new ConeGeometry(2.3, 5.9, 14, 1, true).translate(0, -2.95, 0);
   const mat = new ShaderMaterial({
-    transparent: true, depthWrite: false, blending: AdditiveBlending, side: DoubleSide,
+    transparent: true, depthWrite: false, blending: AdditiveBlending, side: DoubleSide, uniforms: { uSky: skyUniform },
     vertexShader: `
       varying vec3 vW; varying vec3 vN; varying float vDown;
       void main(){
@@ -29,7 +30,7 @@ export function lampCones(at: { x: number; y: number; z: number }[]): InstancedM
         float soft = pow(abs(dot(normalize(vec3(vN.x, 0.0, vN.z)), normalize(vec3(v.x, 0.0, v.z)))), 2.0);
         float a = soft * pow(max(1.0 - vDown, 0.0), 1.5) * (1.0 - smoothstep(50.0, 170.0, dist)) * smoothstep(1.5, 6.0, dist);
         vec3 col = mix(vec3(1.0, 0.55, 0.18), streetColor(districtW(vW.xz)), 0.5);
-        gl_FragColor = vec4(col * a * 0.1, 1.0);
+        gl_FragColor = vec4(col * a * 0.1 * NIGHT * (1.0 + 1.4 * FOGGY), 1.0);
       }`,
   });
   const mesh = new InstancedMesh(geo, mat, at.length);
@@ -44,9 +45,14 @@ export function lampCones(at: { x: number; y: number; z: number }[]): InstancedM
   return mesh;
 }
 
+/** bulbs that have to be turned down in daylight, with their full strength */
+export const lamps: { material: MeshBasicMaterial; power: number }[] = [];
+
 /** small glowing bulbs; `colors` may give each its own */
 export function bulbs(at: Vector3[], radius: number, color: string, power = 3, colors?: string[]): InstancedMesh {
-  const mesh = new InstancedMesh(new SphereGeometry(radius, 6, 4), new MeshBasicMaterial({ color: new Color(power, power, power), toneMapped: false }), at.length);
+  const material = new MeshBasicMaterial({ color: new Color(power, power, power), toneMapped: false });
+  lamps.push({ material, power });
+  const mesh = new InstancedMesh(new SphereGeometry(radius, 6, 4), material, at.length);
   const m = new Matrix4(), c = new Color();
   at.forEach((p, i) => {
     mesh.setMatrixAt(i, m.makeTranslation(p.x, p.y, p.z));
@@ -91,7 +97,7 @@ export function steam(vents: { x: number; z: number }[], puffs = 6): Mesh {
   geo.setAttribute('aPuff', new InstancedBufferAttribute(data, 3));
   geo.instanceCount = vents.length * puffs;
   const mat = new ShaderMaterial({
-    transparent: true, depthWrite: false, uniforms: { uTime: worldUniforms.uTime },
+    transparent: true, depthWrite: false, uniforms: { uTime: worldUniforms.uTime, uSky: skyUniform },
     vertexShader: `
       attribute vec3 aPuff; uniform float uTime; varying vec2 vQ; varying float vAge; varying float vDist; varying vec3 vCol;
       ${GLSL_PALETTE}
@@ -108,11 +114,12 @@ export function steam(vents: { x: number; z: number }[], puffs = 6): Mesh {
       }`,
     fragmentShader: `
       varying vec2 vQ; varying float vAge; varying float vDist; varying vec3 vCol;
+      ${GLSL_SKY}
       void main(){
         float d = 1.0 - smoothstep(0.2, 1.0, length(vQ));
         float a = d * sin(vAge * 3.1416) * 0.14 * (1.0 - smoothstep(80.0, 220.0, vDist)) * smoothstep(2.0, 8.0, vDist);
         if (a < 0.003) discard;
-        gl_FragColor = vec4(vCol * 0.55, a);
+        gl_FragColor = vec4(mix(vec3(0.7, 0.72, 0.78), vCol * 0.55, NIGHT), a);
       }`,
   });
   const mesh = new Mesh(geo as unknown as BufferGeometry, mat);

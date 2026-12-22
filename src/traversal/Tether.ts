@@ -7,6 +7,7 @@
 import { Vector3 } from 'three';
 import type { Physics, Hit } from '../physics/Physics';
 import { clamp, UP } from '../core/math';
+import { playEdge } from '../world/layout';
 
 export const SWING_GRAVITY = 32;
 export const MAX_RANGE = 95;
@@ -14,6 +15,8 @@ export const MAX_RANGE = 95;
 export const CLEARANCE = 6;
 export const TOP_SPEED = 60;
 const CHEST = 1.3;
+/** how stiffly the silk gives and how quickly its bounce dies (a supple line: about 1 Hz) */
+const SPRING = 34, DAMPING = 4.6;
 
 export interface Anchor {
   point: Vector3;
@@ -24,6 +27,8 @@ export interface Anchor {
   target: number;
   /** how fast the rope is being taken in, m/s */
   reel: number;
+  /** how far the line is stretched beyond its length just now, metres */
+  stretch?: number;
 }
 
 export interface Search {
@@ -33,6 +38,8 @@ export interface Search {
   probe?: boolean;
   /** last resort: look all the way round, and lower */
   wide?: boolean;
+  /** every usable spot is added here with its score, best not necessarily first */
+  list?: { hit: Hit; score: number }[];
 }
 
 const DOWN = new Vector3(0, -1, 0);
@@ -60,10 +67,13 @@ export function findAnchor(physics: Physics, from: Vector3, heading: Vector3, ai
     if (!h) return;
     const rise = h.point.y - from.y;
     if (rise < (search.wide ? 2.5 : 5) || h.distance < (search.wide ? 6 : 9) || h.normal.y > 0.9) return;
+    // nothing past the boundary of the city takes a line
+    if (playEdge(h.point.x, h.point.z).d < -1) return;
     const dx = h.point.x - from.x, dz = h.point.z - from.z;
     const ahead = dx * flat.x + dz * flat.z, across = dx * flat.z - dz * flat.x;
     let score = bonus - Math.abs(h.distance - 36) * 0.03 + Math.min(rise, 32) * 0.04 - Math.max(0, rise - 48) * 0.025 + clamp(ahead / 16, -1.3, 1);
     if (search.side && Math.sign(across) === search.side && Math.abs(across) > 3) score += 0.45;
+    search.list?.push({ hit: h, score });
     if (score > bestScore) { bestScore = score; best = h; }
   };
   if (aim) consider(aim, 1.6);
@@ -80,7 +90,7 @@ export function findAnchor(physics: Physics, from: Vector3, heading: Vector3, ai
 }
 
 /** sideways shift from here to the middle of the street (positive = right of `ahead`) */
-function corridorOffset(physics: Physics, at: Vector3, right: Vector3): number | null {
+export function corridorOffset(physics: Physics, at: Vector3, right: Vector3): number | null {
   const REACH = 26, ROOM = 11;
   const r = physics.raycast(at, right, REACH), l = physics.raycast(at, right.clone().negate(), REACH);
   if (r && l) return (r.distance - l.distance) / 2;
@@ -142,7 +152,9 @@ export function attachImpulse(velocity: Vector3, mass: Vector3, anchor: Anchor, 
   // falling or drifting backwards turns into forward motion
   if (tangent.lengthSq() < 16 || tangent.dot(along) < 0) tangent.copy(along);
   else tangent.normalize().lerp(along, 0.35).normalize();
+  const out = velocity.dot(radial);
   velocity.copy(tangent).multiplyScalar(clamp(speed, 15, TOP_SPEED));
+  if (out > 0) velocity.addScaledVector(radial, Math.min(out, 14) * 0.35);
 }
 
 /** turn the arc about the vertical, keeping speed: used for steering and for gliding past walls */
@@ -152,12 +164,16 @@ export function swingTurn(mass: Vector3, velocity: Vector3, anchor: Anchor, angl
 }
 
 /**
- * One physics step of the pendulum. `mass` is the hanging point of the body.
- * Returns the displacement to apply; `velocity` is updated.
+ * One physics step of the pendulum on an elastic line. `mass` is the hanging
+ * point of the body. Returns the displacement to apply; `velocity` is updated.
  */
 export function swingStep(dt: number, mass: Vector3, velocity: Vector3, anchor: Anchor, forward: boolean): Vector3 {
-  velocity.y -= SWING_GRAVITY * dt;
-  const radial = mass.clone().sub(anchor.pivot).normalize();
+  const radial = mass.clone().sub(anchor.pivot);
+  const at = radial.length();
+  radial.divideScalar(at || 1);
+  // a moment of float over the top of an arc, full weight through the bottom
+  const float = clamp(1 - Math.abs(velocity.y) / 12, 0, 1) * clamp((radial.y + 0.85) / 0.6, 0, 1);
+  velocity.y -= SWING_GRAVITY * (1 - 0.3 * float) * dt;
   const speed = velocity.length();
   // pumping: push harder through the bottom of the arc
   const bottom = clamp((-radial.y - 0.6) / 0.4, 0, 1);
@@ -172,20 +188,65 @@ export function swingStep(dt: number, mass: Vector3, velocity: Vector3, anchor: 
     anchor.length = next;
   }
 
-  const nextPos = mass.clone().addScaledVector(velocity, dt);
-  const d = nextPos.clone().sub(anchor.pivot);
-  const dist = d.length();
-  if (dist > anchor.length) {
+  // the silk stretches under load and pulls back, so the catch is soft and the swing is springy
+  const steps = 3, h = dt / steps, pos = mass.clone();
+  for (let i = 0; i < steps; i++) {
+    const d = pos.clone().sub(anchor.pivot);
+    const dist = d.length();
+    d.divideScalar(dist || 1);
+    const stretch = dist - anchor.length;
+    if (stretch > 0) {
+      const out = velocity.dot(d);
+      const pull = SPRING * stretch + (out > 0 ? DAMPING * 1.8 : DAMPING) * out;
+      if (pull > 0) velocity.addScaledVector(d, -pull * h);
+    }
+    pos.addScaledVector(velocity, h);
+  }
+  // but it never gives more than a little
+  const d = pos.clone().sub(anchor.pivot);
+  const dist = d.length(), most = anchor.length * 1.07 + 1.6;
+  if (dist > most) {
     d.multiplyScalar(1 / dist);
-    nextPos.copy(anchor.pivot).addScaledVector(d, anchor.length);
+    pos.copy(anchor.pivot).addScaledVector(d, most);
     const out = velocity.dot(d);
     if (out > 0) velocity.addScaledVector(d, -out);
   }
+  anchor.stretch = Math.max(0, Math.min(dist, most) - anchor.length);
   if (velocity.length() > TOP_SPEED) velocity.setLength(TOP_SPEED);
-  return nextPos.sub(mass);
+  return pos.sub(mass);
 }
 
-export function releaseImpulse(velocity: Vector3) {
+/**
+ * Where the coming arc would take the body: seconds until something is met, or
+ * `horizon` when the way is clear. A body's width is swept along the path.
+ */
+export function arcClear(physics: Physics, mass: Vector3, velocity: Vector3, anchor: Anchor, horizon = 1.3, turn = 0): number {
+  const at = mass.clone(), vel = velocity.clone(), a = { ...anchor, pivot: anchor.pivot.clone() };
+  if (turn) swingTurn(at, vel, a, turn);
+  const step = 0.1;
+  for (let t = 0; t < horizon; t += step) {
+    const from = at.clone();
+    at.add(swingStep(step, at, vel, a, true));
+    const way = at.clone().sub(from);
+    const len = way.length();
+    if (len < 0.05) continue;
+    way.divideScalar(len);
+    const side = new Vector3(-way.z, 0, way.x).normalize().multiplyScalar(0.9);
+    for (const o of [new Vector3(), side, side.clone().negate(), new Vector3(0, -1.6, 0)]) {
+      const hit = physics.raycast(from.clone().add(o), way, len + 0.4);
+      if (hit) return t;
+    }
+    if (playEdge(at.x, at.z).d < 2) return t;
+    // the arc is over once it climbs steeply again
+    const rope = a.pivot.clone().sub(at);
+    if (vel.y > 6 && rope.x * vel.x + rope.z * vel.z < 0 && rope.y < rope.length() * 0.7) return horizon;
+  }
+  return horizon;
+}
+
+export function releaseImpulse(velocity: Vector3, stretched?: { dir: Vector3; by: number }) {
+  // a stretched line flings on letting go
+  if (stretched && stretched.by > 0.1) velocity.addScaledVector(stretched.dir, Math.min(5, stretched.by * 2.2));
   if (velocity.y > 0) {
     velocity.multiplyScalar(1.06);
     velocity.y += 5;

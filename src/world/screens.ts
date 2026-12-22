@@ -7,6 +7,7 @@ import {
 } from 'three';
 import type { Screen } from './layout';
 import { worldGradient, worldUniforms } from './materials';
+import { skyUniform } from './sky';
 import { rng } from '../core/math';
 
 const SIZE = 2048;
@@ -32,13 +33,13 @@ const ADS: Ad[] = [
   ['ПОЛЁТ', 'ЧАСЫ', 'минута в минуту', '#14141c', '#343446', '#f0f0f4', 'rings'],
   ['ЭХО', 'НАУШНИКИ', 'слушай город', '#6a1a8a', '#1a0626', '#aef4ff', 'note'],
   ['ВОЛНА', 'МОРОЖЕНОЕ', 'с пирса и с любовью', '#ffd0c8', '#f08a8a', '#4a1420', 'waves'],
-  ['ЯРМАРКА', '«МАЯК»', 'колесо крутится до полуночи', '#0c1c4a', '#4a1a5a', '#ffe08a', 'rings'],
+  ['ЛУННЫЙ', 'САД', 'цветы круглый год', '#0c1c4a', '#4a1a5a', '#ffe08a', 'leaf'],
   ['СОННЫЙ', 'ГОЛУБЬ', 'кофе навынос', '#3a2418', '#120a06', '#ffe4c0', 'sun'],
   ['АПЕЛЬСИН', 'МОБАЙЛ', 'связь без границ', '#f46414', '#7a1c04', '#ffffff', 'waves'],
   ['РЕКА', 'ПАРОМЫ', 'каждые 12 минут', '#0a4a5a', '#04141c', '#dff8ff', 'waves'],
 ];
 const NEWS = [
-  'ГОРОД НЕ СПИТ  •  ПАРОМЫ ХОДЯТ ДО НОЧИ  •  НА ЯРМАРКЕ «МАЯК» АНШЛАГ  •  КТО ТОТ ПАРЕНЬ В ЧЁРНОМ?  •  ',
+  'ГОРОД НЕ СПИТ  •  ПАРОМЫ ХОДЯТ ДО НОЧИ  •  В ЛУННОМ САДУ ЗАЦВЕЛИ ЛИПЫ  •  КТО ТОТ ПАРЕНЬ В ЧЁРНОМ?  •  ',
   'БИРЖА: ГРАНИТ +2.4  •  ОРБИТА −0.8  •  ПОГОДА: +18, ЯСНО  •  ЦЕНТРАЛЬНЫЙ САД: КОНЦЕРТ У ЭСТРАДЫ  •  ',
 ];
 
@@ -148,6 +149,7 @@ function screenMaterial(): ShaderMaterial {
   const uniforms = UniformsUtils.merge([UniformsLib.fog, { map: { value: null } }]);
   uniforms.map.value = atlas();
   uniforms.uTime = worldUniforms.uTime;
+  uniforms.uSky = skyUniform;
   material = new ShaderMaterial({
     fog: true,
     uniforms,
@@ -187,7 +189,7 @@ function screenMaterial(): ShaderMaterial {
         } else if (mode == 0) {
           // printed vinyl, lit from a row of lamps along its foot
           float lamp = 0.6 + 0.4 * pow(abs(cos(q.x * vSizeM.x * 1.1)), 3.0);
-          col = tile(kind, vShow.y, q) * (0.26 + 0.62 * exp(-(1.0 - q.y) * 1.5) * lamp);
+          col = tile(kind, vShow.y, q) * mix(0.82, 0.26 + 0.62 * exp(-(1.0 - q.y) * 1.5) * lamp, NIGHT);
         } else {
           float index = vShow.y;
           if (mode == 2) {
@@ -204,6 +206,8 @@ function screenMaterial(): ShaderMaterial {
           col *= 1.0 - 0.45 * near * smoothstep(0.3, 0.5, max(abs(fract(led.x) - 0.5), abs(fract(led.y) - 0.5)));
           col *= 0.96 + 0.08 * sin((q.x + q.y) * 3.0 - t * 1.1);
         }
+        // a little flatter against a bright sky
+        if (mode != 0 || kind > 1) col *= mix(0.92, 1.0, NIGHT);
         gl_FragColor = vec4(col, 1.0);
         #include <fog_fragment>
       }`,

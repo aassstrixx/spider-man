@@ -1,22 +1,17 @@
-// The weather: night rain with streaks round the camera, splashes on whatever
-// lies underneath, and lightning far off with its thunder to follow. The wet
-// look of the surfaces is in the materials, which read the same two uniforms.
+// What falls from the sky: rain streaks or snow round the camera, splashes on
+// whatever lies underneath, and lightning with its thunder to follow. Which of
+// these is under way comes from sky.ts; the wet or snowy look of the surfaces is
+// in the materials.
 import {
   AdditiveBlending, BufferAttribute, BufferGeometry, DoubleSide, DynamicDrawUsage, InstancedBufferAttribute,
   InstancedBufferGeometry, Mesh, MeshBasicMaterial, ShaderMaterial, Vector3, type Scene,
 } from 'three';
 import type { Physics } from '../physics/Physics';
 import { worldUniforms } from './materials';
+import { sky, skyUniform, GLSL_SKY } from './sky';
 
-const KEY = 'broken-dimension.weather.v1';
-function saved(): boolean {
-  try { return localStorage.getItem(KEY) !== 'dry'; } catch { return true; }
-}
-
-/** what the rest of the game may want to know about the weather */
+/** what the rest of the game may want to know about the weather around the hero */
 export const weather = {
-  /** the player's choice; rain is on unless they turned it off */
-  on: saved(),
   /** 0 in the open, 1 under a roof or a deck */
   cover: 0,
   /** metres from the hero down to whatever is underneath */
@@ -24,15 +19,49 @@ export const weather = {
   speed: 0,
   /** thunder still on its way: seconds until it is heard, and how loud */
   thunder: [] as { wait: number; level: number }[],
-  set(on: boolean) {
-    this.on = on;
-    try { localStorage.setItem(KEY, on ? 'rain' : 'dry'); } catch { /* storage may be unavailable */ }
-  },
 };
 
 const DROPS = 7000;
 const SPLASHES = 260;
 const LIFE = 0.34;
+const FLAKES = 6000;
+
+/** slow flakes in the same kind of box, drifting and tumbling */
+function snowfall() {
+  const geo = new InstancedBufferGeometry();
+  geo.setAttribute('position', new BufferAttribute(new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, -1, 0, 1, 1, 0, -1, 1, 0]), 3));
+  geo.setAttribute('aSeed', new InstancedBufferAttribute(new Float32Array(Array.from({ length: FLAKES * 4 }, () => Math.random())), 4));
+  const mesh = new Mesh(geo, new ShaderMaterial({
+    transparent: true, depthWrite: false, side: DoubleSide,
+    uniforms: { uTime: worldUniforms.uTime, uSky: skyUniform },
+    vertexShader: `
+      uniform float uTime; attribute vec4 aSeed; varying float vA; varying vec2 vQ;
+      ${GLSL_SKY}
+      void main() {
+        vec3 size = vec3(44.0, 30.0, 44.0);
+        vec3 fall = vec3(0.9, -1.6 - aSeed.w * 1.3, 0.4);
+        vec3 drift = vec3(sin(uTime * (0.6 + aSeed.w) + aSeed.x * 30.0), 0.0, cos(uTime * (0.5 + aSeed.w) + aSeed.z * 30.0)) * 0.7;
+        vec3 p = mod(aSeed.xyz * size + fall * uTime + drift - cameraPosition + size * 0.5, size) - size * 0.5 + cameraPosition;
+        vec4 mv = viewMatrix * vec4(p, 1.0);
+        float d = -mv.z;
+        float r = max(0.012 + 0.03 * fract(aSeed.w * 9.1), d * 0.0014);
+        mv.xy += position.xy * r;
+        vQ = position.xy;
+        vA = smoothstep(0.8, 2.5, d) * (1.0 - smoothstep(14.0, 24.0, d)) * SNOW;
+        gl_Position = projectionMatrix * mv;
+      }`,
+    fragmentShader: `
+      varying float vA; varying vec2 vQ;
+      void main() {
+        float a = vA * (1.0 - smoothstep(0.55, 1.0, length(vQ)));
+        if (a < 0.01) discard;
+        gl_FragColor = vec4(vec3(0.82, 0.87, 0.98), a * 0.85);
+      }`,
+  }));
+  mesh.frustumCulled = false;
+  mesh.renderOrder = 8;
+  return { mesh, geo };
+}
 
 /** falling streaks in a box that travels with the camera */
 function streaks() {
@@ -40,11 +69,12 @@ function streaks() {
   // x is across the streak (-1..1), y along it (0..1)
   geo.setAttribute('position', new BufferAttribute(new Float32Array([-1, 0, 0, 1, 0, 0, 1, 1, 0, -1, 0, 0, 1, 1, 0, -1, 1, 0]), 3));
   geo.setAttribute('aSeed', new InstancedBufferAttribute(new Float32Array(Array.from({ length: DROPS * 4 }, () => Math.random())), 4));
-  const uniforms = { uTime: worldUniforms.uTime, uRain: worldUniforms.uRain, uFlash: worldUniforms.uFlash, uVel: { value: new Vector3() }, uCover: { value: 0 } };
+  const uniforms = { uTime: worldUniforms.uTime, uSky: skyUniform, uFlash: worldUniforms.uFlash, uVel: { value: new Vector3() }, uCover: { value: 0 } };
   const mesh = new Mesh(geo, new ShaderMaterial({
     uniforms, transparent: true, depthWrite: false, blending: AdditiveBlending, side: DoubleSide,
     vertexShader: `
-      uniform float uTime, uRain, uCover; uniform vec3 uVel; attribute vec4 aSeed; varying float vA; varying vec2 vQ;
+      uniform float uTime, uCover; uniform vec3 uVel; attribute vec4 aSeed; varying float vA; varying vec2 vQ;
+      ${GLSL_SKY}
       void main() {
         vec3 size = vec3(34.0, 26.0, 34.0);
         vec3 fall = vec3(1.7, -17.0 - aSeed.w * 6.0, 0.9);
@@ -58,16 +88,17 @@ function streaks() {
         vec3 side = normalize(cross(dir, toCam));
         float wide = max(0.0035, d * 0.00085);
         vec3 w = p + side * position.x * wide - dir * position.y * len;
-        vA = smoothstep(1.4, 4.0, d) * (1.0 - smoothstep(9.0, 17.0, d)) * uRain;
+        vA = smoothstep(1.4, 4.0, d) * (1.0 - smoothstep(9.0, 17.0, d)) * FALL;
         vA *= 1.0 - uCover * (1.0 - smoothstep(6.0, 14.0, d));
         vQ = position.xy;
         gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.0);
       }`,
     fragmentShader: `
       uniform float uFlash; varying float vA; varying vec2 vQ;
+      ${GLSL_SKY}
       void main() {
         float a = vA * (1.0 - abs(vQ.x)) * sin(3.14159 * clamp(vQ.y, 0.0, 1.0));
-        gl_FragColor = vec4(vec3(0.3, 0.37, 0.56) * (1.0 + uFlash * 2.0), a * 0.62);
+        gl_FragColor = vec4(mix(vec3(0.62, 0.68, 0.8), vec3(0.3, 0.37, 0.56), NIGHT) * (1.0 + uFlash * 2.0), a * 0.62);
       }`,
   }));
   mesh.frustumCulled = false;
@@ -100,7 +131,7 @@ function splashes() {
   geo.setAttribute('aAt', at);
   const mesh = new Mesh(geo, new ShaderMaterial({
     transparent: true, depthWrite: false, blending: AdditiveBlending, side: DoubleSide,
-    uniforms: { uTime: worldUniforms.uTime, uRain: worldUniforms.uRain },
+    uniforms: { uTime: worldUniforms.uTime, uSky: skyUniform },
     vertexShader: `
       uniform float uTime; attribute vec4 aAt; attribute float aKind; varying vec2 vQ; varying float vKind, vAge, vSeed;
       void main() {
@@ -121,7 +152,8 @@ function splashes() {
         if (age < 0.0 || age > 1.0 || d > 45.0) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
       }`,
     fragmentShader: `
-      uniform float uRain; varying vec2 vQ; varying float vKind, vAge, vSeed;
+      varying vec2 vQ; varying float vKind, vAge, vSeed;
+      ${GLSL_SKY}
       void main() {
         float a;
         if (vKind < 0.5) {
@@ -136,7 +168,7 @@ function splashes() {
             a = max(a, 1.0 - smoothstep(0.05, 0.12, length((vQ - vec2(x, y)) * vec2(1.0, 0.8))));
           }
         }
-        gl_FragColor = vec4(0.45, 0.55, 0.8, a * (1.0 - vAge) * uRain * 0.7);
+        gl_FragColor = vec4(mix(vec3(0.7, 0.76, 0.86), vec3(0.45, 0.55, 0.8), NIGHT), a * (1.0 - vAge) * FALL * 0.7);
       }`,
   }));
   mesh.frustumCulled = false;
@@ -168,6 +200,7 @@ function boltGeometry(from: Vector3, height: number, toward: Vector3): BufferGeo
 
 export class Rain {
   private drops = streaks();
+  private flakes = snowfall();
   private hits = splashes();
   private bolt = new Mesh(new BufferGeometry(), new MeshBasicMaterial({ color: '#dfe6ff', transparent: true, depthWrite: false, side: DoubleSide, fog: false, blending: AdditiveBlending, toneMapped: false }));
   private slot = 0;
@@ -178,22 +211,21 @@ export class Rain {
   private last = new Vector3();
 
   constructor(scene: Scene, private physics: Physics) {
-    worldUniforms.uRain.value = weather.on ? 1 : 0;
     this.bolt.frustumCulled = false;
     this.bolt.visible = false;
-    scene.add(this.drops.mesh, this.hits.mesh, this.bolt);
+    scene.add(this.drops.mesh, this.flakes.mesh, this.hits.mesh, this.bolt);
   }
 
   /** `detail` is the streaming radius, which stands for the graphics quality */
   update(dt: number, focus: Vector3, detail: number) {
     const u = worldUniforms;
-    const target = weather.on ? 1 : 0;
-    u.uRain.value += Math.max(-dt * 0.6, Math.min(dt * 0.6, target - u.uRain.value));
-    const amount = u.uRain.value;
+    const { fall: amount, snow, storm } = sky.air;
     const share = detail < 200 ? 0.3 : detail < 300 ? 0.6 : 1;
     this.drops.geo.instanceCount = Math.round(DROPS * share);
     this.hits.geo.instanceCount = Math.round(SPLASHES * share);
+    this.flakes.geo.instanceCount = Math.round(FLAKES * share);
     this.drops.mesh.visible = this.hits.mesh.visible = amount > 0.001;
+    this.flakes.mesh.visible = snow > 0.001;
     if (dt > 0) {
       const v = focus.distanceTo(this.last) / dt;
       weather.speed = v > 150 ? 0 : weather.speed + (v - weather.speed) * Math.min(1, dt * 5);
@@ -233,7 +265,7 @@ export class Rain {
     this.next -= dt;
     this.since += dt;
     if (amount > 0.6 && this.next <= 0) {
-      this.next = 14 + Math.random() * 30;
+      this.next = storm > 0.5 ? 5 + Math.random() * 12 : 30 + Math.random() * 40;
       this.since = 0;
       const a = Math.random() * Math.PI * 2, far = 600 + Math.random() * 450;
       const top = new Vector3(focus.x + Math.sin(a) * far, 430 + Math.random() * 120, focus.z + Math.cos(a) * far);

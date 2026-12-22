@@ -3,18 +3,20 @@ import {
   MeshBasicMaterial, MeshToonMaterial, PlaneGeometry, Quaternion, Vector3, type Material, type Scene,
 } from 'three';
 import type { Physics } from '../physics/Physics';
-import { rng } from '../core/math';
 import { facadeMaterial, groundMaterial, partMaterial, waterMaterial, worldGradient, worldUniforms } from './materials';
 import { beacons, bulbs, lampCones, steam } from './scenery';
 import { bakeSunShade } from './sunShade';
 import { signAtlas, signRect } from './textures';
 import { streetTexture } from './streets';
 import { Rain } from './weather';
+import { Shores } from './shores';
+import { buildBridge } from './bridge';
+import { boundary, farCity } from './outskirts';
 import { propStyles, signPlane } from './props';
 import { buildScreens } from './screens';
 import { box, cyl, paint, type Part } from './vehicles';
 import {
-  BRIDGE2_Z, BRIDGE_Y, BRIDGE_Z, HALF_X, HALF_Z, PIERS, PIER_LENGTH, PITCH, RAIL_X, RAIL_Y, RIVER_HALF, STREET, generateCity,
+  BANK_IN, BRIDGE2_Z, BRIDGE_Y, BRIDGE_Z, HALF_X, HALF_Z, LAND_X, LAND_Z, OUT_N, OUT_X, PIERS, PIER_LENGTH, PITCH, RAIL_X, RAIL_Y, RIVER_HALF, STREET, generateCity,
   type Box, type City, type Prop, type PropKind, type Sector,
 } from './layout';
 
@@ -39,6 +41,8 @@ const RANGE: Partial<Record<PropKind, number>> = {
 export class WorldManager {
   readonly city: City;
   private rain!: Rain;
+  private shores!: Shores;
+  private barrier!: ReturnType<typeof boundary>;
   private views: SectorView[] = [];
   private patches: Patch[] = [];
   private styles = propStyles();
@@ -69,8 +73,7 @@ export class WorldManager {
     this.buildStanding();
     for (const s of this.city.sectors) this.views.push({ sector: s, detail: null });
     this.buildTerrain();
-    this.buildBridge(BRIDGE_Z);
-    this.buildBridge(BRIDGE2_Z);
+    this.buildBridges();
     this.buildPiers();
     this.buildRail();
     this.buildFixed();
@@ -241,48 +244,42 @@ export class WorldManager {
   }
 
   private buildTerrain() {
-    const w = HALF_X - RIVER_HALF + 500, d = HALF_Z * 2 + 900;
+    // the ground runs on far past the boundary to north, east and west
+    const inner = BANK_IN, w = OUT_X - inner, d = LAND_Z - OUT_N, cz = (LAND_Z + OUT_N) / 2;
     const mat = groundMaterial(PITCH, STREET, RIVER_HALF, HALF_Z, this.city.zones, streetTexture());
     const stone = new MeshToonMaterial({ color: '#5a524c', gradientMap: worldGradient() });
     for (const s of [-1, 1]) {
       const ground = new Mesh(new PlaneGeometry(w, d).rotateX(-Math.PI / 2), mat);
-      ground.position.x = s * (RIVER_HALF - STREET / 2 + 3 + (w - STREET / 2) / 2);
+      ground.position.set(s * (inner + w / 2), 0, cz);
       ground.receiveShadow = true;
       this.scene.add(ground);
       // the collider comes in tiles: one slab the size of the whole bank is too coarse
       // for the character controller, which then sinks into it and sticks
-      const inner = ground.position.x - s * (w / 2), reach = HALF_X + 80 - Math.abs(inner);
-      const nx = Math.ceil(reach / 160), nz = Math.ceil((HALF_Z * 2 + 160) / 160), sx = reach / nx, sz = (HALF_Z * 2 + 160) / nz;
-      for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) this.physics.addBox(inner + s * sx * (i + 0.5), -2, -HALF_Z - 80 + sz * (j + 0.5), sx, 4, sz);
+      // only the part one can visit needs to be solid
+      const solidW = LAND_X - inner, solidD = LAND_Z * 2;
+      const nx = Math.ceil(solidW / 160), nz = Math.ceil(solidD / 160), sx = solidW / nx, sz = solidD / nz;
+      for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) this.physics.addBox(s * (inner + sx * (i + 0.5)), -2, -LAND_Z + sz * (j + 0.5), sx, 4, sz);
       const quay = new Mesh(box(3, 5, d), stone);
-      quay.position.set(ground.position.x - s * (w / 2), -2.55, 0);
+      quay.position.set(s * (inner + 1.5), -2.55, cz);
       this.scene.add(quay);
     }
     // lamps let into the quay wall just above the water
     const quayLights: Vector3[] = [];
-    for (const s of [-1, 1]) for (let z = -HALF_Z; z <= HALF_Z; z += 13) quayLights.push(new Vector3(s * (RIVER_HALF - 12.2), -0.6, z));
+    for (const s of [-1, 1]) for (let z = OUT_N; z <= LAND_Z; z += 13) quayLights.push(new Vector3(s * (BANK_IN - 1.7), -0.6, z));
     this.scene.add(bulbs(quayLights, 0.16, '#ffc478', 2.6));
-    const water = new Mesh(new PlaneGeometry(RIVER_HALF * 2 + 40, d, 1, 1).rotateX(-Math.PI / 2), waterMaterial(RIVER_HALF, HALF_Z, PITCH));
+    const water = new Mesh(new PlaneGeometry(16000, 16000, 1, 1).rotateX(-Math.PI / 2), waterMaterial(RIVER_HALF, HALF_Z, PITCH));
     water.position.y = -3;
     this.scene.add(water);
-    // distant skyline ring so the horizon never ends abruptly
-    const r = rng(31), far: Box[] = [];
-    const tints = ['#5c5a68', '#6a5a60', '#48606a', '#6c5648', '#525874', '#706858'];
-    const tower = (x: number, z: number, base: number, reach: number) => {
-      const h = base + r() * r() * r() * reach, w = 14 + r() * 26, style = [0, 3, 4, 6, 9, 13, 15][(r() * 7) | 0];
-      const color = tints[(r() * tints.length) | 0];
-      far.push({ x, z, y0: -2, w, h, d: w * (0.7 + r() * 0.6), style, color, seed: r() });
-      if (h > 90) far.push({ x, z, y0: h - 2, w: w * 0.55, h: h * (0.12 + r() * 0.22), d: w * 0.5, style, color, seed: r(), flood: r() < 0.08 });
-    };
-    // staggered rows out to the haze, leaving the river open
-    for (let gx = -HALF_X - 640; gx <= HALF_X + 640; gx += 60) for (let gz = -HALF_Z - 660; gz <= HALF_Z + 660; gz += 66) {
-      const x = gx + (r() - 0.5) * 30, z = gz + (r() - 0.5) * 34;
-      const out = Math.max(Math.abs(x) - HALF_X - 30, Math.abs(z) - HALF_Z - 30);
-      if (out < 0 || Math.abs(x) < RIVER_HALF + 30 || r() < 0.16 + out / 1100) continue;
-      tower(x, z, x > 0 ? 66 : 46, x > 0 ? 220 : 150);
+    for (const chunk of farCity()) {
+      const mesh = this.instanceBoxes(chunk, this.unit, 0);
+      mesh.castShadow = false;
     }
-    const ring = this.instanceBoxes(far, this.unit, 0);
-    ring.castShadow = ring.receiveShadow = false;
+    this.barrier = boundary(this.scene, this.propMat);
+    this.shores = new Shores({
+      scene: this.scene, physics: this.physics, propMat: this.propMat,
+      tree: this.styles.tree!.geometry, crane: this.styles.crane!.geometry,
+      buildings: (boxes) => this.instanceBoxes(boxes, this.unit, 0),
+    });
   }
 
   /** a piece of the standing structures, with a collider to match */
@@ -291,39 +288,15 @@ export class WorldManager {
     this.physics.addBox(x, y, z, w, h, d, rotZ);
   }
 
-  /** a stone-towered suspension bridge with strings of lamps along its cables */
-  private buildBridge(z: number) {
-    const y = BRIDGE_Y, span = RIVER_HALF + 6;
-    this.solid(span * 2, 1.4, 14, 0, y - 0.7, z, '#4a4650');
-    const ramp = 70, angle = Math.atan2(y, ramp), len = Math.hypot(ramp, y);
-    for (const s of [-1, 1]) this.solid(len + 0.4, 1, 12, s * (span + ramp / 2), y / 2 - 0.5, z, '#3e3a44', -s * angle);
+  /** the two crossings of the river, and the long ones out to the far shores */
+  private buildBridges() {
     const lights: Vector3[] = [];
-    const rod = (a: Vector3, b: Vector3, r: number) => {
-      const dir = b.clone().sub(a), mid = a.clone().add(b).multiplyScalar(0.5);
-      const g = cyl(r, r, dir.length(), 0, 0, 0, 5);
-      g.applyQuaternion(new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), dir.normalize()));
-      this.fixed.push({ z: mid.z, part: [g.translate(mid.x, mid.y, mid.z), '#8a8890'] });
-    };
-    const lamps: Part[] = [];
-    for (const s of [-1, 1]) {
-      const tx = s * 44;
-      for (const dz of [-8.5, 8.5]) this.solid(5, 82, 3, tx, 38, z + dz, '#8a7866');
-      for (const h of [44, 62, 77]) this.solid(4.4, 3.4, 14.6, tx, h, z, '#7a6a5a');
-      // floodlights at the foot of each pier, washing the stone
-      for (const dz of [-10.2, 10.2]) for (const dx of [-1.6, 1.6]) lamps.push([box(0.5, 0.25, 0.4, tx + dx, y + 0.4, z + dz), '#ffdca0', 3.2], [box(0.5, 0.25, 0.4, tx + dx, -1.4, z + dz), '#ffdca0', 3.2]);
-    }
-    this.scene.add(new Mesh(paint(lamps), this.propMat));
-    for (const dz of [-8.5, 8.5]) {
-      const pts: Vector3[] = [];
-      const curve = (x: number) => (Math.abs(x) <= 44 ? y + 6 + (x / 44) ** 2 * 56 : y + 1 + ((span + 40 - Math.abs(x)) / (span + 40 - 44)) * 61);
-      for (let i = -22; i <= 22; i++) { const x = (i / 22) * (span + 36); pts.push(new Vector3(x, curve(x), z + dz)); }
-      for (let i = 0; i < pts.length - 1; i++) {
-        for (let k = 0; k < 3; k++) lights.push(pts[i].clone().lerp(pts[i + 1], k / 3).add(new Vector3(0, 0.45, 0)));
-        rod(pts[i], pts[i + 1], 0.3);
-        if (Math.abs(pts[i].x) < span) rod(pts[i], new Vector3(pts[i].x, y, z + dz), 0.07);
-      }
-      for (let x = -span; x <= span; x += 12) lights.push(new Vector3(x, y + 1.4, z + dz * 0.82));
-    }
+    const out = { physics: this.physics, part: (part: Part, z: number) => this.fixed.push({ z, part }), lights };
+    const near = { deck: BRIDGE_Y, half: RIVER_HALF + 6, width: 14, tower: 44, top: 79, ramp: 70, anchor: 118, axis: 'x' as const };
+    buildBridge({ ...near, x: 0, z: BRIDGE_Z }, out);
+    buildBridge({ ...near, x: 0, z: BRIDGE2_Z }, out);
+    // and two more upriver, out past the boundary
+    for (const z of [-HALF_Z - 330, -HALF_Z - 820]) buildBridge({ ...near, x: 0, z }, out);
     this.scene.add(bulbs(lights, 0.2, '#ffe0b0', 2.8));
   }
 
@@ -382,6 +355,8 @@ export class WorldManager {
     this.train.position.z = -HALF_Z + 30 + (t < span ? t : span * 2 - t);
     worldUniforms.uTime.value += dt;
     this.rain.update(dt, focus, this.detailRadius);
+    this.shores.update(dt);
+    this.barrier.update(focus);
     const reach = this.detailRadius / 260;
     const away = (x: number, z: number, half: number) => Math.hypot(Math.max(Math.abs(focus.x - x) - half, 0), Math.max(Math.abs(focus.z - z) - half, 0));
     for (const p of this.patches) {

@@ -94,7 +94,7 @@ const result = await page.evaluate(() => {
       const now = zip ? p.zipPoint : p.anchor?.point;
       if (!now || (zip ? p.mode !== 'zip' : p.mode !== 'swing')) break;
       moved = Math.max(moved, now.distanceTo(expected));
-      for (const line of g.fx.strands.live) if (line) strand = Math.max(strand, line.u.uB.value.distanceTo(expected));
+      for (const line of g.fx.strands.live) if (line) strand = Math.max(strand, line.u.uP.value.at(-1).distanceTo(expected));
     }
     r.moved.push(moved);
     r.strand.push(strand);

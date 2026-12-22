@@ -1,7 +1,7 @@
 // Round minimap: the city drawn once from its building footprints, then rotated
 // under the hero so that the camera's forward is always up.
 import type { Vector3 } from 'three';
-import { HALF_X, HALF_Z, RIVER_HALF, BRIDGE_Z, BRIDGE2_Z, PIERS, PIER_LENGTH, PITCH, ZONES } from '../world/layout';
+import { HALF_X, HALF_Z, RIVER_HALF, BRIDGE_Z, BRIDGE2_Z, LAND_Z, PIERS, PIER_LENGTH, PITCH, STREET, TIP, ZONES, southLimit } from '../world/layout';
 
 export interface MapBuilding { x: number; z: number; w: number; d: number; h: number; shape?: number }
 export interface MapMark { pos: Vector3; kind: 'goal' | 'side' | 'enemy' | 'ring'; label: string }
@@ -9,7 +9,7 @@ export interface MapMark { pos: Vector3; kind: 'goal' | 'side' | 'enemy' | 'ring
 const SIZE = 172;
 /** pixels per metre of the baked map and of the view */
 const BAKE = 0.6, VIEW = 0.42;
-const PAD = 240;
+const PAD = 480;
 const COLOURS = { goal: '#ffd36a', side: '#c9a8ff', enemy: '#ff5a7a', ring: '#ffe39a' };
 
 export class Minimap {
@@ -34,8 +34,18 @@ export class Minimap {
     c.fillStyle = '#262640';
     c.fillRect(0, 0, this.map.width, this.map.height);
     // the dark river with its piers and two bridges
+    // the city goes on past the part one can visit
+    c.fillStyle = '#332f4a';
+    for (let x = -HALF_X - PAD; x < HALF_X + PAD; x += PITCH) for (let z = -HALF_Z - PAD; z < LAND_Z; z += PITCH) c.fillRect(X(x + 4), Z(z + 4), (PITCH - STREET) * BAKE, (PITCH - STREET) * BAKE);
     c.fillStyle = '#122a4e';
     c.fillRect(X(-RIVER_HALF), 0, RIVER_HALF * 2 * BAKE, this.map.height);
+    // the harbour, and the island's park running out into it
+    c.fillRect(0, Z(LAND_Z), this.map.width, this.map.height - Z(LAND_Z));
+    c.fillStyle = '#24523a';
+    c.beginPath();
+    TIP.forEach(([x, z], i) => (i ? c.lineTo(X(x), Z(z)) : c.moveTo(X(x), Z(z))));
+    c.closePath();
+    c.fill();
     c.fillStyle = '#8a7260';
     for (const p of PIERS) c.fillRect(X(p.side > 0 ? RIVER_HALF - 10.5 - PIER_LENGTH : -RIVER_HALF + 10.5), Z(p.z - 4.5), PIER_LENGTH * BAKE, 9 * BAKE);
     c.fillStyle = '#e8c890';
@@ -45,9 +55,9 @@ export class Minimap {
       for (let x = RIVER_HALF; x <= HALF_X; x += PITCH) c.fillRect(X(s * x - 5), Z(-HALF_Z), 10 * BAKE, HALF_Z * 2 * BAKE);
       for (let z = -HALF_Z; z <= HALF_Z; z += PITCH) c.fillRect(X(s > 0 ? RIVER_HALF : -HALF_X), Z(z - 5), (HALF_X - RIVER_HALF) * BAKE, 10 * BAKE);
     }
-    // parks and fairgrounds
+    // parks
     for (const q of ZONES) {
-      c.fillStyle = q.kind === 'park' ? '#24523a' : '#a8603a';
+      c.fillStyle = '#24523a';
       c.fillRect(X(q.x0 + 6), Z(q.z0 + 6), (q.x1 - q.x0 - 12) * BAKE, (q.z1 - q.z0 - 12) * BAKE);
     }
     // the diagonal avenue through Times Square
@@ -64,6 +74,17 @@ export class Minimap {
       if (b.shape) { c.beginPath(); c.arc(X(b.x), Z(b.z), (b.w / 2) * BAKE, 0, Math.PI * 2); c.fill(); }
       else c.fillRect(X(b.x - b.w / 2), Z(b.z - b.d / 2), b.w * BAKE, b.d * BAKE);
     }
+    // the line nobody crosses
+    c.strokeStyle = '#ff9a5a';
+    c.lineWidth = 7 * BAKE;
+    c.setLineDash([18 * BAKE, 12 * BAKE]);
+    c.beginPath();
+    c.moveTo(X(-HALF_X), Z(-HALF_Z));
+    c.lineTo(X(HALF_X), Z(-HALF_Z));
+    for (const x of [HALF_X, 820, 760, 90, 30, -HALF_X]) c.lineTo(X(x), Z(southLimit(x)));
+    c.closePath();
+    c.stroke();
+    c.setLineDash([]);
     c.fillStyle = '#fff2d0';
     c.font = `bold ${Math.round(24 * BAKE)}px sans-serif`;
     c.textAlign = 'center';
