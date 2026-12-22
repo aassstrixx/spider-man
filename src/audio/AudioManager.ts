@@ -1,7 +1,12 @@
 // All sound is synthesised at runtime: effects, city ambience and an original score.
 
-export type Sfx = 'tether' | 'release' | 'zip' | 'jump' | 'land' | 'heavyland' | 'punch' | 'whoosh' | 'hit' |
+/** what the hero is doing, for the continuous flight layers */
+export type Motion = 'ground' | 'air' | 'swing' | 'glide' | 'dive' | 'zip';
+
+export type Sfx = 'hook' | 'trick' | 'sling' | 'tether' | 'release' | 'zip' | 'jump' | 'land' | 'heavyland' | 'punch' | 'whoosh' | 'hit' |
   'zap' | 'burst' | 'camo' | 'uncamo' | 'hurt' | 'defeat' | 'ui' | 'ring' | 'splash' | 'shot' | 'horn' | 'siren' | 'win' | 'fail';
+
+interface Layer { gain: GainNode; filter: BiquadFilterNode; pan: StereoPannerNode }
 
 export class AudioManager {
   private ctx: AudioContext | null = null;
@@ -9,8 +14,14 @@ export class AudioManager {
   private sfxBus!: GainNode;
   private musicBus!: GainNode;
   private noiseBuf!: AudioBuffer;
-  private wind!: { gain: GainNode; filter: BiquadFilterNode };
-  private creak!: { gain: GainNode; osc: OscillatorNode };
+  private wet!: GainNode;
+  private layers!: Record<'body' | 'rush' | 'whistle' | 'flutter' | 'strain', Layer>;
+  private flapDepth!: GainNode;
+  private flapRate!: OscillatorNode;
+  private gust = 0;
+  private lastVy = 0;
+  private swoosh = 0;
+  private variant = 0;
   private nextStep = 0;
   private step = 0;
   private ambientClock = 4;
@@ -36,34 +47,51 @@ export class AudioManager {
     const d = this.noiseBuf.getChannelData(0);
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
 
-    const loop = (type: BiquadFilterType, freq: number) => {
+    // short city slap-back so every effect sits between buildings
+    this.wet = ctx.createGain();
+    this.wet.gain.value = 0.32;
+    const verb = ctx.createConvolver();
+    const ir = ctx.createBuffer(2, ctx.sampleRate * 1.4, ctx.sampleRate);
+    for (let c = 0; c < 2; c++) {
+      const data = ir.getChannelData(c);
+      for (let i = 0; i < data.length; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / data.length) ** 3.2;
+      for (const echo of [0.061, 0.103, 0.177]) data[Math.floor((echo + c * 0.007) * ctx.sampleRate)] += 0.9;
+    }
+    verb.buffer = ir;
+    this.wet.connect(verb).connect(this.sfxBus);
+
+    const loop = (type: BiquadFilterType, freq: number, q: number, pan = 0) => {
       const src = ctx.createBufferSource();
       src.buffer = this.noiseBuf;
       src.loop = true;
       const filter = ctx.createBiquadFilter();
       filter.type = type;
       filter.frequency.value = freq;
+      filter.Q.value = q;
       const gain = ctx.createGain();
       gain.gain.value = 0;
-      src.connect(filter).connect(gain).connect(this.sfxBus);
-      src.start();
-      return { gain, filter };
+      const stereo = ctx.createStereoPanner();
+      stereo.pan.value = pan;
+      src.connect(filter).connect(gain).connect(stereo).connect(this.sfxBus);
+      src.start(0, Math.random() * 1.5);
+      return { gain, filter, pan: stereo };
     };
-    this.wind = loop('bandpass', 500);
-    this.wind.filter.Q.value = 0.6;
-    loop('lowpass', 180).gain.gain.value = 0.16; // distant traffic rumble
-
-    const osc = ctx.createOscillator();
-    osc.type = 'sawtooth';
-    const cg = ctx.createGain();
-    cg.gain.value = 0;
-    const cf = ctx.createBiquadFilter();
-    cf.type = 'bandpass';
-    cf.frequency.value = 900;
-    cf.Q.value = 8;
-    osc.connect(cf).connect(cg).connect(this.sfxBus);
-    osc.start();
-    this.creak = { gain: cg, osc };
+    this.layers = {
+      body: loop('lowpass', 320, 0.7),       // air pressing on the ears
+      rush: loop('bandpass', 900, 0.7, -0.3),
+      whistle: loop('bandpass', 2400, 9, 0.35),
+      flutter: loop('bandpass', 420, 1.4),   // fabric of the suit and wing
+      strain: loop('bandpass', 1300, 14),    // the line under load
+    };
+    // flutter is chopped by a slow square wave
+    this.flapRate = ctx.createOscillator();
+    this.flapRate.type = 'triangle';
+    this.flapRate.frequency.value = 14;
+    this.flapDepth = ctx.createGain();
+    this.flapDepth.gain.value = 0;
+    this.flapRate.connect(this.flapDepth).connect(this.layers.flutter.gain.gain);
+    this.flapRate.start();
+    loop('lowpass', 180, 0.7).gain.gain.value = 0.16; // distant traffic rumble
     this.nextStep = ctx.currentTime + 0.1;
   }
 
@@ -88,11 +116,12 @@ export class AudioManager {
     g.gain.exponentialRampToValueAtTime(vol, t + 0.008);
     g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
     o.connect(g).connect(bus);
+    if (bus === this.sfxBus) g.connect(this.wet);
     o.start(t);
     o.stop(t + dur + 0.02);
   }
 
-  private noise(freq: number, to: number, dur: number, vol: number, type: BiquadFilterType = 'bandpass', q = 1, at = 0, bus = this.sfxBus) {
+  private noise(freq: number, to: number, dur: number, vol: number, type: BiquadFilterType = 'bandpass', q = 1, at = 0, bus = this.sfxBus, attack = 0) {
     const ctx = this.ctx!;
     const t = at || ctx.currentTime;
     const s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
@@ -101,9 +130,11 @@ export class AudioManager {
     f.Q.value = q;
     f.frequency.setValueAtTime(freq, t);
     f.frequency.exponentialRampToValueAtTime(Math.max(30, to), t + dur);
-    g.gain.setValueAtTime(vol, t);
+    g.gain.setValueAtTime(attack ? 0.0001 : vol, t);
+    if (attack) g.gain.exponentialRampToValueAtTime(vol, t + attack);
     g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
     s.connect(f).connect(g).connect(bus);
+    if (bus === this.sfxBus) g.connect(this.wet);
     s.start(t, Math.random());
     s.stop(t + dur + 0.02);
   }
@@ -112,9 +143,42 @@ export class AudioManager {
     if (!this.ctx) return;
     const t = this.ctx.currentTime;
     switch (name) {
-      case 'tether': this.noise(3800, 900, 0.16, 0.5, 'bandpass', 2); this.tone(1400, 300, 0.14, 0.18, 'square'); this.tone(180, 90, 0.1, 0.3, 'sine', t + 0.08); break;
-      case 'release': this.noise(1800, 500, 0.18, 0.18); break;
-      case 'zip': this.noise(600, 4200, 0.35, 0.45, 'bandpass', 3); this.tone(200, 900, 0.3, 0.16, 'sawtooth'); break;
+      // shot: a wet snap out of the wrist, then the line hissing away
+      case 'tether': {
+        const k = 1 + ((this.variant++ % 4) - 1.5) * 0.07;
+        this.noise(7000 * k, 2500, 0.035, 0.9, 'highpass', 0.8);
+        this.tone(2600 * k, 420, 0.07, 0.22, 'triangle');
+        this.noise(1500 * k, 5200 * k, 0.17, 0.55, 'bandpass', 3.5, t + 0.012, this.sfxBus, 0.02);
+        this.tone(330 * k, 110, 0.09, 0.3, 'sine');
+        break;
+      }
+      // hook: the end slaps onto stone, sticks, and the line snaps taut
+      case 'hook':
+        this.noise(2600, 300, 0.07, 0.75, 'lowpass', 1.5);
+        this.tone(150, 60, 0.11, 0.55, 'sine');
+        for (let i = 0; i < 4; i++) this.noise(3400 - i * 500, 1200, 0.018, 0.28, 'bandpass', 6, t + 0.018 + i * 0.011 + Math.random() * 0.006);
+        this.tone(96, 128, 0.22, 0.3, 'triangle', t + 0.05);
+        this.tone(640, 560, 0.3, 0.06, 'sine', t + 0.05);
+        break;
+      case 'release':
+        this.tone(520, 190, 0.12, 0.16, 'triangle');
+        this.noise(700, 2600, 0.34, 0.34, 'bandpass', 1.1, 0, this.sfxBus, 0.09);
+        break;
+      case 'zip':
+        this.noise(7000, 3000, 0.04, 0.8, 'highpass', 0.8);
+        this.noise(500, 5200, 0.42, 0.6, 'bandpass', 2.4, t + 0.02, this.sfxBus, 0.18);
+        this.tone(120, 720, 0.34, 0.14, 'sawtooth', t + 0.03);
+        this.tone(1900, 1500, 0.3, 0.05, 'sine', t + 0.05);
+        break;
+      case 'sling':
+        this.tone(80, 320, 0.2, 0.5, 'triangle');
+        this.noise(300, 4000, 0.6, 0.7, 'bandpass', 1.2, t + 0.03, this.sfxBus, 0.12);
+        this.noise(6000, 2000, 0.05, 0.6, 'highpass');
+        break;
+      case 'trick':
+        this.noise(350, 1900, 0.3, 0.3, 'bandpass', 1.6, t, this.sfxBus, 0.14);
+        this.noise(1900, 420, 0.34, 0.26, 'bandpass', 1.6, t + 0.26, this.sfxBus, 0.12);
+        break;
       case 'jump': this.noise(500, 1400, 0.14, 0.22); break;
       case 'land': this.tone(130, 45, 0.16, 0.5, 'sine'); this.noise(700, 150, 0.14, 0.3, 'lowpass'); break;
       case 'heavyland': this.tone(95, 28, 0.55, 0.9, 'sine'); this.noise(1500, 80, 0.5, 0.6, 'lowpass'); break;
@@ -138,15 +202,40 @@ export class AudioManager {
     }
   }
 
-  /** continuous layers: wind with speed, cable tension while swinging, ambience, score */
-  update(dt: number, speed: number, tension: number) {
+  /** continuous layers: air, fabric and line follow the flight; then ambience and score */
+  update(dt: number, speed: number, motion: Motion, vy: number) {
     const ctx = this.ctx;
     if (!ctx) return;
-    const w = Math.min(1, Math.max(0, (speed - 9) / 45));
-    this.wind.gain.gain.setTargetAtTime(0.03 + w * w * 0.9, ctx.currentTime, 0.15);
-    this.wind.filter.frequency.setTargetAtTime(350 + w * 1500, ctx.currentTime, 0.2);
-    this.creak.gain.gain.setTargetAtTime(tension * 0.035, ctx.currentTime, 0.08);
-    this.creak.osc.frequency.setTargetAtTime(55 + tension * 60, ctx.currentTime, 0.1);
+    const now = ctx.currentTime;
+    const w = Math.min(1, Math.max(0, (speed - 7) / 48));
+    const flying = motion !== 'ground';
+    const set = (p: AudioParam, v: number, lag = 0.1) => p.setTargetAtTime(v, now, lag);
+    this.gust += dt;
+    const sway = Math.sin(this.gust * 1.7) * 0.5 + Math.sin(this.gust * 4.3) * 0.3;
+    const { body, rush, whistle, flutter, strain } = this.layers;
+    set(body.gain.gain, flying ? 0.05 + w * w * 0.75 : w * 0.12, 0.18);
+    set(body.filter.frequency, 220 + w * 520);
+    set(rush.gain.gain, (flying ? 1 : 0.3) * w * w * (0.55 + sway * 0.12));
+    set(rush.filter.frequency, 450 + w * 1900 + sway * 180 + (motion === 'dive' ? 700 : 0));
+    set(rush.pan.pan, sway * 0.4, 0.3);
+    const thin = motion === 'dive' ? 0.16 : motion === 'zip' ? 0.1 : 0.05;
+    set(whistle.gain.gain, flying ? Math.max(0, w - 0.35) * thin * 3 : 0, 0.2);
+    set(whistle.filter.frequency, 1500 + w * 2300 + sway * 260);
+    const flap = motion === 'glide' ? 0.22 + w * 0.2 : motion === 'dive' ? 0.18 : flying ? w * 0.07 : 0;
+    set(flutter.gain.gain, flap, 0.15);
+    set(this.flapDepth.gain, flap * 0.85, 0.15);
+    set(this.flapRate.frequency, 9 + w * 17 + sway * 2);
+    const load = motion === 'swing' ? Math.min(1, speed / 42) * (1 - Math.min(1, Math.abs(vy) / 25)) : 0;
+    set(strain.gain.gain, load * 0.11, 0.07);
+    set(strain.filter.frequency, 700 + load * 900 + Math.sin(this.gust * 23) * 90, 0.04);
+    // a whoosh each time the swing passes through the bottom of its arc
+    this.swoosh -= dt;
+    if (motion === 'swing' && this.lastVy < -2 && vy >= -2 && speed > 18 && this.swoosh <= 0) {
+      this.swoosh = 0.6;
+      this.noise(300, 1400 + w * 1600, 0.28, 0.2 + w * 0.4, 'bandpass', 1.3, now, this.sfxBus, 0.14);
+      this.noise(1400 + w * 1600, 260, 0.4, 0.2 + w * 0.35, 'bandpass', 1.3, now + 0.24, this.sfxBus, 0.08);
+    }
+    this.lastVy = vy;
     this.ambientClock -= dt;
     if (this.ambientClock <= 0) {
       this.ambientClock = 3 + Math.random() * 7;

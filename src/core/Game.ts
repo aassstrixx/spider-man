@@ -18,7 +18,7 @@ import { EffectsManager } from '../fx/EffectsManager';
 import { PostPipeline } from '../fx/PostPipeline';
 import { AudioManager } from '../audio/AudioManager';
 import { UI } from '../ui/UI';
-import { clamp, damp } from './math';
+import { damp } from './math';
 
 const STEP = 1 / 60;
 
@@ -78,24 +78,20 @@ export class Game {
     const hero = new Character('hero');
     this.scene.add(hero.root);
     this.player = new PlayerController(hero, this.physics, this.input, {
-      tether: (p) => { this.audio.play('tether'); this.fx.burst(p, '#ffd257', 12, 6, 0.3, 2, 0.35); },
+      tether: () => { this.audio.play('tether'); this.hookIn = 0.09; },
       release: () => this.audio.play('release'),
       jump: () => this.audio.play('jump'),
       land: (impact) => this.landed(impact),
       zip: () => this.audio.play('zip'),
-      trick: () => this.audio.play('whoosh'),
+      trick: () => { this.audio.play('trick'); this.abilities.gain(6); },
       splash: (at) => { this.audio.play('splash'); this.fx.burst(at.setY(-2.5), '#bfe6ff', 60, 12, 0.4); this.ui.notify('Вода! Возврат на твёрдую поверхность'); },
-      boost: () => { this.audio.play('zip'); this.fx.ring(this.player.pos.clone(), '#ffd257', 4); },
+      boost: () => this.audio.play('sling'),
     });
     this.combat = new CombatSystem(this.physics, this.scene, this.input, this.player, this.fx, this.audio, this.camera);
     this.abilities = new AbilitySystem(this.input, this.player, this.combat, this.fx, this.audio, this.camera, (t) => this.ui.notify(t));
     this.combat.abilities = this.abilities;
     this.combat.onPlayerDown = () => { this.downTimer = 2.4; };
     this.missions = new MissionManager(buildMissions(this.world), this.scene, this.physics, this.player, this.camera, this.combat, this.input, this.fx, this.audio, this.ui);
-
-    for (const [bone, color] of [['handL', '#8d6bff'], ['handR', '#ffa62b'], ['footL', '#ffa62b'], ['footR', '#8d6bff']] as const) {
-      this.fx.addTrail(() => hero.worldPos(bone), color, 0.09);
-    }
 
     const s = this.world.city.start;
     this.player.teleport(new Vector3(s.x, s.y, s.z), s.yaw);
@@ -208,18 +204,17 @@ export class Game {
   }
 
   private landed(impact: number) {
-    const p = this.player.pos;
     if (impact > 30) {
       this.audio.play('heavyland');
-      this.fx.ring(p.clone().add(new Vector3(0, 0.15, 0)), '#fff1c9', 7);
-      this.fx.burst(p, '#c9b8a8', 40, 8, 0.3);
       this.camera.impulse(0.25, 0.5);
     } else if (impact > 5) {
       this.audio.play('land');
-      this.fx.burst(p, '#c9b8a8', 10, 3, 0.18);
       this.camera.impulse(0.02, Math.min(0.35, impact * 0.012));
     }
   }
+
+  /** time until the fired line reaches the wall */
+  private hookIn = 0;
 
   /** one fixed simulation step */
   step(dt: number) {
@@ -234,6 +229,7 @@ export class Game {
     p.aimDir.copy(this.camera.forward);
     p.aimOrigin.copy(cam.position);
     p.camYaw = this.camera.yaw;
+    p.camPitch = this.camera.pitch;
     if (input.hit('zip') && !p.frozen && !p.action?.lock && this.combat.tetherStrike()) input.simulate(this.settings.data.bindings.zip, false);
     else if (input.hit('interact') && this.combat.finishTarget()) this.combat.finisher();
 
@@ -268,7 +264,6 @@ export class Game {
     if (p.mode === 'glide') {
       this.fx.glider((['L', 'R'] as const).map((s) => ({ wrist: p.model.worldPos(`hand${s}`), shoulder: p.model.worldPos(`upperArm${s}`), hip: p.model.worldPos(`thigh${s}`) })));
     } else this.fx.glider(null);
-    this.fx.setTrail(p.mode === 'ground' ? 0 : clamp((p.speed - 20) / 25, 0, 1) * (1 - this.abilities.camoAmount));
     this.fx.update(h, cam.position);
 
     const u = this.post.uniforms;
@@ -281,7 +276,10 @@ export class Game {
     u.uCamoCentre.value.set(screen.x * 0.5 + 0.5, screen.y * 0.5 + 0.5);
 
     this.audio.intensity += ((this.combat.engaged ? 1 : 0) - this.audio.intensity) * damp(1.5, dt);
-    this.audio.update(dt, p.speed, p.mode === 'swing' ? clamp(p.speed / 45, 0, 1) : 0);
+    if (this.hookIn > 0 && (this.hookIn -= dt) <= 0) this.audio.play('hook');
+    const motion = p.mode === 'swing' ? 'swing' : p.mode === 'glide' ? 'glide' : p.mode === 'zip' ? 'zip'
+      : p.mode === 'air' ? (input.held('dive') ? 'dive' : 'air') : 'ground';
+    this.audio.update(dt, p.speed, motion, p.vel.y);
 
     const boss = this.combat.boss;
     this.ui.update(dt, {

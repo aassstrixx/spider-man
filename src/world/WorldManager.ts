@@ -176,11 +176,11 @@ export class WorldManager {
     // distant skyline ring so the horizon never ends abruptly
     const r = rng(31), far: Box[] = [];
     const tints = ['#8d86b8', '#a08ca8', '#7f93bd', '#b09a9a', '#8a7fa6'];
-    for (let i = 0; i < 260; i++) {
-      const a = (i / 260) * Math.PI * 2, rx = HALF_X + 110 + r() * 230, rz = HALF_Z + 110 + r() * 250;
+    for (let i = 0; i < 360; i++) {
+      const a = (i / 360) * Math.PI * 2, rx = HALF_X + 110 + r() * 230, rz = HALF_Z + 110 + r() * 250;
       const x = Math.cos(a) * rx * 1.12, z = Math.sin(a) * rz * 1.15;
       if (Math.abs(x) < RIVER_HALF + 30) continue;
-      const h = 26 + r() * r() * (x > 0 ? 200 : 75), w = 20 + r() * 30, style = [0, 3, 4, 6, 9][(r() * 5) | 0];
+      const h = (x > 0 ? 95 : 60) + r() * r() * (x > 0 ? 170 : 90), w = 20 + r() * 30, style = [0, 3, 4, 6, 9][(r() * 5) | 0];
       const color = tints[(r() * tints.length) | 0];
       far.push({ x, z, y0: -2, w, h, d: w, style, color, seed: r() });
       if (h > 70) far.push({ x, z, y0: h - 2, w: w * 0.6, h: h * 0.25, d: w * 0.6, style, color, seed: r() });

@@ -200,6 +200,13 @@ export function facadeMaterial(): MeshToonMaterial {
           col *= 1.0 - 0.14 * smoothstep(vSize.y - 2.6, vSize.y - 0.4, h);
           diffuseColor.rgb = col;
           totalEmissiveRadiance += warm * emit * (0.08 + uNight * 0.38);
+          // coloured night light: magenta on one side of the city, cyan on the other,
+          // and the glow of the streets climbing the lowest floors
+          float upY = vLocal.y + vSize.y * 0.5 + vBase;
+          vec3 bounce = vec3(0.75, 0.16, 0.55) * max(-vN.x, 0.0) + vec3(0.08, 0.5, 0.75) * max(vN.x, 0.0)
+            + vec3(0.32, 0.2, 0.62) * max(vN.z, 0.0);
+          totalEmissiveRadiance += bounce * (0.035 + 0.075 * smoothstep(40.0, 190.0, upY));
+          totalEmissiveRadiance += vec3(0.85, 0.32, 0.3) * exp(-upY / 17.0) * 0.07 * (1.0 - abs(vN.y));
         }
       }`);
   };

@@ -11,7 +11,8 @@ export function buildMissions(world: WorldManager): MissionDef[] {
   const roof = (x: number, z: number) => world.roofNear(x, z);
   const above = (p: Vector3, h: number) => p.clone().add(v(0, h, 0));
 
-  const ringA = roof(-200, 40), ringB = roof(-280, 110), ringC = roof(-350, 30);
+  // rings hang in the street canyons, where there is always a wall to hook
+  const ringA = v(-240, 52, 40), ringB = v(-240, 44, 110), ringC = v(-320, 48, 60);
   const spot = (name: Parameters<typeof arenaPoint>[0]) => { const p = arenaPoint(name); return v(p.x, p.y, p.z); };
   const arena1 = spot('binder'), arena2 = spot('ambush'), finalArena = spot('rival');
 
@@ -31,12 +32,12 @@ export function buildMissions(world: WorldManager): MissionDef[] {
       },
       {
         type: 'goto', text: 'Доберись до трещин: пролети через метки на тросе',
-        points: [above(ringA, 8), above(ringB, 12), above(ringC, 8)], radius: 9,
+        points: [ringA, ringB, ringC], radius: 9,
         say: { who: 'Нико', text: 'Маска на месте. Трос заряжен. Поехали.' },
       },
       {
         type: 'chase', text: 'Догони дрон, укравший осколок разлома', speed: 21,
-        path: [above(ringC, 14), v(-330, 34, -40), v(-250, 40, -80), v(-240, 36, -160), v(-160, 34, -170), v(-150, 40, -240), above(arena2, 12)],
+        path: [above(ringC, 4), v(-320, 40, -80), v(-240, 44, -80), v(-240, 40, -160), v(-160, 46, -160), v(-160, 74, -240), above(arena2, 12)],
         say: { who: 'Нико', text: 'Эй! Этот осколок держит трещину открытой. Верни!' },
       },
       {
@@ -70,9 +71,9 @@ export function buildMissions(world: WorldManager): MissionDef[] {
     ],
   };
 
-  const raceStart = roof(-130, 100);
+  const raceStart = v(-80, 0, 100);
   const rescueAt = v(-240, 0, -31);
-  const patrol = roof(380, 40);
+  const patrol = v(400, 0, 0);
   const shards: Vector3[] = [
     above(roof(-110, -20), 2), above(roof(-260, 200), 2), v(RAIL_X, RAIL_Y + 2, -60), v(0, BRIDGE_Y + 2, BRIDGE_Z),
     v(44, 79.5, BRIDGE_Z), above(roof(200, 0), 2), above(roof(330, -90), 2), above(roof(480, 130), 2),
@@ -85,18 +86,18 @@ export function buildMissions(world: WorldManager): MissionDef[] {
       id: 'race', title: 'Испытание скорости', kind: 'side', start: raceStart,
       steps: [{
         type: 'race', text: 'Пройди все метки до конца таймера', time: 62,
-        points: [v(-100, 30, 150), v(-30, 30, 170), v(90, 45, 120), v(170, 60, 40), v(100, 40, -90), v(20, 40, -240), v(-110, 32, -190), above(raceStart, 6)],
+        points: [v(-80, 30, 150), v(-30, 30, 170), v(80, 45, 120), v(160, 60, 40), v(80, 40, -80), v(20, 40, -240), v(-80, 32, -190), above(raceStart, 30)],
       }],
     },
     {
       id: 'rescue', title: 'Спасение на перекрёстке', kind: 'side', start: v(-240, 0, -18),
       steps: [
         { type: 'rescue', text: 'Отнеси жителя от разлома в безопасное место (E)', at: rescueAt, safe: v(-160, 0, -31), say: { who: 'Житель', text: 'Помогите! Асфальт под ногами превращается в бумагу!' } },
-        { type: 'rescue', text: 'Ещё один человек на крыше (E)', at: roof(-290, -40), safe: v(-160, 0, -31) },
+        { type: 'rescue', text: 'Ещё один человек дальше по улице (E)', at: v(-320, 0, -40), safe: v(-160, 0, -31) },
       ],
     },
     {
-      id: 'shards', title: 'Осколки разлома', kind: 'side', start: above(roof(-200, -30), 0),
+      id: 'shards', title: 'Осколки разлома', kind: 'side', start: v(-240, 0, 80),
       steps: [{ type: 'collect', text: 'Собери осколки по всему городу', points: shards }],
     },
     {

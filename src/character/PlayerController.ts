@@ -54,6 +54,10 @@ export class PlayerController {
   readonly collider: RAPIER.Collider;
   private visualQ = new Quaternion();
   camYaw = 0;
+  camPitch = 0.12;
+  /** slingshot charge while crouched, 0..1 */
+  charge = 0;
+  private charging = false;
   aimDir = new Vector3(0, 0, 1);
   aimOrigin = new Vector3();
   time = 0;
@@ -125,18 +129,26 @@ export class PlayerController {
 
   private release(flip: boolean) {
     if (this.mode !== 'swing') return;
+    // letting go on the upswing is rewarded with extra height and speed
+    const angle = Math.atan2(this.vel.y, Math.hypot(this.vel.x, this.vel.z));
+    const perfect = angle > 0.35 && angle < 1.1 && this.speed > 22;
     releaseImpulse(this.vel);
+    if (perfect) { this.vel.multiplyScalar(1.08); this.vel.y += 4; }
     this.anchor = null;
     this.mode = 'air';
     this.airTime = 0.3;
     this.events.release(this.speed);
-    if (flip && this.speed > 24 && this.vel.y > 2) this.trick();
+    if (flip && perfect) this.trick();
+    else if (this.model.has('release')) this.startAction('release', 0.35, false);
   }
 
   trick() {
-    if (this.mode !== 'air' || this.action) return;
-    const name = this.trickAnim++ % 2 ? 'twist' : 'flip';
-    this.startAction(name, 0.7, false);
+    if (this.mode !== 'air' || (this.action && this.action.name !== 'release')) return;
+    const i = this.input;
+    let name = i.held('forward') ? 'layout' : i.held('back') ? 'backflip' : i.held('left') || i.held('right') ? 'spin'
+      : this.trickAnim++ % 2 ? 'twist' : 'flip';
+    if (!this.model.has(name)) name = 'flip';
+    this.startAction(name, 0.8, false);
     this.events.trick();
   }
 
@@ -246,6 +258,29 @@ export class PlayerController {
     this.vel.z += (target.z - this.vel.z) * k;
     this.vel.y = -4;
     if (wish.lengthSq()) { this.face(wish, dt); this.perched = false; }
+
+    // slingshot: crouch with the dive key, let go to be thrown forward
+    if (this.input.hit('dive') && !locked) this.charging = true;
+    if (this.charging && this.input.held('dive') && !locked) {
+      this.charge = Math.min(1, this.charge + dt / 1.1);
+      this.vel.x *= 1 - damp(12, dt);
+      this.vel.z *= 1 - damp(12, dt);
+      this.yaw += angleDiff(this.camYaw, this.yaw) * damp(10, dt);
+      if (!this.integrate(dt).grounded) { this.charging = false; this.charge = 0; this.mode = 'air'; }
+      return;
+    }
+    if (this.charging) {
+      const k = this.charge;
+      this.charging = false;
+      this.charge = 0;
+      if (k > 0.3) {
+        const f = new Vector3(Math.sin(this.camYaw), 0, Math.cos(this.camYaw));
+        this.launch(f.multiplyScalar(18 + 30 * k).setY(16 + 20 * k));
+        this.events.boost();
+        this.trick();
+        return;
+      }
+    }
 
     if (this.input.hit('jump') && !locked) {
       this.jump(sprint ? 14 : 12);
@@ -378,6 +413,10 @@ export class PlayerController {
     if (this.input.held('dive')) this.vel.y -= 14 * dt;
     if (this.input.hit('jump')) { this.release(false); this.vel.y += 6; this.trick(); return; }
     const mass = this.chest;
+    // reel in when the arc is about to scrape the street
+    if (this.vel.y < 0 && this.physics.raycast(this.pos.clone().add(new Vector3(0, 0.5, 0)), new Vector3(0, -1, 0), 5)) {
+      a.target = Math.max(7, Math.min(a.target, a.length - 6));
+    }
     const delta = swingStep(dt, mass, this.vel, a, wish, forward);
     const res = this.physics.move(this.collider, this.pos, delta);
     for (const n of res.normals) {
@@ -393,8 +432,8 @@ export class PlayerController {
       this.tetherWanted = false;
       return;
     }
-    // rope goes slack above the anchor: let go automatically
-    if (this.chest.y > a.point.y + 4) { this.release(false); this.tetherWanted = false; }
+    // rope goes slack above the anchor: let go, and hook again while the button stays down
+    if (this.chest.y > a.point.y + 4) { this.release(false); this.retry = 0.28; }
   }
 
   private updateZip(dt: number) {
@@ -445,27 +484,34 @@ export class PlayerController {
     } else this.vel.multiplyScalar(0.45);
   }
 
+  /** wing flight: dive to gain speed, pull up to trade it for height */
   private updateGlide(dt: number) {
-    const camF = new Vector3(Math.sin(this.camYaw), 0, Math.cos(this.camYaw));
-    let hs = Math.hypot(this.vel.x, this.vel.z);
-    const nose = this.input.held('forward') ? 1 : this.input.held('back') ? -1 : 0;
-    const sink = nose > 0 ? -13 : nose < 0 ? -3 : -6.5;
-    if (this.vel.y < sink) {
-      // trade falling speed for forward speed
-      const excess = (sink - this.vel.y) * damp(3, dt);
-      this.vel.y += excess;
-      hs += excess * 0.75;
-    } else this.vel.y += (sink - this.vel.y) * damp(2, dt);
-    hs += ((nose > 0 ? 34 : nose < 0 ? 12 : 24) - hs) * damp(0.55, dt);
-    const dir = new Vector3(this.vel.x, 0, this.vel.z);
-    if (dir.lengthSq() < 1) dir.copy(camF);
-    dir.normalize().lerp(camF, damp(1.8, dt)).normalize();
-    this.vel.x = dir.x * hs;
-    this.vel.z = dir.z * hs;
+    const input = this.input;
+    if (input.hit('jump')) { this.mode = 'air'; return; }
+    const sink = 1.5;
+    const flat0 = Math.hypot(this.vel.x, this.vel.z);
+    let v = Math.hypot(flat0, this.vel.y + sink);
+    let gamma = v > 0.01 ? Math.asin(clamp((this.vel.y + sink) / v, -1, 1)) : 0;
+    let heading = flat0 > 1 ? Math.atan2(this.vel.x, this.vel.z) : this.camYaw;
+    const turn = (input.held('left') ? 1 : 0) - (input.held('right') ? 1 : 0);
+    heading += angleDiff(this.camYaw + turn * 0.7, heading) * damp(2.2, dt);
+
+    // the camera points the nose; W and S push it further, the dive key folds the wings
+    let aim = -(this.camPitch - 0.15);
+    if (input.held('forward')) aim -= 0.4;
+    if (input.held('back')) aim += 0.45;
+    if (input.held('dive')) aim = -1.05;
+    aim = clamp(aim, -1.2, 0.7);
+    if (v < 16) aim = Math.min(aim, -0.25 - (16 - v) * 0.04);   // stall
+    gamma += (aim - gamma) * damp(2.6, dt);
+    const drag = (input.held('dive') ? 0.0016 : 0.0023) * v * v;
+    v = clamp(v + (-22 * Math.sin(gamma) - drag) * dt, 8, 64);
+
+    const flat = v * Math.cos(gamma);
+    this.vel.set(Math.sin(heading) * flat, v * Math.sin(gamma) - sink, Math.cos(heading) * flat);
     this.face(this.vel, dt, 6);
-    if (this.input.hit('jump') || this.input.held('dive')) { this.mode = 'air'; return; }
     const res = this.integrate(dt);
-    if (res.grounded) this.touchDown(Math.max(7, -this.vel.y), hs);
+    if (res.grounded) this.touchDown(Math.max(7, -this.vel.y), flat);
   }
 
   private enterWall(n: Vector3, mode: 'wall' | 'wallrun') {
@@ -551,7 +597,8 @@ export class PlayerController {
       const hs = Math.hypot(this.vel.x, this.vel.z);
       switch (this.mode) {
         case 'ground':
-          if (hs < 0.8) m.play(this.perched ? 'perch' : 'idle', { fade: 0.25 });
+          if (this.charging) m.play('perch', { fade: 0.15 });
+          else if (hs < 0.8) m.play(this.perched ? 'perch' : 'idle', { fade: 0.25 });
           else if (hs < 4.5) m.play('walk', { speed: hs / 2.4 });
           else if (hs < 10.5) m.play('run', { speed: 0.55 + hs / 14 });
           else m.play('sprint', { speed: 0.6 + hs / 30 });
@@ -561,7 +608,12 @@ export class PlayerController {
           else if (this.vel.y < 3 && this.airTime > 0.3) m.play('fall', { fade: 0.3 });
           else if (m.currentName !== 'jump') m.play('fall', { fade: 0.35 });
           break;
-        case 'swing': m.play('swing', { fade: 0.22 }); break;
+        case 'swing': {
+          // legs drive through the bottom of the arc, the body opens on the way up
+          const phase = this.vel.y > 7 ? 'swing_rise' : this.vel.y > -7 ? 'swing_low' : 'swing';
+          m.play(m.has(phase) ? phase : 'swing', { fade: 0.3 });
+          break;
+        }
         case 'zip': m.play('zip', { fade: 0.1 }); break;
         case 'glide': m.play('glide', { fade: 0.2 }); break;
         case 'wallrun': m.play('wallrun', { speed: 1.2 }); break;

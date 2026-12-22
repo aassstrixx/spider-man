@@ -118,7 +118,7 @@ export class UI implements MissionUI {
     this.hints.innerHTML = [
       `${k('forward')}${k('left')}${k('back')}${k('right')} движение · ${k('sprint')} ускорение`,
       `${k('tether')} трос · ${k('zip')} рывок · ${k('jump')} прыжок / крыло`,
-      `${k('dive')} пике · ${k('trick')} трюк`,
+      `${k('dive')} пике, на земле — рогатка · ${k('trick')} трюк`,
       `${k('attack')} удар · ${k('dodge')} уклонение · ${k('power')} разряд`,
       `${k('camo')} маскировка · ${k('interact')} действие · ${k('pause')} меню`,
     ].join('<br>');

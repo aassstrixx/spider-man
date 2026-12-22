@@ -2,7 +2,7 @@
 // and physics are built from it.
 import { rng } from '../core/math';
 import {
-  Builder, church, clockTower, construction, crownTower, deco, glassTower, loft, office, prewar, rowhouse, tenement, warehouse,
+  Builder, brickTower, clockTower, construction, crownTower, deco, glassTower, office, prewar,
   type Lot, type Side,
 } from './architecture';
 
@@ -65,9 +65,9 @@ export const BRIDGE_Y = 16;
 export const START_BLOCK = { bank: -1 as const, col: 1, row: 6 };
 /** wide flat rooftops reserved for the story fights */
 export const ARENAS = {
-  ambush: { bank: -1 as const, col: 1, row: 3, height: 18 },
-  binder: { bank: -1 as const, col: 3, row: 4, height: 22 },
-  rival: { bank: 1 as const, col: 1, row: 3, height: 64 },
+  ambush: { bank: -1 as const, col: 1, row: 3, height: 60 },
+  binder: { bank: -1 as const, col: 3, row: 4, height: 72 },
+  rival: { bank: 1 as const, col: 1, row: 3, height: 124 },
 };
 export function arenaPoint(name: keyof typeof ARENAS) {
   const a = ARENAS[name], c = blockCentre(a.bank, a.col, a.row);
@@ -108,14 +108,11 @@ export function generateCity(seed = 7): City {
 
         if (arena) arenaBlock(b, c.x, c.z, arena.height);
         else if (isStart) start = startBlock(b, c.x, c.z);
-        else if (at(-1, 2, 4)) church(b, c.x, c.z);
         else if (at(-1, 0, 2)) clockTower(b, c.x, c.z);
         else if (at(1, 0, 7)) construction(b, c.x, c.z);
         else if (at(1, 2, 5)) crownTower(b, c.x, c.z);
         else if (district === 'park') park(b, c.x, c.z);
-        else if (district === 'brooklyn') brooklynBlock(b, c.x, c.z);
-        else if (district === 'docks') docksBlock(b, c.x, c.z);
-        else manhattanBlock(b, c.x, c.z, district);
+        else towerBlock(b, c.x, c.z, district);
 
         streetFurniture(b, c.x, c.z, district);
       }
@@ -135,87 +132,42 @@ function sidesOf(x: number, z: number, w: number, d: number, cx: number, cz: num
   return out.length ? out : [{ nx: 0, nz: 1 }];
 }
 
-/** cut a length into pieces between `min` and `max` */
-function split(r: () => number, length: number, min: number, max: number): number[] {
-  const out: number[] = [];
-  let left = length;
-  while (left > 0) {
-    let w = min + r() * (max - min);
-    if (left - w < min) w = left <= max ? left : left / 2;
-    out.push(w);
-    left -= w;
-  }
-  return out;
-}
+/** height range of the high-rises in each district */
+const HEIGHTS: Record<District, [number, number]> = {
+  brooklyn: [62, 128], docks: [58, 112], midtown: [105, 205], neon: [78, 165], park: [0, 0],
+};
 
-/** perimeter block: a wall of narrow houses around a green back court */
-function brooklynBlock(b: Builder, cx: number, cz: number) {
-  const depth = 15, inset = 1.6;
-  const half = EDGE - inset;
-  for (const side of [-1, 1]) {
-    // north and south rows run the full width
-    let x = cx - half;
-    for (const w of split(b.r, half * 2, 7, 15)) {
-      const lot = { x: x + w / 2, z: cz + side * (half - depth / 2), w, d: depth, sides: [{ nx: 0, nz: side }] as Side[] };
-      if (x === cx - half) lot.sides.push({ nx: -1, nz: 0 });
-      if (x + w >= cx + half - 0.1) lot.sides.push({ nx: 1, nz: 0 });
-      house(b, lot, w);
-      x += w;
-    }
-    // east and west rows fill the gap between them
-    let z = cz - half + depth;
-    for (const d of split(b.r, half * 2 - depth * 2, 7, 14)) {
-      house(b, { x: cx + side * (half - depth / 2), z: z + d / 2, w: depth, d, sides: [{ nx: side, nz: 0 }] }, d);
-      z += d;
-    }
+/** every block is high-rise: usually four towers, sometimes two slabs or one giant */
+function towerBlock(b: Builder, cx: number, cz: number, district: District) {
+  const half = EDGE - 1.4, [lo, hi] = HEIGHTS[district];
+  const k = b.r(), alongX = b.r() < 0.5;
+  const plots: { u: number; v: number; w: number; d: number }[] = [];
+  if (k < 0.08) plots.push({ u: 0, v: 0, w: half * 1.7, d: half * 1.7 });
+  else if (k < 0.24) for (const i of [-1, 1]) {
+    plots.push(alongX ? { u: 0, v: (i * half) / 2, w: half * 1.8, d: half - 1.6 } : { u: (i * half) / 2, v: 0, w: half - 1.6, d: half * 1.8 });
+  } else for (const i of [-1, 1]) for (const j of [-1, 1]) {
+    plots.push({ u: (i * half) / 2, v: (j * half) / 2, w: half - b.range(0.8, 3), d: half - b.range(0.8, 3) });
   }
-  for (let i = 0; i < 7; i++) b.prop('tree', cx + b.range(-13, 13), 0, cz + b.range(-13, 13), { sy: b.range(0.7, 1.3), variant: (b.r() * 3) | 0, color: b.pick(['#4f9a5c', '#6aa84f', '#c98f3c']) });
-}
-
-function house(b: Builder, lot: Lot, width: number) {
-  const k = b.r();
-  if (width > 11 && k < 0.45) tenement(b, lot);
-  else if (width > 11 && k < 0.6) loft(b, lot);
-  else if (k < 0.12) tenement(b, lot);
-  else rowhouse(b, lot);
-}
-
-/** Manhattan blocks: two strips of plots with very different heights and styles */
-function manhattanBlock(b: Builder, cx: number, cz: number, district: District) {
-  const neon = district === 'neon';
-  const half = EDGE - 1.4;
-  const alongX = b.r() < 0.6;
-  if (!neon && b.r() < 0.12) {
-    // one full-block giant
-    const lot = { x: cx, z: cz, w: half * 1.7, d: half * 1.7, sides: [{ nx: 0, nz: 1 }, { nx: 0, nz: -1 }, { nx: 1, nz: 0 }, { nx: -1, nz: 0 }] };
-    if (b.r() < 0.5) deco(b, lot, b.range(110, 165));
-    else glassTower(b, lot, b.range(120, 175));
-    return;
-  }
-  for (const side of [-1, 1]) {
-    let u = -half;
-    for (const len of split(b.r, half * 2, neon ? 13 : 15, neon ? 27 : 34)) {
-      const along = u + len / 2, across = side * half / 2, gap = 0.5;
-      const x = cx + (alongX ? along : across), z = cz + (alongX ? across : along);
-      const w = alongX ? len - gap : half - gap, d = alongX ? half - gap : len - gap;
-      const lot: Lot = { x, z, w, d, sides: sidesOf(x, z, w, d, cx, cz) };
-      u += len;
-      const k = b.r(), big = len > 21;
-      if (neon) {
-        if (k < 0.25) loft(b, lot);
-        else if (k < 0.4) tenement(b, lot);
-        else if (k < 0.75) office(b, lot, b.range(24, 62));
-        else if (big) glassTower(b, lot, b.range(60, 110));
-        else deco(b, lot, b.range(48, 80), false);
-        neonDressing(b, lot);
-      } else if (big && k < 0.3) glassTower(b, lot, b.range(85, 160));
-      else if (big && k < 0.55) deco(b, lot, b.range(70, 140), b.r() < 0.7);
-      else if (k < 0.68) prewar(b, lot, b.range(36, 72));
-      else if (k < 0.82) office(b, lot, b.range(28, 68));
-      else if (k < 0.92) loft(b, lot);
-      else tenement(b, lot);
+  for (const plot of plots) {
+    const x = cx + plot.u, z = cz + plot.v;
+    const lot: Lot = { x, z, w: plot.w, d: plot.d, sides: sidesOf(x, z, plot.w, plot.d, cx, cz) };
+    const h = b.range(lo, hi), t = b.r();
+    if (district === 'brooklyn' || district === 'docks') {
+      if (t < 0.45) brickTower(b, lot, h);
+      else if (t < 0.65) prewar(b, lot, h);
+      else if (t < 0.8) deco(b, lot, h, b.r() < 0.6);
+      else if (t < 0.9) office(b, lot, h);
+      else glassTower(b, lot, h);
+    } else {
+      if (t < 0.42) glassTower(b, lot, h);
+      else if (t < 0.68) deco(b, lot, h, b.r() < 0.7);
+      else if (t < 0.8) prewar(b, lot, h);
+      else if (t < 0.9) office(b, lot, h);
+      else brickTower(b, lot, h);
     }
+    if (district === 'neon') neonDressing(b, lot);
   }
+  if (district === 'docks' && b.r() < 0.3) b.prop('crane', cx + 33, 0, cz + 20, { rot: b.quarter() });
 }
 
 function neonDressing(b: Builder, lot: Lot) {
@@ -223,22 +175,10 @@ function neonDressing(b: Builder, lot: Lot) {
     const len = b.wallLength(lot, s);
     if (b.r() < 0.8) {
       const w = Math.min(len * 0.8, 6 + b.r() * 8), h = w * (b.r() < 0.5 ? 0.5 : 1.3);
-      b.onWall('billboard', lot, s, b.range(-0.1, 0.1) * len, b.range(8, 17), { sx: w, sy: h, variant: (b.r() * 10) | 0 }, 0.7);
+      b.onWall('billboard', lot, s, b.range(-0.1, 0.1) * len, b.range(9, 34), { sx: w, sy: h, variant: (b.r() * 10) | 0 }, 0.7);
     }
     for (let i = 0; i < 2; i++) if (b.r() < 0.6) b.onWall('vsign', lot, s, b.range(-len / 2 + 1, len / 2 - 1), b.range(7, 20), { sx: 1.6, sy: 7, variant: (b.r() * 8) | 0 }, 1.1);
   }
-}
-
-function docksBlock(b: Builder, cx: number, cz: number) {
-  const north: Lot = { x: cx, z: cz - 16, w: 46 + b.r() * 14, d: 24, sides: [{ nx: 0, nz: -1 }] };
-  warehouse(b, north);
-  const k = b.r();
-  if (k < 0.45) warehouse(b, { x: cx - 14, z: cz + 17, w: 28, d: 22, sides: [{ nx: 0, nz: 1 }] });
-  else if (k < 0.65) for (const dx of [-18, 0, 18]) b.box(cx + dx, cz + 16, 0, 15, b.range(10, 15), 15, 11, b.pick(['#c9c4b4', '#8f9a86', '#b0795a']), true);
-  for (let i = 0; i < 9; i++) if (k >= 0.65 || i < 3) {
-    b.prop('container', cx + 4 + (i % 3) * 9, ((i / 3) | 0) * 2.7, cz + 16 + (((i / 3) | 0) % 2) * 0.6, { color: b.pick(['#c2493d', '#2f7d8c', '#d9962b', '#5a7a3a']) });
-  }
-  if (b.r() < 0.18) b.prop('crane', cx + 26, 0, cz + 20, { rot: b.quarter() });
 }
 
 function park(b: Builder, cx: number, cz: number) {
@@ -269,22 +209,23 @@ function arenaBlock(b: Builder, cx: number, cz: number, h: number) {
 
 /** the roof where the story begins */
 function startBlock(b: Builder, cx: number, cz: number) {
+  const H = 134;
   const tall = { x: cx + 14, z: cz, w: 30, d: 30, sides: [{ nx: 1, nz: 0 }, { nx: 0, nz: 1 }, { nx: 0, nz: -1 }] as Side[] };
-  b.box(tall.x, tall.z, 0, tall.w, 62, tall.d, 2, '#b04a34');
-  b.cornice(tall.x, 62, tall.z, tall.w, tall.d, '#e8dcc4', 1.1, 0.8);
-  b.dentils(tall, 60.5, '#e8dcc4');
-  b.cornice(tall.x, 8, tall.z, tall.w, tall.d, '#e8dcc4', 0.5, 0.35);
+  b.box(tall.x, tall.z, 0, tall.w, H, tall.d, 2, '#b04a34');
+  b.cornice(tall.x, H, tall.z, tall.w, tall.d, '#e8dcc4', 1.1, 0.8);
+  b.dentils(tall, H - 1.5, '#e8dcc4');
+  for (let y = 8; y < H - 12; y += 32) b.cornice(tall.x, y, tall.z, tall.w, tall.d, '#e8dcc4', 0.5, 0.35);
   for (let f = 1; f < 17; f++) b.onWall('escape', tall, tall.sides[1], f % 2 ? 4.45 : 3.55, 4.55 + (f - 1) * 3.2, { color: '#2b2633' });
   b.shopfront(tall, 0.9);
-  b.prop('water', tall.x - 8, 62, tall.z - 8);
-  b.prop('bulkhead', tall.x - 9, 62, tall.z + 9, { color: '#9a6a58' });
-  for (const [dx, dz] of [[-3, -11], [-11, 2], [2, 11]]) b.prop('ac', tall.x + dx, 62, tall.z + dz);
-  b.roof(tall.x, 62, tall.z, tall.w, tall.d);
+  b.prop('water', tall.x - 8, H, tall.z - 8);
+  b.prop('bulkhead', tall.x - 9, H, tall.z + 9, { color: '#9a6a58' });
+  for (const [dx, dz] of [[-3, -11], [-11, 2], [2, 11]]) b.prop('ac', tall.x + dx, H, tall.z + dz);
+  b.roof(tall.x, H, tall.z, tall.w, tall.d);
   for (const dz of [-16, 16]) {
     const lot = { x: cx - 18, z: cz + dz, w: 24, d: 26, sides: [{ nx: -1, nz: 0 }, { nx: 0, nz: Math.sign(dz) }] as Side[] };
-    if (dz < 0) tenement(b, lot); else loft(b, lot);
+    brickTower(b, lot, dz < 0 ? 92 : 108);
   }
-  return { x: cx + 14 + 13.9, y: 62.05, z: cz, yaw: Math.PI / 2 };
+  return { x: cx + 14 + 13.9, y: H + 0.05, z: cz, yaw: Math.PI / 2 };
 }
 
 function streetFurniture(b: Builder, cx: number, cz: number, district: District) {

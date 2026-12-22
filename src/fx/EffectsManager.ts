@@ -1,15 +1,13 @@
 import {
   AdditiveBlending, BufferAttribute, BufferGeometry, Color, CylinderGeometry, DoubleSide,
-  DynamicDrawUsage, Line, LineBasicMaterial, LineSegments, Mesh, MeshBasicMaterial, Points, RingGeometry, Scene,
+  DynamicDrawUsage, LineBasicMaterial, LineSegments, Mesh, MeshBasicMaterial, Points, RingGeometry, Scene,
   ShaderMaterial, Vector3,
 } from 'three';
 import { UP } from '../core/math';
 
 const MAX = 900;
 
-interface Trail { points: Vector3[]; mesh: Mesh; source: () => Vector3; width: number }
-
-/** Particles, comic lettering, lightning, shockwaves, tether cable, motion trails and glider membrane. */
+/** Particles, lightning, shockwaves, the tether cable and the wing fabric. */
 export class EffectsManager {
   private pos = new Float32Array(MAX * 3);
   private col = new Float32Array(MAX * 3);
@@ -24,11 +22,7 @@ export class EffectsManager {
   private rings: { m: Mesh; t: number; dur: number; radius: number }[] = [];
   private bolts: { line: LineSegments; t: number; from: () => Vector3; to: () => Vector3; jitter: number }[] = [];
   private tetherCore: Mesh;
-  private tetherGlow: Mesh;
-  private tetherStrands: Line;
   private tetherT = 0;
-  private trails: Trail[] = [];
-  private trailAmount = 0;
   private wings: Mesh;
 
   constructor(private scene: Scene) {
@@ -45,14 +39,13 @@ export class EffectsManager {
     scene.add(this.points);
 
     const cable = new CylinderGeometry(1, 1, 1, 6, 1, true).translate(0, 0.5, 0);
-    this.tetherCore = new Mesh(cable, new MeshBasicMaterial({ color: '#fff4cf' }));
-    this.tetherGlow = new Mesh(cable, new MeshBasicMaterial({ color: '#ffa62b', transparent: true, opacity: 0.35, blending: AdditiveBlending, depthWrite: false }));
-    const sg = new BufferGeometry().setAttribute('position', new BufferAttribute(new Float32Array(48 * 3), 3));
-    this.tetherStrands = new Line(sg, new LineBasicMaterial({ color: '#a98bff' }));
-    for (const m of [this.tetherCore, this.tetherGlow, this.tetherStrands]) { m.visible = false; m.frustumCulled = false; scene.add(m); }
+    this.tetherCore = new Mesh(cable, new MeshBasicMaterial({ color: '#c8ccdd' }));
+    this.tetherCore.visible = false;
+    this.tetherCore.frustumCulled = false;
+    scene.add(this.tetherCore);
 
     const wg = new BufferGeometry().setAttribute('position', new BufferAttribute(new Float32Array(4 * 3 * 3), 3));
-    this.wings = new Mesh(wg, new MeshBasicMaterial({ color: '#6a45c8', side: DoubleSide, transparent: true, opacity: 0.8 }));
+    this.wings = new Mesh(wg, new MeshBasicMaterial({ color: '#171428', side: DoubleSide }));
     this.wings.visible = false;
     this.wings.frustumCulled = false;
     scene.add(this.wings);
@@ -88,47 +81,16 @@ export class EffectsManager {
     this.bolts.push({ line, t: dur, from, to, jitter });
   }
 
-  addTrail(source: () => Vector3, color: string, width: number) {
-    const N = 16;
-    const g = new BufferGeometry();
-    g.setAttribute('position', new BufferAttribute(new Float32Array(N * 2 * 3), 3));
-    const idx: number[] = [];
-    for (let i = 0; i < N - 1; i++) idx.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2);
-    g.setIndex(idx);
-    const mesh = new Mesh(g, new MeshBasicMaterial({ color, transparent: true, opacity: 0, side: DoubleSide, depthWrite: false, blending: AdditiveBlending }));
-    mesh.frustumCulled = false;
-    this.scene.add(mesh);
-    this.trails.push({ points: [], mesh, source, width });
-  }
-
   tether(from: Vector3 | null, to: Vector3 | null) {
-    const on = !!from && !!to;
-    if (!on) {
-      this.tetherCore.visible = this.tetherGlow.visible = this.tetherStrands.visible = false;
-      this.tetherT = 0;
-      return;
-    }
-    const d = to!.clone().sub(from!);
-    const reach = Math.min(1, this.tetherT / 0.09);
-    const len = d.length() * reach;
+    const cable = this.tetherCore;
+    cable.visible = !!from && !!to;
+    if (!from || !to) { this.tetherT = 0; return; }
+    const d = to.clone().sub(from);
+    const len = d.length() * Math.min(1, this.tetherT / 0.09);
     d.normalize();
-    for (const [m, r] of [[this.tetherCore, 0.018], [this.tetherGlow, 0.065]] as const) {
-      m.visible = true;
-      m.position.copy(from!);
-      m.quaternion.setFromUnitVectors(UP, d);
-      m.scale.set(r, len, r);
-    }
-    // a second strand twists around the cable and settles as it pulls tight
-    const side = new Vector3().crossVectors(d, UP).normalize(), up = new Vector3().crossVectors(side, d);
-    const arr = this.tetherStrands.geometry.attributes.position as BufferAttribute;
-    const amp = 0.09 + Math.max(0, 0.35 - this.tetherT) * 1.6;
-    for (let i = 0; i < 48; i++) {
-      const u = i / 47, a = u * len * 1.7 + this.tetherT * 9, w = Math.sin(u * Math.PI) * amp;
-      const p = from!.clone().addScaledVector(d, u * len).addScaledVector(side, Math.cos(a) * w).addScaledVector(up, Math.sin(a) * w);
-      arr.setXYZ(i, p.x, p.y, p.z);
-    }
-    arr.needsUpdate = true;
-    this.tetherStrands.visible = true;
+    cable.position.copy(from);
+    cable.quaternion.setFromUnitVectors(UP, d);
+    cable.scale.set(0.016, len, 0.016);
   }
 
   /** membrane between wrists and hips while gliding */
@@ -143,8 +105,6 @@ export class EffectsManager {
     }
     arr.needsUpdate = true;
   }
-
-  setTrail(amount: number) { this.trailAmount = amount; }
 
   update(dt: number, camera: Vector3) {
     this.tetherT += dt;
@@ -181,22 +141,5 @@ export class EffectsManager {
       arr.needsUpdate = true;
       return true;
     });
-    for (const t of this.trails) {
-      const src = t.source();
-      if (t.points.length && t.points[0].distanceTo(src) > 15) t.points.length = 0;
-      t.points.unshift(src);
-      if (t.points.length > 16) t.points.pop();
-      const arr = t.mesh.geometry.attributes.position as BufferAttribute;
-      for (let i = 0; i < 16; i++) {
-        const p = t.points[Math.min(i, t.points.length - 1)];
-        const next = t.points[Math.min(i + 1, t.points.length - 1)];
-        const side = new Vector3().subVectors(p, next).cross(new Vector3().subVectors(camera, p)).normalize().multiplyScalar(t.width * (1 - i / 15));
-        arr.setXYZ(i * 2, p.x + side.x, p.y + side.y, p.z + side.z);
-        arr.setXYZ(i * 2 + 1, p.x - side.x, p.y - side.y, p.z - side.z);
-      }
-      arr.needsUpdate = true;
-      (t.mesh.material as MeshBasicMaterial).opacity = this.trailAmount * 0.55;
-      t.mesh.visible = this.trailAmount > 0.02;
-    }
   }
 }

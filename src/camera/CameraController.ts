@@ -14,6 +14,8 @@ export class CameraController {
   pitch = 0.12;
   private dist = 6;
   private lift = 0;
+  private roll = 0;
+  private heading = 0;
   private focus = new Vector3();
   private idle = 0;
   private shake = 0;
@@ -88,9 +90,9 @@ export class CameraController {
     const speed = player.speed;
     const mode = player.mode;
     // drift behind the direction of travel when the mouse rests
-    if (this.idle > 1.1 && speed > 14 && mode !== 'wall' && mode !== 'wallrun' && !this.combat) {
+    if (this.idle > (mode === 'swing' ? 0.35 : 1.1) && speed > 14 && mode !== 'wall' && mode !== 'wallrun' && mode !== 'glide' && !this.combat) {
       const v = player.vel;
-      if (Math.hypot(v.x, v.z) > 8) this.yaw += angleDiff(Math.atan2(v.x, v.z), this.yaw) * damp(1.3, dt);
+      if (Math.hypot(v.x, v.z) > 8) this.yaw += angleDiff(Math.atan2(v.x, v.z), this.yaw) * damp(mode === 'swing' ? 2 : 1.3, dt);
       this.pitch += (clamp(-v.y * 0.011, -0.3, 0.75) + 0.08 - this.pitch) * damp(0.8, dt);
     }
     if (this.idle > 0.9 && (mode === 'wall' || mode === 'wallrun')) {
@@ -117,7 +119,7 @@ export class CameraController {
     const dir = direction(Math.min(1.35, this.pitch + this.lift));
     const right = new Vector3(-Math.cos(this.yaw), 0, Math.sin(this.yaw));
     const pivot = this.focus.clone().addScaledVector(right, mode === 'ground' && !this.combat ? 0.55 : 0.2);
-    pivot.y += 0.25 - this.dip;
+    pivot.y += (mode === 'swing' ? -0.35 : 0.25) - this.dip;
 
     // keep the lens out of buildings
     const back = dir.clone().negate();
@@ -132,6 +134,11 @@ export class CameraController {
     if (cam.position.y < -1.5) cam.position.y = -1.5;
     if (this.shake > 0.001) cam.position.add(new Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(this.shake));
     cam.lookAt(cam.position.clone().add(dir));
+    const heading = Math.atan2(player.vel.x, player.vel.z);
+    const turning = speed > 16 && mode !== 'ground' ? angleDiff(heading, this.heading) / Math.max(dt, 1e-3) : 0;
+    this.heading = heading;
+    this.roll += (clamp(turning * 0.09, -0.14, 0.14) - this.roll) * damp(3, dt);
+    cam.rotateZ(this.roll);
     const fov = 64 + clamp((speed - 12) * 0.55, 0, 24);
     cam.fov += (fov - cam.fov) * damp(4, dt);
     cam.updateProjectionMatrix();
