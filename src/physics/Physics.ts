@@ -1,0 +1,79 @@
+import RAPIER from '@dimforge/rapier3d-compat';
+import { Vector3 } from 'three';
+
+export { RAPIER };
+
+export interface Hit { point: Vector3; normal: Vector3; distance: number; collider: RAPIER.Collider }
+
+export const CAPSULE_RADIUS = 0.34;
+export const CAPSULE_HALF = 0.55;
+/** height of the capsule centre above the feet */
+export const CENTRE = CAPSULE_HALF + CAPSULE_RADIUS;
+
+export class Physics {
+  world!: RAPIER.World;
+  private controller!: RAPIER.KinematicCharacterController;
+  private ray!: RAPIER.Ray;
+  private bodies = new Set<number>();
+
+  async init() {
+    await RAPIER.init();
+    this.world = new RAPIER.World({ x: 0, y: 0, z: 0 });
+    this.controller = this.world.createCharacterController(0.02);
+    this.controller.setSlideEnabled(true);
+    this.controller.setMaxSlopeClimbAngle(Math.PI * 0.3);
+    this.controller.enableAutostep(0.4, 0.2, false);
+    this.ray = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 });
+  }
+
+  /** static box given by centre and full size; optional rotation about Z (ramps) */
+  addBox(x: number, y: number, z: number, w: number, h: number, d: number, rotZ = 0) {
+    const desc = RAPIER.ColliderDesc.cuboid(w / 2, h / 2, d / 2).setTranslation(x, y, z);
+    if (rotZ) desc.setRotation({ x: 0, y: 0, z: Math.sin(rotZ / 2), w: Math.cos(rotZ / 2) });
+    return this.world.createCollider(desc);
+  }
+
+  /** capsule used by a moving character; excluded from world raycasts */
+  addCharacter(radius = CAPSULE_RADIUS, half = CAPSULE_HALF) {
+    const c = this.world.createCollider(RAPIER.ColliderDesc.capsule(half, radius).setSensor(true));
+    this.bodies.add(c.handle);
+    return c;
+  }
+  removeCharacter(c: RAPIER.Collider) {
+    this.bodies.delete(c.handle);
+    this.world.removeCollider(c, false);
+  }
+
+  /** refresh the query structures after colliders are added or moved */
+  step() { this.world.step(); }
+
+  raycast(origin: Vector3, dir: Vector3, max: number): Hit | null {
+    this.ray.origin = { x: origin.x, y: origin.y, z: origin.z };
+    this.ray.dir = { x: dir.x, y: dir.y, z: dir.z };
+    const h = this.world.castRayAndGetNormal(this.ray, max, true, undefined, undefined, undefined, undefined,
+      (c) => !this.bodies.has(c.handle));
+    if (!h) return null;
+    return {
+      point: new Vector3().copy(origin).addScaledVector(dir, h.timeOfImpact),
+      normal: new Vector3(h.normal.x, h.normal.y, h.normal.z),
+      distance: h.timeOfImpact,
+      collider: h.collider,
+    };
+  }
+
+  /** Collide-and-slide a character capsule. `feet` is updated in place. */
+  move(collider: RAPIER.Collider, feet: Vector3, delta: Vector3, centre = CENTRE) {
+    collider.setTranslation({ x: feet.x, y: feet.y + centre, z: feet.z });
+    this.controller.computeColliderMovement(collider, delta, undefined, undefined, (c) => !this.bodies.has(c.handle));
+    const m = this.controller.computedMovement();
+    feet.x += m.x; feet.y += m.y; feet.z += m.z;
+    const normals: Vector3[] = [];
+    for (let i = 0; i < this.controller.numComputedCollisions(); i++) {
+      const col = this.controller.computedCollision(i);
+      if (col) normals.push(new Vector3(col.normal1.x, col.normal1.y, col.normal1.z));
+    }
+    const grounded = this.controller.computedGrounded();
+    collider.setTranslation({ x: feet.x, y: feet.y + centre, z: feet.z });
+    return { grounded, normals };
+  }
+}

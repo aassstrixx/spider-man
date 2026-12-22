@@ -1,0 +1,26 @@
+<!doctype html><html><body style="margin:0;background:#cfc8b8"><script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+const q = new URLSearchParams(location.search);
+const poses = (q.get('poses') || 'idle:0:0,idle:0:1.57,idle:0:3.14,run:0.2:1.57').split(',');
+const W = innerWidth, H = innerHeight;
+const r = new THREE.WebGLRenderer({ antialias: true }); r.setSize(W, H); document.body.appendChild(r.domElement);
+const scene = new THREE.Scene(); scene.background = new THREE.Color('#b9b2a4');
+scene.add(new THREE.HemisphereLight('#ffffff', '#555566', 2.2)); const d = new THREE.DirectionalLight('#fff', 1.8); d.position.set(2, 3, 4); scene.add(d);
+const head = q.get('head');
+const n = poses.length;
+const cam = new THREE.OrthographicCamera();
+const span = head ? 0.42 * n : Math.max(1.35 * n, 2.1 * W / H);
+cam.left = -span / 2; cam.right = span / 2; cam.top = span * H / W / 2; cam.bottom = -cam.top; cam.near = 0.1; cam.far = 20;
+cam.position.set(0, head ? 1.66 : 0.95, 5); cam.updateProjectionMatrix();
+for (let i = 0; i < n; i++) {
+  const [clip, t, yaw] = poses[i].split(':');
+  const g = await new GLTFLoader().loadAsync(`/src/assets/models/${q.get('m') || 'hero'}.glb`);
+  g.scene.traverse((o) => { if (o.isMesh) { o.material = o.name === 'glow' ? new THREE.MeshBasicMaterial({ vertexColors: true }) : new THREE.MeshToonMaterial({ vertexColors: true }); o.frustumCulled = false; } });
+  const mixer = new THREE.AnimationMixer(g.scene);
+  const c = g.animations.find((a) => a.name === clip); const act = mixer.clipAction(c); act.play(); mixer.setTime(+t * c.duration * 0.999);
+  g.scene.rotation.y = +yaw; g.scene.position.x = (i - (n - 1) / 2) * (head ? 0.4 : span / n);
+  scene.add(g.scene);
+}
+r.render(scene, cam); window.done = true;
+</script></body></html>
