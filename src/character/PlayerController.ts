@@ -1490,6 +1490,10 @@ export class PlayerController {
     m.update(dt);
 
     this.limbs(dt);
+    // on the line and in the air, no joint jumps as one pose gives way to the next
+    // (tricks and strikes are meant to snap)
+    const flying = this.mode === 'swing' || this.mode === 'air';
+    m.easePose(dt, flying && !(this.action && (this.action.lock || isTrick(this.action.name))) ? 27 : Infinity);
   }
 
   /**

@@ -23,7 +23,7 @@ await page.waitForSelector('#btn-play', { timeout: 240000 });
 await page.evaluate(() => { window.__game.manual = true; });
 await page.click('#btn-free');
 
-const res = await page.evaluate(() => {
+const res = await page.evaluate(async () => {
   const g = window.__game, p = g.player, V = p.pos.constructor, phys = g.physics;
   // the boundary, as the game has it
   const POLY = [[-1600, -1120], [-69.5, -1120], [-69.5, -2350], [-330, -2460], [-330, -2760], [330, -2760], [330, -2460], [69.5, -2350], [69.5, -1120],
@@ -36,7 +36,11 @@ const res = await page.evaluate(() => {
     }
     return hit;
   };
-  const fly = (from, yaw, seconds, keys = ['KeyW', 'Mouse0']) => {
+  // Hand the thread back now and then, as a frame would. Thousands of steps in one
+  // go leave the browser unable to free the HUD's drawing and the finished sound
+  // nodes: they reached 4.7 GB and the tab died in the views below.
+  const breathe = () => new Promise((done) => setTimeout(done, 0));
+  const fly = async (from, yaw, seconds, keys = ['KeyW', 'Mouse0']) => {
     g.begin(false);
     for (const c of ['Mouse0', 'KeyW']) g.input.simulate(c, false);
     g.step(1 / 60);
@@ -51,6 +55,7 @@ const res = await page.evaluate(() => {
     for (let i = 0; i < seconds * 60; i++) {
       g.camera.yaw = yaw;
       g.step(1 / 60);
+      if (i % 300 === 299) await breathe();
       if (!inside(p.pos.x, p.pos.z)) r.out++;
       r.low = Math.min(r.low, p.pos.y);
       if (p.anchor && p.anchor !== anchor) r.swings++;
@@ -70,7 +75,7 @@ const res = await page.evaluate(() => {
   };
   const flights = [];
   const starts = [[0, 60, 1300], [-900, 50, 1600], [900, 50, 1600], [-1400, 40, 1900], [0, 90, 2450], [0, 40, -1900]];
-  for (const s of starts) for (let k = 0; k < 8; k++) flights.push({ from: s, k, ...fly(s, (k / 8) * Math.PI * 2, 20) });
+  for (const s of starts) for (let k = 0; k < 8; k++) flights.push({ from: s, k, ...(await fly(s, (k / 8) * Math.PI * 2, 20)) });
   const sum = (key) => flights.reduce((a, f) => a + f[key], 0);
   const worst = flights.filter((f) => f.out || f.stuck || f.inside).map((f) => ({ from: f.from, k: f.k, out: f.out, stuck: f.stuck, inside: f.inside }));
   // hands off: dropped onto open water with nothing held
@@ -87,6 +92,7 @@ const res = await page.evaluate(() => {
   let vy = 0;
   for (let i = 0; i < 40 * 60 && drop.home === null; i++) {
     g.step(1 / 60);
+    if (i % 300 === 299) await breathe();
     if (vy < -3 && p.vel.y > 18 && p.pos.y < 1) drop.skims++;
     vy = p.vel.y;
     if (p.mode === 'ground' || p.mode === 'perch' || p.mode === 'wall') drop.home = i / 60;

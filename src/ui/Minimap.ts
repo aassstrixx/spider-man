@@ -2,6 +2,7 @@
 // under the hero so that the camera's forward is always up.
 import type { Vector3 } from 'three';
 import { HALF_X, HALF_Z, RIVER_HALF, BRIDGE_Z, BRIDGE2_Z, LAND_Z, PIERS, PIER_LENGTH, PITCH, STREET, TIP, ZONES, BOUNDARY, FAR_QUAY, OUT_N } from '../world/layout';
+import { promX, SQUARE_REACH } from '../world/square';
 
 export interface MapBuilding { x: number; z: number; w: number; d: number; h: number; shape?: number }
 export interface MapMark { pos: Vector3; kind: 'goal' | 'side' | 'enemy' | 'ring'; label: string }
@@ -68,8 +69,8 @@ export class Minimap {
     c.strokeStyle = '#d8a860';
     c.lineWidth = 12 * BAKE;
     c.beginPath();
-    c.moveTo(X(322), Z(-78));
-    c.lineTo(X(478), Z(78));
+    c.moveTo(X(promX(-SQUARE_REACH)), Z(-SQUARE_REACH));
+    c.lineTo(X(promX(SQUARE_REACH)), Z(SQUARE_REACH));
     c.stroke();
     // taller towers are drawn lighter
     for (const b of [...buildings].sort((a, z) => a.h - z.h)) {

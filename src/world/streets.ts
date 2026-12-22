@@ -23,8 +23,8 @@ const row = (line: number) => Math.round((line - Z0) / PITCH);
 /** short stretches that differ from the rest of their street: [axis, line number, bank or 0, from, to] */
 type Stretch = [Axis, number, number, number, number, StreetKind];
 const STRETCHES: Stretch[] = [
-  // the square among the billboards, and a smaller one by the banks
-  ['x', 6, 1, 3, 4, 'pedestrian'], ['z', 4, 1, 5, 6, 'pedestrian'], ['z', 1, 1, -2, -1, 'pedestrian'],
+  // the avenue through the square of lights, and a small square by the banks
+  ['z', 4, 1, 3, 8, 'avenue'], ['z', 1, 1, -2, -1, 'pedestrian'],
   // market streets beside the open markets
   ['x', 8, -1, 4, 4, 'market'], ['x', 10, 1, 6, 6, 'market'], ['x', 1, -1, 7, 7, 'market'], ['x', -1, 1, 3, 3, 'market'], ['x', 10, -1, 2, 2, 'market'],
   // old setts by the docks

@@ -2,7 +2,7 @@
 // lamp light cones, rooftop beacons, strings of bulbs and steam from the streets.
 import {
   AdditiveBlending, BufferAttribute, BufferGeometry, Color, ConeGeometry, DoubleSide, InstancedBufferAttribute,
-  InstancedBufferGeometry, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, ShaderMaterial, SphereGeometry, type Vector3,
+  InstancedBufferGeometry, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, OctahedronGeometry, ShaderMaterial, type Vector3,
   CylinderGeometry,
 } from 'three';
 import { GLSL_PALETTE } from './palette';
@@ -52,7 +52,7 @@ export const lamps: { material: MeshBasicMaterial; power: number }[] = [];
 export function bulbs(at: Vector3[], radius: number, color: string, power = 3, colors?: string[]): InstancedMesh {
   const material = new MeshBasicMaterial({ color: new Color(power, power, power), toneMapped: false });
   lamps.push({ material, power });
-  const mesh = new InstancedMesh(new SphereGeometry(radius, 6, 4), material, at.length);
+  const mesh = new InstancedMesh(new OctahedronGeometry(radius, 0), material, at.length);
   const m = new Matrix4(), c = new Color();
   at.forEach((p, i) => {
     mesh.setMatrixAt(i, m.makeTranslation(p.x, p.y, p.z));
@@ -64,7 +64,7 @@ export function bulbs(at: Vector3[], radius: number, color: string, power = 3, c
 
 /** red aircraft warning lights that breathe on the tallest roofs */
 export function beacons(at: { x: number; y: number; z: number }[]): InstancedMesh {
-  const geo = new SphereGeometry(0.22, 6, 4);
+  const geo = new OctahedronGeometry(0.22, 0);
   const mat = new ShaderMaterial({
     uniforms: { uTime: worldUniforms.uTime },
     vertexShader: `

@@ -12,7 +12,7 @@ export function buildMissions(world: WorldManager): MissionDef[] {
   const above = (p: Vector3, h: number) => p.clone().add(v(0, h, 0));
 
   // rings hang in the street canyons, where there is always a wall to hook
-  const ringA = v(-240, 52, 40), ringB = v(-240, 44, 110), ringC = v(-320, 48, 60);
+  const ringA = v(400, 40, -70), ringB = v(400, 46, 0), ringC = v(320, 48, 0);
   const spot = (name: Parameters<typeof arenaPoint>[0]) => { const p = arenaPoint(name); return v(p.x, p.y, p.z); };
   const arena1 = spot('binder'), arena2 = spot('ambush'), finalArena = spot('rival');
 
@@ -22,13 +22,13 @@ export function buildMissions(world: WorldManager): MissionDef[] {
       {
         type: 'cine', unmasked: true,
         shots: [
-          // down on to the hero's roof from high behind: towers stand all round, so it stays close over it
-          { from: above(start, 40).add(v(-30, 0, 16)), to: above(start, 14).add(v(-11, 0, 6)), look: above(start, 1).add(v(3, 0, 0)), dur: 5, fov: 62 },
-          { from: start.clone().add(v(6, 1.4, 3.4)), to: start.clone().add(v(2.3, 1.75, 1.0)), look: start.clone().add(v(0, 1.55, 0)), dur: 5.5, fov: 40 },
+          // down on to the red steps from high behind, with the whole lit square ahead
+          { from: above(start, 44).add(v(-7, 0, -31)), to: above(start, 8).add(v(-3, 0, -11)), look: above(start, 3).add(v(13, 0, 60)), dur: 5, fov: 62 },
+          { from: start.clone().add(v(3.5, 1.3, 5.6)), to: start.clone().add(v(1.6, 1.7, 2.2)), look: start.clone().add(v(0, 1.55, 0)), dur: 5.5, fov: 40 },
         ],
         lines: [
-          { who: 'Нико', text: 'Бруклин. Мой район, мои крыши. Обычно здесь всё на своих местах.' },
-          { who: 'Нико', text: 'Сегодня небо треснуло над мостом, и из трещины что-то вышло.' },
+          { who: 'Нико', text: 'Площадь Фонарей. Здесь никто не смотрит под ноги — только на экраны. Обычно всё на своих местах.' },
+          { who: 'Нико', text: 'Сегодня небо треснуло над рекой, и из трещины что-то вышло.' },
         ],
       },
       {
@@ -38,7 +38,7 @@ export function buildMissions(world: WorldManager): MissionDef[] {
       },
       {
         type: 'chase', text: 'Догони дрон, укравший осколок разлома', speed: 21,
-        path: [above(ringC, 4), v(-320, 40, -80), v(-240, 44, -80), v(-240, 40, -160), v(-160, 46, -160), v(-160, 74, -240), above(arena2, 12)],
+        path: [above(ringC, 4), v(240, 44, 0), v(240, 44, -80), v(240, 46, -160), v(160, 46, -160), v(80, 50, -160), v(-80, 46, -160), v(-160, 46, -160), v(-160, 74, -240), above(arena2, 12)],
         say: { who: 'Нико', text: 'Эй! Этот осколок держит трещину открытой. Верни!' },
       },
       {

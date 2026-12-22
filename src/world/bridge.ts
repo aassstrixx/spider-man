@@ -1,8 +1,9 @@
-// Suspension bridges with granite towers pierced by two pointed arches: a straight
+// Suspension bridges: granite towers pierced by two pointed arches, or braced
+// steel ones. Each has a straight
 // deck with its pavements, truss and lamps, approach ramps that meet the street,
 // two sagging main cables with evenly spaced hangers, and the fan of diagonal
 // stays that gives these old bridges their web.
-import { BufferGeometry, ExtrudeGeometry, Path, Quaternion, Shape, Vector3 } from 'three';
+import { BufferGeometry, ExtrudeGeometry, Path, Quaternion, Shape, SphereGeometry, Vector3 } from 'three';
 import type { Physics } from '../physics/Physics';
 import { box, cyl, type Part } from './vehicles';
 
@@ -17,6 +18,8 @@ export interface BridgeSpec {
   tower: number; top: number;
   /** length of the ramps and where the cables are anchored */
   ramp: number; anchor: number;
+  /** braced steel legs and paired cables in place of the stone towers and stays */
+  steel?: boolean;
 }
 
 export interface BridgeBuild {
@@ -27,6 +30,7 @@ export interface BridgeBuild {
 
 const UP = new Vector3(0, 1, 0);
 const GRANITE = '#a8907a', GRANITE_D = '#8a7462', STEEL = '#5a6472', CABLE = '#c8ccd4';
+const BLUE = '#4a7294', BLUE_L = '#8ab0c8';
 
 export function buildBridge(spec: BridgeSpec, out: BridgeBuild) {
   const { axis, deck, half: D, width: W, tower: T, top, ramp: R, anchor: A } = spec;
@@ -100,8 +104,45 @@ export function buildBridge(spec: BridgeSpec, out: BridgeBuild) {
 
   // ---- the two towers ----
   const Wt = W / 2 + 3, spring = deck + (top - deck) * 0.5, apex = deck + (top - deck) * 0.76;
+  /** two tapering legs of riveted steel, tied by great crosses under an arched head */
+  const steelTower = (u: number) => {
+    const lv = Wt - 0.9;
+    slab(9, deck - 1, Wt * 2 + 2, u, (deck - 1) / 2 - 4, 0, '#9a948a');
+    solid(9, deck - 1, Wt * 2 + 2, u, (deck - 1) / 2 - 4, 0);
+    for (const k of [-1, 1]) {
+      slab(3.6, top - deck + 5, 1.9, u, (top + deck) / 2 - 3, k * lv, BLUE);
+      solid(3.6, top - deck + 5, 1.9, u, (top + deck) / 2 - 3, k * lv);
+      // raised flanges down each leg
+      for (const du of [-1.85, 1.85]) slab(0.2, top - deck + 5, 2.1, u + du, (top + deck) / 2 - 3, k * lv, BLUE_L);
+      // a gilt ball on each leg head
+      slab(2.6, 0.5, 2.6, u, top - 0.2, k * lv, BLUE_L);
+      const p = at(u, top + 1.1, k * lv);
+      add(cyl(0.18, 0.18, 1.2, p.x, p.y - 0.4, p.z, 6), BLUE_L, p.z);
+      add(new SphereGeometry(0.85, 10, 7).translate(p.x, p.y + 0.6, p.z), '#d8b050', p.z);
+    }
+    // crosses above the traffic and below the deck
+    const base = deck + 9, bay = (top - 7 - base) / 2;
+    for (let i = 0; i < 2; i++) {
+      const y0 = base + i * bay, y1 = y0 + bay;
+      rod(at(u, y0, -lv), at(u, y1, lv), 0.42, BLUE);
+      rod(at(u, y0, lv), at(u, y1, -lv), 0.42, BLUE);
+      slab(2.2, 0.7, lv * 2, u, y0, 0, BLUE);
+    }
+    rod(at(u, 1, -lv), at(u, deck - 1.6, lv), 0.4, BLUE);
+    rod(at(u, 1, lv), at(u, deck - 1.6, -lv), 0.4, BLUE);
+    // the head: a beam with a round arch beneath it
+    slab(3, 2.4, lv * 2, u, top - 2.6, 0, BLUE);
+    solid(3.6, 2.4, lv * 2, u, top - 2.6, 0);
+    for (let i = 0; i < 10; i++) {
+      const a0 = (i / 10) * Math.PI, a1 = ((i + 1) / 10) * Math.PI;
+      rod(at(u, top - 7.4 + Math.sin(a0) * 3.6, -Math.cos(a0) * (lv - 1)), at(u, top - 7.4 + Math.sin(a1) * 3.6, -Math.cos(a1) * (lv - 1)), 0.3, BLUE_L, 6);
+    }
+    for (const v of [-Wt - 0.2, Wt + 0.2]) for (const du of [-2, 2]) slab(0.5, 0.25, 0.4, u + du, deck - 2.1, v, '#ffdca0', 3.2);
+    slab(0.5, 0.5, 0.5, u, top - 1.2, 0, '#ff3a2a', 3);
+  };
   for (const s of [-1, 1]) {
     const u = s * T;
+    if (spec.steel) { steelTower(u); continue; }
     // footing in the river, with pointed cutwaters
     slab(10, deck + 1, Wt * 2 + 2, u, (deck - 1) / 2 - 3, 0, GRANITE_D);
     solid(10, deck + 1, Wt * 2 + 2, u, (deck - 1) / 2 - 3, 0);
@@ -131,6 +172,12 @@ export function buildBridge(spec: BridgeSpec, out: BridgeBuild) {
     slab(5.6, 2.2, Wt * 2 - 0.8, u, top - 2, 0, GRANITE);
     slab(6.4, 0.7, Wt * 2, u, top - 0.55, 0, '#d4bc9c');
     for (const v of [-Wt + 0.7, 0, Wt - 0.7]) slab(6.8, deck + 7, 0.9, u, (deck + 7) / 2 + deck * 0.5 - 3, v, GRANITE_D);
+    // the joints between the courses of stone, and a flagstaff
+    for (let y = deck + 3; y < spring; y += 3.4) for (const [v, lv] of [[-Wt + 1.7, 2.9], [0, 2], [Wt - 1.7, 2.9]]) slab(5.95, 0.1, lv, u, y, v, '#7a6656');
+    for (let y = apex + 5; y < top - 5; y += 2.6) slab(5.95, 0.1, Wt * 2 - 1.3, u, y, 0, '#7a6656');
+    slab(0.14, 6, 0.14, u, top + 3, 0, STEEL);
+    slab(2.4, 1.3, 0.08, u + 1.2, top + 5.3, 0, '#c8303c');
+    slab(2.4, 0.3, 0.1, u + 1.2, top + 5.3, 0, '#f4f0e4');
     solid(5.6, spring - deck + 2, 2.2, u, (spring + deck) / 2, 0);
     for (const k of [-1, 1]) solid(5.6, top - deck, 2.8, u, (top + deck) / 2 - 0.5, k * (Wt - 1.4));
     solid(6.4, top - apex, Wt * 2, u, (top + apex) / 2, 0);
@@ -157,7 +204,8 @@ export function buildBridge(spec: BridgeSpec, out: BridgeBuild) {
     }
     for (let i = 0; i < us.length - 1; i++) {
       const a = at(us[i], cable(us[i]), v), b = at(us[i + 1], cable(us[i + 1]), v);
-      rod(a, b, 0.32, CABLE, 7);
+      rod(a, b, 0.32, spec.steel ? BLUE_L : CABLE, 7);
+      if (spec.steel) rod(at(us[i], cable(us[i]), v + s * 0.9), at(us[i + 1], cable(us[i + 1]), v + s * 0.9), 0.26, BLUE_L, 6);
       for (let k = 0; k < 2; k++) out.lights.push(a.clone().lerp(b, k / 2).add(new Vector3(0, 0.5, 0)));
     }
     for (let u = -A + 6; u < A - 3; u += 5.2) {
@@ -165,7 +213,7 @@ export function buildBridge(spec: BridgeSpec, out: BridgeBuild) {
       const yTop = cable(u), yBot = deckY(u) + 0.1;
       if (yTop - yBot > 0.8) rod(at(u, yBot, v), at(u, yTop, v), 0.07, CABLE, 4);
     }
-    for (const t of [-T, T]) for (let k = 1; k <= 5; k++) for (const dir of [-1, 1]) {
+    if (!spec.steel) for (const t of [-T, T]) for (let k = 1; k <= 5; k++) for (const dir of [-1, 1]) {
       const u = t + dir * k * ((T * 0.8) / 5);
       if (Math.abs(u) > D) continue;
       rod(at(t + dir * 2.8, saddle - 2 - k * 0.4, v), at(u, deck + 0.1, v), 0.055, CABLE, 4);

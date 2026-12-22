@@ -108,7 +108,11 @@ export class Builder {
     for (let i = 0, n = (this.r() * 3) | 0; i < n; i++) { const p = at(); this.prop(this.pick(['vent', 'skylight', 'chimney', 'dish'] as const), p.x, y, p.z, { rot: this.quarter() }); }
     if (w > 10 && this.r() < 0.6) { const p = at(); this.prop('duct', p.x, y, p.z, { rot: this.quarter(), sx: this.range(0.8, 1.3) }); }
     if (w > 8 && this.r() < 0.22) { const p = at(); this.prop('rooflamp', p.x, y, p.z, { rot: this.quarter() }); }
-    if (this.r() < (opts.garden ?? 0.08)) for (let i = 0; i < 4; i++) { const p = at(); this.prop('planter', p.x, y, p.z, { rot: this.quarter(), color: this.pick(['#3a7a52', '#2f6a5a', '#6a7a34', '#8a4a3a']) }); }
+    if (this.r() < (opts.garden ?? 0.34)) for (let i = 0; i < 4; i++) {
+      const p = at(), color = this.pick(['#3a8a52', '#2f7a5a', '#6a8a34', '#8a7a30']);
+      if (this.r() < 0.5) this.prop('bush', p.x, y, p.z, { sx: this.range(0.9, 1.6), sy: this.range(0.9, 1.8), sz: this.range(0.9, 1.6), rot: this.range(0, 6), color });
+      else this.prop('planter', p.x, y, p.z, { rot: this.quarter(), color });
+    }
   }
 
   /** what moves into a street-level bay */
@@ -178,6 +182,29 @@ export class Builder {
     }
   }
 
+  /** ivy climbing from the pavement up one wall or two */
+  creeper(lot: Lot) {
+    for (const s of lot.sides) {
+      if (this.r() > 0.22) continue;
+      const len = this.wallLength(lot, s), at = (this.r() < 0.5 ? -1 : 1) * (len / 2 - 2);
+      for (let k = 0, n = 2 + ((this.r() * 4) | 0); k < n; k++) {
+        this.onWall('ivy', lot, s, at + this.range(-0.9, 0.9), 0.1 + k * 3.1, { sx: this.range(1, 1.7), sy: this.range(1, 1.3), color: this.pick(['#3a7a3c', '#4f8a30', '#2c6a44', '#8a5a2a']) }, 0.02);
+      }
+    }
+  }
+
+  /** a rounded bay standing out of a street corner, capped like a little tower */
+  turret(lot: Lot, h: number, style: number, color: string, trim: string) {
+    if (this.r() > 0.4) return;
+    const sx = lot.sides.find((s) => s.nx)?.nx, sz = lot.sides.find((s) => s.nz)?.nz;
+    if (!sx || !sz) return;
+    const s = 6.4, x = lot.x + sx * (lot.w / 2 - 1.9), z = lot.z + sz * (lot.d / 2 - 1.9);
+    this.box(x, z, 5.2, s, h - 3.6, s, style, color, ROUND);
+    this.prop('band', x, 5.2, z, { sx: s * 1.06, sy: 0.6, sz: s * 1.06, color: trim });
+    this.prop('band', x, h + 1.6, z, { sx: s * 1.08, sy: 0.7, sz: s * 1.08, color: trim });
+    this.prop('dome', x, h + 2.3, z, { sx: s * 0.98, sy: s * 0.9, sz: s * 0.98 });
+  }
+
   /** air conditioners hanging out of the windows, lined up with the shader's grid */
   windowUnits(lot: Lot, seed: number, cellW: number, top: number) {
     const sd = Math.floor(seed * 997 + 0.5) / 997;
@@ -219,6 +246,8 @@ export function brickTower(b: Builder, lot: Lot, h: number) {
     if (b.r() < 0.6) for (let f = 1; f < 9; f++) b.onWall('escape', lot, s, u + (f % 2 ? 0.45 : -0.45), 4.55 + (f - 1) * 3.2, { color: iron });
   }
   b.shopfront(lot, 0.8);
+  b.creeper(lot);
+  b.turret(lot, h1, style, color, trim);
   const w = lot.w * 0.78, d = lot.d * 0.78;
   b.box(lot.x, lot.z, h1, w, h2 - h1, d, style, color);
   b.cornice(lot.x, h2, lot.z, w, d, trim, 0.8, 0.55);
@@ -240,8 +269,18 @@ export function prewar(b: Builder, lot: Lot, h: number) {
   const w = lot.w * 0.68, d = lot.d * 0.68;
   b.box(lot.x, lot.z, h1, w, h - h1, d, 3, color);
   b.cornice(lot.x, h, lot.z, w, d, trim, 0.8, 0.5);
-  b.rooftop(lot.x, h, lot.z, w, d, { water: 0.85 });
-  b.roof(lot.x, h, lot.z, w, d);
+  b.creeper(lot);
+  b.turret(lot, h1, 3, color, trim);
+  // many of the old blocks are finished with a slate mansard
+  if (b.r() < 0.45) {
+    const mw = w * 0.82, md = d * 0.82, mh = Math.min(9, mw * 0.36);
+    b.prop('mansard', lot.x, h, lot.z, { sx: mw, sy: mh, sz: md });
+    b.box(lot.x, lot.z, h, mw * 0.74, mh, md * 0.74, 3, color);
+    b.roof(lot.x, h + mh + 0.06, lot.z, mw * 0.68, md * 0.68);
+  } else {
+    b.rooftop(lot.x, h, lot.z, w, d, { water: 0.85 });
+    b.roof(lot.x, h, lot.z, w, d);
+  }
   for (const s of lot.sides) {
     b.onWall('awning', lot, s, 0, 3.4, { sx: 3.4, color: b.pick(['#14584a', '#7a2034', '#283470']) });
     if (b.r() < 0.3) for (let y = 10.5; y < Math.min(h1 - 8, 48); y += 3.2) b.onWall('balcony', lot, s, b.wallLength(lot, s) * 0.25, y, { color: '#1c1a22' });
@@ -260,8 +299,16 @@ export function bays(b: Builder, lot: Lot, h: number) {
   b.box(lot.x, lot.z, h1, w, h - h1, d, 5, b.pick(b.walls.stone));
   b.cornice(lot.x, h, lot.z, w, d, trim, 1, 0.7);
   b.shopfront(lot, 0.75);
-  b.roof(lot.x, h, lot.z, w, d);
-  b.rooftop(lot.x, h, lot.z, w, d, { water: 0.8 });
+  b.creeper(lot);
+  if (b.r() < 0.35) {
+    const s = Math.min(w, d) * 0.7;
+    b.box(lot.x, lot.z, h, s * 0.96, 3.4, s * 0.96, 4, b.pick(b.walls.stone), OCTAGON);
+    b.prop('dome', lot.x, h + 3.4, lot.z, { sx: s, sy: s * 0.9, sz: s });
+    b.roof(lot.x + w * 0.4, h, lot.z, w * 0.14, d * 0.5);
+  } else {
+    b.roof(lot.x, h, lot.z, w, d);
+    b.rooftop(lot.x, h, lot.z, w, d, { water: 0.8 });
+  }
 }
 
 /** art deco tower: stepped tiers, vertical stone fins and a crown with a needle */

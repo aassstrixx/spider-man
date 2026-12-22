@@ -12,7 +12,7 @@ import { Rain } from './weather';
 import { Shores } from './shores';
 import { buildBridge } from './bridge';
 import { boundary, farCity } from './outskirts';
-import { propStyles, signPlane } from './props';
+import { farTree, propStyles, signPlane } from './props';
 import { buildScreens } from './screens';
 import { box, cyl, paint, type Part } from './vehicles';
 import {
@@ -27,14 +27,14 @@ interface Patch { object: { visible: boolean }; x: number; z: number; half: numb
 /** size of the patches the standing city is drawn in */
 const REGION = 320;
 /** silhouettes that must be seen from across the city */
-const LANDMARK = new Set<string>(['spire', 'pyramid', 'wedge', 'crane', 'frame', 'copse', 'fountain', 'bandstand', 'pond', 'sawtooth']);
+const LANDMARK = new Set<string>(['column', 'owl', 'arch', 'pediment', 'vine', 'dome', 'mansard', 'orb', 'spire', 'pyramid', 'wedge', 'crane', 'frame', 'copse', 'fountain', 'bandstand', 'pond', 'sawtooth']);
 /** how far off the streamed fittings are still worth drawing */
 const RANGE: Partial<Record<PropKind, number>> = {
   dentil: 130, hydrant: 110, trash: 130, mailbox: 130, bollard: 100, grate: 80, bikerack: 120, acwin: 150, planter: 160, stoop: 160, cafe: 160,
   bench: 160, kiosk: 200, cart: 180, subway: 180, busstop: 200, stall: 260, balcony: 180, escape: 200, awning: 220, sign: 240, vsign: 320,
   lantern: 300, globe: 300, dumpster: 200, barrier: 180, cone: 130, excavator: 300, railing: 220, meter: 90, alleyfloor: 220, bleachers: 400,
   ac: 260, vent: 200, chimney: 200, skylight: 200, dish: 200, duct: 220, rooflamp: 260,
-  car: 260, van: 260, lamp: 300, tree: 300, container: 300, portico: 320, clock: 600,
+  signpost: 110, bags: 90, phone: 150, scaffold: 220, ivy: 170, bush: 160, newsbox: 110, clockpost: 200, booth: 300, car: 260, van: 260, lamp: 300, tree: 300, container: 300, portico: 320, clock: 600,
 };
 
 /** Owns the standing city: physics colliders, streamed and culled visuals, landmarks. */
@@ -89,6 +89,10 @@ export class WorldManager {
         else this.physics.addBox(b.x, b.y0 + b.h / 2, b.z, b.w, b.h, b.d);
       }
       for (const p of sector.props) {
+        for (const [w, h, d, y, off] of this.styles[p.kind]?.stairs ?? []) {
+          const turned = Math.abs(Math.sin(p.rot)) > 0.7;
+          this.physics.addBox(p.x + Math.sin(p.rot) * off, p.y + y, p.z + Math.cos(p.rot) * off, turned ? d : w, h, turned ? w : d);
+        }
         const solid = this.styles[p.kind]?.solid;
         if (!solid) continue;
         const [w, h, d, y] = solid;
@@ -277,7 +281,7 @@ export class WorldManager {
     this.barrier = boundary(this.scene, this.propMat);
     this.shores = new Shores({
       scene: this.scene, physics: this.physics, propMat: this.propMat,
-      tree: this.styles.tree!.geometry, crane: this.styles.crane!.geometry,
+      tree: farTree(), crane: this.styles.crane!.geometry,
       buildings: (boxes) => this.instanceBoxes(boxes, this.unit, 0),
     });
   }
@@ -294,9 +298,9 @@ export class WorldManager {
     const out = { physics: this.physics, part: (part: Part, z: number) => this.fixed.push({ z, part }), lights };
     const near = { deck: BRIDGE_Y, half: RIVER_HALF + 6, width: 14, tower: 44, top: 79, ramp: 70, anchor: 118, axis: 'x' as const };
     buildBridge({ ...near, x: 0, z: BRIDGE_Z }, out);
-    buildBridge({ ...near, x: 0, z: BRIDGE2_Z }, out);
+    buildBridge({ ...near, x: 0, z: BRIDGE2_Z, steel: true }, out);
     // and two more upriver, out past the boundary
-    for (const z of [-HALF_Z - 330, -HALF_Z - 820]) buildBridge({ ...near, x: 0, z }, out);
+    for (const z of [-HALF_Z - 330, -HALF_Z - 820]) buildBridge({ ...near, x: 0, z, steel: z < -HALF_Z - 500 }, out);
     this.scene.add(bulbs(lights, 0.2, '#ffe0b0', 2.8));
   }
 

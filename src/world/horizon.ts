@@ -5,7 +5,7 @@
 // the water inside the boundary is solid: the bridges, islands, lighthouse, spire,
 // cranes and ships can all take a line or be stood on.
 import {
-  BufferGeometry, CatmullRomCurve3, Color, ConeGeometry, DoubleSide, ExtrudeGeometry, Float32BufferAttribute, Group,
+  BufferGeometry, CatmullRomCurve3, Color, ConeGeometry, DoubleSide, ExtrudeGeometry, Float32BufferAttribute, Group, IcosahedronGeometry,
   InstancedMesh, Matrix4, Mesh, Quaternion, ShaderMaterial, Shape, SphereGeometry, TorusGeometry, TubeGeometry,
   Vector3, type Material, type Scene,
 } from 'three';
@@ -41,8 +41,22 @@ export const SHIP_SOLIDS: Record<'container' | 'liner' | 'tanker', [number, numb
   tanker: [[0, -1.5, 9, 160, 30.6], [-62, 7.5, 17, 12, 24], [-22, 7.5, 9, 18, 18], [6, 7.5, 9, 18, 18], [34, 7.5, 9, 18, 18]],
 };
 
+/** broken white water, thinning out astern */
+export function foamMaterial(): ShaderMaterial {
+  return new ShaderMaterial({
+    transparent: true, depthWrite: false, side: DoubleSide, uniforms: { uSky: skyUniform },
+    vertexShader: 'attribute float aAlpha; varying float vA; varying vec3 vW; void main(){ vA = aAlpha; vec4 w = modelMatrix * instanceMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
+    fragmentShader: `${GLSL_SKY} varying float vA; varying vec3 vW;
+      void main(){
+        float fleck = 0.6 + 0.4 * step(0.35, fract(sin(dot(floor(vW.xz * 0.35), vec2(12.9898, 78.233))) * 43758.5453));
+        gl_FragColor = vec4(mix(vec3(0.93, 0.96, 1.0), vec3(0.34, 0.4, 0.62), NIGHT), vA * fleck * 0.75);
+        #include <colorspace_fragment>
+      }`,
+  });
+}
+
 /** a flat spreading trail astern (the ship points to +z), fading out */
-function wakeGeometry(beam: number, length: number): BufferGeometry {
+export function wakeGeometry(beam: number, length: number): BufferGeometry {
   const pos: number[] = [], alpha: number[] = [];
   const tri = (a: [number, number, number], b: [number, number, number], c: [number, number, number]) => {
     for (const [x, z, k] of [a, b, c]) { pos.push(x, 0, z); alpha.push(k); }
@@ -201,10 +215,25 @@ export class Horizon {
       if (i) rim.lineTo(Math.cos(a) * rx * k, Math.sin(a) * rz * k); else rim.moveTo(Math.cos(a) * rx * k, Math.sin(a) * rz * k);
     }
     woods.push([new ExtrudeGeometry(rim, { depth: 3.6, bevelEnabled: true, bevelSize: 3, bevelThickness: 1.5, bevelSegments: 2 }).rotateX(-Math.PI / 2).translate(x, -4, z), '#8a7a68'],
-      [new ExtrudeGeometry(rim, { depth: 0.8, bevelEnabled: false }).scale(0.9, 0.9, 1).rotateX(-Math.PI / 2).translate(x, -0.2, z), '#4c7a3a']);
-    this.ctx.physics.addBox(x, -2, z, rx * 1.6, 4, rz * 1.2);
-    this.ctx.physics.addBox(x, -2, z, rx * 1.1, 4, rz * 1.7);
-    const n = Math.round((rx * rz) / 95);
+      [new ExtrudeGeometry(rim, { depth: 0.8, bevelEnabled: false }).scale(0.88, 0.88, 1).rotateX(-Math.PI / 2).translate(x, 0.55, z), '#4c8a3a']);
+    this.ctx.physics.addBox(x, -1.4, z, rx * 1.6, 5.2, rz * 1.2);
+    this.ctx.physics.addBox(x, -1.4, z, rx * 1.1, 5.2, rz * 1.7);
+    // boulders broken all round the shore
+    const stones = ['#5a5048', '#6a6058', '#7a7064'];
+    for (let i = 0, n = Math.round((rx + rz) / 3.4); i < n; i++) {
+      const a = (i / n) * Math.PI * 2, k = 1.02 + 0.16 * Math.sin(a * 3 + seed) + 0.09 * Math.sin(a * 7 + seed * 2);
+      const s = 1.4 + r() * 2.6;
+      woods.push([new IcosahedronGeometry(s, 0).scale(1, 0.7, 1).rotateY(r() * 6).translate(x + Math.cos(a) * rx * k, -2.4 + r() * 1.6, z - Math.sin(a) * rz * k), stones[i % 3]]);
+    }
+    // a gravel walk round the middle, and a timber landing stage on the city side
+    for (let i = 0; i < 40; i++) {
+      const a = (i / 40) * Math.PI * 2;
+      woods.push([box((rx + rz) * 0.075, 0.12, 3, 0, 0, 0).rotateY(Math.atan2(Math.cos(a) * rz, Math.sin(a) * rx)).translate(x + Math.cos(a) * rx * 0.66, 1.38, z + Math.sin(a) * rz * 0.66), '#c8b494']);
+    }
+    woods.push([box(5, 0.5, 26, x + rx * 0.35, 0.2, z - rz - 8), '#8a6a4a']);
+    this.ctx.physics.addBox(x + rx * 0.35, 0.2, z - rz - 8, 5, 0.5, 26);
+    for (let u = -20; u <= 4; u += 6) for (const v of [-2.2, 2.2]) woods.push([cyl(0.35, 0.4, 4, x + rx * 0.35 + v, -1.6, z - rz + u, 6), '#4a3626']);
+    const n = Math.round((rx * rz) / 70);
     for (let i = 0; i < n; i++) {
       const a = r() * 6.283, d = Math.sqrt(r()) * 0.85;
       const tx = x + Math.cos(a) * rx * d, tz = z + Math.sin(a) * rz * d;
@@ -217,7 +246,7 @@ export class Horizon {
     const mesh = new InstancedMesh(this.ctx.tree, this.ctx.propMat, trees.length);
     trees.forEach((t, i) => {
       Q.setFromAxisAngle(UP, i * 2.4);
-      mesh.setMatrixAt(i, M.compose(P.set(t.x, 0.3, t.z), Q, new Vector3(t.s, t.s * (0.9 + (i % 5) * 0.08), t.s)));
+      mesh.setMatrixAt(i, M.compose(P.set(t.x, 1.3, t.z), Q, new Vector3(t.s, t.s * (0.9 + (i % 5) * 0.08), t.s)));
       mesh.setColorAt(i, GREENS[i % GREENS.length]);
     });
     mesh.computeBoundingSphere();
@@ -233,6 +262,12 @@ export class Horizon {
     // a lighthouse on the small island
     const lx = 150, lz = FAR_S + 90;
     for (let k = 0; k < 6; k++) parts.push([cyl(6.4 - (k + 1) * 0.5, 6.4 - k * 0.5, 8, lx, 4 + k * 8, lz, 16), k % 2 ? '#c8382c' : '#f4ecdc']);
+    // the keeper's door and the little windows up the tower, and a railed gallery
+    for (let k = 1; k < 6; k++) parts.push([box(1.2, 1.9, 0.5, lx, 4 + k * 8 - 1, lz - (6.4 - k * 0.5 - 0.1)), '#26304a', 0.2]);
+    parts.push([box(2.4, 3.6, 0.6, lx, 3, lz - 6.1), '#3a2a22']);
+    parts.push([new TorusGeometry(5.1, 0.14, 5, 24).rotateX(Math.PI / 2).translate(lx, 50.6, lz), '#20242c']);
+    for (let i = 0; i < 16; i++) parts.push([cyl(0.1, 0.1, 1.3, lx + Math.cos((i / 16) * 6.283) * 5.1, 50, lz + Math.sin((i / 16) * 6.283) * 5.1, 4), '#20242c']);
+    for (const [wx, wz] of [[-21, -5.6], [-16, -5.6], [-11, -5.6]]) parts.push([box(2, 2.4, 0.2, lx + wx, 3.8, lz + wz), '#ffd9a0', 0.7]);
     parts.push([cyl(5, 5, 1, lx, 49, lz, 16), '#20242c'], [cyl(2.6, 2.6, 5, lx, 52, lz, 12), '#ffe8a0', 3], [new ConeGeometry(4.2, 4, 16).translate(lx, 56.5, lz), '#c8382c'], [box(18, 8, 11, lx - 16, 4, lz), '#e8dcc4'], [new ConeGeometry(10, 5, 4).rotateY(Math.PI / 4).scale(1.3, 1, 0.8).translate(lx - 16, 10.5, lz), '#a8503c']);
     lamps.push(new Vector3(lx, 52, lz - 3.5));
     this.ctx.physics.addCylinder(lx, 25, lz, 5, 50);
@@ -402,16 +437,7 @@ export class Horizon {
   /** big ships working across the harbour, each leaving its wake */
   private shipping() {
     const { scene, propMat } = this.ctx;
-    const foam = new ShaderMaterial({
-      transparent: true, depthWrite: false, side: DoubleSide, uniforms: { uSky: skyUniform },
-      vertexShader: 'attribute float aAlpha; varying float vA; varying vec3 vW; void main(){ vA = aAlpha; vec4 w = modelMatrix * instanceMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
-      fragmentShader: `${GLSL_SKY} varying float vA; varying vec3 vW;
-        void main(){
-          float fleck = 0.6 + 0.4 * step(0.35, fract(sin(dot(floor(vW.xz * 0.35), vec2(12.9898, 78.233))) * 43758.5453));
-          gl_FragColor = vec4(mix(vec3(0.93, 0.96, 1.0), vec3(0.34, 0.4, 0.62), NIGHT), vA * fleck * 0.75);
-          #include <colorspace_fragment>
-        }`,
-    });
+    const foam = foamMaterial();
     const fleet = (kind: keyof typeof SHIP_SOLIDS, geo: BufferGeometry, beam: number, long: number, list: [number, number, number, number, number][]) => {
       const mesh = new InstancedMesh(geo, propMat, list.length);
       const wake = new InstancedMesh(wakeGeometry(beam, long), foam, list.length);

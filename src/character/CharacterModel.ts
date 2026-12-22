@@ -6,6 +6,7 @@ import {
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { toonGradient } from '../fx/toon';
+import { GLSL_SKY, skyUniform } from '../world/sky';
 import heroUrl from '../assets/models/hero.glb?url';
 import echoUrl from '../assets/models/echo.glb?url';
 import gruntUrl from '../assets/models/grunt.glb?url';
@@ -89,6 +90,33 @@ function inkMaterial(uniforms: Record<string, { value: unknown }>, weight: numbe
 }
 
 /**
+ * A pale edge just outside the pen line, so that the black figure stands off dark
+ * streets and lit walls alike. Warm by day, a cool moonlit white after dark; it
+ * grows a little as he gets smaller on screen.
+ */
+function haloMaterial(uniforms: Record<string, { value: unknown }>): MeshBasicMaterial {
+  const mat = new MeshBasicMaterial({ color: '#ffffff', side: BackSide, polygonOffset: true, polygonOffsetFactor: 4, polygonOffsetUnits: 16 });
+  mat.onBeforeCompile = (s) => {
+    Object.assign(s.uniforms, uniforms, { uView: view, uInk: comic.ink, uSky: skyUniform });
+    s.vertexShader = 'uniform vec2 uView; uniform float uInk;\n' + s.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
+      #ifdef USE_SKINNING
+        vec2 haloDir = -transformedNormal.xy;
+        haloDir /= max(length(haloDir), 1e-4);
+        float near = 0.022 * projectionMatrix[1][1] * uView.y * 0.5 / max(gl_Position.w, 0.1);
+        float inkPx = min(uView.y * 0.0021, near) * uInk;
+        float edgePx = min(uView.y * 0.0024, near * 1.2) * mix(0.8, 1.2, smoothstep(5.0, 14.0, gl_Position.w));
+        gl_Position.xy += haloDir * (inkPx + edgePx) * 2.0 / uView * gl_Position.w;
+      #endif`);
+    s.fragmentShader = GLSL_SKY + 'uniform float uCamo;\n' + s.fragmentShader.replace('#include <opaque_fragment>', `
+      if (uCamo > 0.3) discard;
+      outgoingLight = mix(vec3(0.92, 0.84, 0.72), vec3(0.42, 0.66, 1.0), NIGHT);
+      #include <opaque_fragment>`);
+  };
+  mat.customProgramCacheKey = () => 'char-halo';
+  return mat;
+}
+
+/**
  * Misregistered colour behind the contour, one shade to each side, which drags
  * out into jagged streaks behind a fast figure.
  */
@@ -102,12 +130,12 @@ function fringeMaterial(uniforms: Record<string, { value: unknown }>, color: str
         outDir /= max(length(outDir), 1e-4);
         // (thinner with distance, or the colours would swallow the black figure)
         float scale = min(1.0, 2.0 * projectionMatrix[1][1] / max(gl_Position.w, 0.1)) * uView.y / 1080.0;
-        vec2 shift = outDir * 0.9 + vec2(uSide * 2.1, uSide * 0.6);
+        vec2 shift = outDir * 2.6 + vec2(uSide * 3.4, uSide * 1.0);
         // smear: what trails the motion is pulled back in uneven strokes
         vec3 way = (viewMatrix * vec4(uSmear, 0.0)).xyz;
         float behind = max(0.0, -dot(-transformedNormal, way));
         float stroke = step(0.45, fract(sin(dot(floor(position * vec3(22.0, 14.0, 22.0)), vec3(12.99, 78.23, 37.72)) + floor(uTime * 12.0)) * 43758.5));
-        shift -= way.xy * behind * stroke * (10.0 + uSide * 2.0);
+        shift -= way.xy * behind * stroke * (19.0 + uSide * 4.0);
         // the strokes lie behind the figure, never across him
         vec4 deeper = projectionMatrix * (mvPosition - vec4(0.0, 0.0, 0.3 + 0.6 * step(0.05, behind * stroke), 0.0));
         gl_Position.z = deeper.z / deeper.w * gl_Position.w;
@@ -176,16 +204,18 @@ const SHADING: Record<Exclude<Surface, 'glow'>, string> = {
     float clean = dot(normal, key);
     halfLit = smoothstep(-0.14, -0.11, clean);
     lit = smoothstep(0.5, 0.53, clean);
-    vec3 deep = albedo * vec3(0.4, 0.3, 0.75) + vec3(0.0025, 0.001, 0.01);
-    vec3 half_ = albedo * 0.75 + vec3(0.0042, 0.0034, 0.015);
-    vec3 full_ = albedo * mix(vec3(1.0), tint * 1.25, 0.5) + vec3(0.01, 0.009, 0.031) + tint * 0.007;
+    float grey = dot(albedo, vec3(0.33));
+    vec3 black = mix(albedo, vec3(grey), 0.65);
+    vec3 deep = black * vec3(0.36, 0.3, 0.48) + vec3(0.0016, 0.001, 0.0035);
+    vec3 half_ = black * 0.75 + vec3(0.0034, 0.003, 0.006);
+    vec3 full_ = black * mix(vec3(1.0), tint * 1.25, 0.5) + vec3(0.008, 0.008, 0.014) + tint * 0.007;
     painted = mix(mix(deep, half_, halfLit), full_, lit);
-    painted += vec3(0.024, 0.013, 0.085) * dots * (1.0 - halfLit);
+    painted += vec3(0.022, 0.008, 0.05) * dots * (1.0 - halfLit);
     float k1 = length(vec2((refl.x - 0.52) / 0.17, (refl.y - 0.42) / 0.46)) + brush * 0.03;
     float k2 = length(vec2((refl.x + 0.8) / 0.1, (refl.y - 0.06) / 0.5)) + brush * 0.03;
-    painted += mix(vec3(0.12, 0.15, 0.27), tint * 0.22, 0.4) * smoothstep(1.0, 0.9, k1);
-    painted += vec3(0.3, 0.34, 0.45) * smoothstep(0.46, 0.38, k1);
-    painted += vec3(0.07, 0.05, 0.17) * smoothstep(1.0, 0.86, k2);
+    painted += mix(vec3(0.1, 0.11, 0.15), tint * 0.18, 0.4) * smoothstep(1.0, 0.9, k1);
+    painted += vec3(0.28, 0.29, 0.33) * smoothstep(0.46, 0.38, k1);
+    painted += vec3(0.07, 0.03, 0.09) * smoothstep(1.0, 0.86, k2);
     // (a narrower rim than on skin: thin limbs seen at a slant must not wash out)
     // far from the camera the rim widens and brightens, or he would sink into dark walls
     float far = smoothstep(5.0, 14.0, length(vViewPosition));
@@ -299,7 +329,17 @@ export class Character {
         ink.onBeforeRender = measure;
         mesh.add(ink); // a child, so it hides together with a swapped mask
         this.materials.push(line);
-        if (this.kind === 'hero') for (const [color, side] of [['#a8245c', -1], ['#1d7f96', 1]] as const) {
+        if (this.kind === 'hero') {
+          const halo = haloMaterial(this.uniforms);
+          const glowEdge = new SkinnedMesh(mesh.geometry, halo);
+          glowEdge.name = 'halo';
+          glowEdge.bind(mesh.skeleton, mesh.bindMatrix);
+          glowEdge.frustumCulled = false;
+          glowEdge.onBeforeRender = measure;
+          mesh.add(glowEdge);
+          this.materials.push(halo);
+        }
+        if (this.kind === 'hero') for (const [color, side] of [['#d02c6c', -1], ['#22a6c0', 1]] as const) {
           const fringe = fringeMaterial(this.uniforms, color, side);
           const echo = new SkinnedMesh(mesh.geometry, fringe);
           echo.name = 'fringe';
@@ -416,6 +456,27 @@ export class Character {
   private bend(bone: Bone | undefined) {
     if (bone && !this.bent.has(bone)) this.bent.set(bone, bone.quaternion.clone());
     return bone;
+  }
+
+  /** legs, back and head as they were last shown */
+  private shown = new Map<Bone, Quaternion>();
+
+  /**
+   * Cross-fades between far-apart poses can turn a joint a long way in one step.
+   * Called after everything has posed the body, this lets it travel no faster
+   * than `rate` radians a second.
+   */
+  easePose(dt: number, rate: number) {
+    for (const name of ['spine', 'chest', 'head', 'thighL', 'shinL', 'thighR', 'shinR']) {
+      const bone = this.bones.get(name);
+      if (!bone) continue;
+      let was = this.shown.get(bone);
+      if (!was) this.shown.set(bone, (was = bone.quaternion.clone()));
+      if (bone.quaternion.angleTo(was) > rate * dt) {
+        this.bend(bone);
+        bone.quaternion.copy(was.rotateTowards(bone.quaternion, rate * dt));
+      } else was.copy(bone.quaternion);
+    }
   }
 
   update(dt: number) {

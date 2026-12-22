@@ -6,6 +6,8 @@ import {
   taper, twin, ziggurat, type Lot, type Side,
 } from './architecture';
 import { carsAllowed, streetKind, type StreetKind } from './streets';
+import { hangingGardens, lanternTerminus, owlLibrary } from './landmarks';
+import { SQUARE_COLS, SQUARE_ROWS, SQUARE_START, squareBlock } from './square';
 
 export const PITCH = 80;
 export const STREET = 18;
@@ -86,7 +88,9 @@ export type PropKind =
   | 'spire' | 'band' | 'sawtooth' | 'pyramid' | 'wedge' | 'frame' | 'crane'
   | 'lamp' | 'tree' | 'subway' | 'container' | 'hydrant' | 'trash' | 'mailbox' | 'bench' | 'cart' | 'busstop' | 'car' | 'van' | 'pond'
   | 'cafe' | 'stall' | 'kiosk' | 'marquee' | 'portico' | 'bollard' | 'bikerack' | 'grate' | 'fountain' | 'bandstand' | 'copse' | 'tent'
-  | 'lantern' | 'globe' | 'excavator' | 'railing' | 'dumpster' | 'barrier' | 'cone' | 'meter' | 'alleyfloor' | 'bleachers' | 'crates' | 'barrels' | 'bunting';
+  | 'lantern' | 'globe' | 'excavator' | 'railing' | 'dumpster' | 'barrier' | 'cone' | 'meter' | 'alleyfloor' | 'bleachers' | 'crates' | 'barrels' | 'bunting'
+  | 'newsbox' | 'booth' | 'clockpost' | 'orb' | 'signpost' | 'scaffold' | 'bags' | 'phone' | 'ivy' | 'dome' | 'mansard' | 'bush'
+  | 'column' | 'owl' | 'arch' | 'pediment' | 'vine';
 export interface Prop {
   kind: PropKind;
   x: number; y: number; z: number; rot: number; sx: number; sy: number; sz: number; variant: number; color?: string;
@@ -206,7 +210,7 @@ export function generateCity(seed = 7): City {
     }
     return s;
   };
-  let start = { x: 0, y: 40, z: 0, yaw: Math.PI / 2 };
+  const start = { ...SQUARE_START };
   const b = new Builder(r,
     (box) => sectorFor(box.x, box.z).boxes.push(box),
     (prop) => sectorFor(prop.x, prop.z).props.push(prop),
@@ -225,14 +229,16 @@ export function generateCity(seed = 7): City {
 
         if (district === 'park') { parkBlock(b, c.x, c.z); continue; }
         if (arena) arenaBlock(b, c.x, c.z, arena.height);
-        else if (isStart) start = startBlock(b, c.x, c.z);
+        else if (isStart) startBlock(b, c.x, c.z);
         else if (at(-1, 0, 2)) clockTower(b, c.x, c.z);
         else if (at(1, 0, 7)) construction(b, c.x, c.z);
         else if (at(1, 2, 5)) crownTower(b, c.x, c.z);
+        else if (at(1, 5, 4)) owlLibrary(b, c.x, c.z);
+        else if (at(1, 5, 6)) lanternTerminus(b, c.x, c.z);
+        else if (at(1, 2, 8)) hangingGardens(b, c.x, c.z);
         else if (listed(MARKETS)) { b.district = 'market'; marketBlock(b, c.x, c.z); }
-        // the four blocks round the crossing where the diagonal avenue cuts the grid
-        else if (at(1, 3, 5) || at(1, 4, 6)) wedgeBlock(b, c.x, c.z, at(1, 3, 5));
-        else if (at(1, 4, 5) || at(1, 3, 6)) screenBlock(b, c.x, c.z);
+        // the blocks of the square, round the slanting promenade
+        else if (side === 1 && SQUARE_COLS.includes(col) && SQUARE_ROWS.includes(row)) squareBlock(b, c.x, c.z);
         else towerBlock(b, c.x, c.z, district, listed(CINEMAS));
 
         streetFurniture(b, c.x, c.z, district);
@@ -353,60 +359,6 @@ function alleyWay(b: Builder, cx: number, cz: number, plots: { u: number; v: num
   if (b.r() < 0.7) b.prop('grate', cx + b.range(-1.5, 1.5), 0.05, cz + b.range(-20, 20));
 }
 
-/** a plain shaft hung with screens from the shops to high up, on every street face */
-function screenTower(b: Builder, x: number, z: number, w: number, d: number, h: number, high = 62) {
-  const sides: Side[] = [{ nx: 0, nz: 1 }, { nx: 0, nz: -1 }, { nx: 1, nz: 0 }, { nx: -1, nz: 0 }];
-  const lot: Lot = { x, z, w, d, sides };
-  b.box(x, z, 0, w, h, d, b.pick([0, 9, 14]), b.pick(b.walls.glass));
-  b.cornice(x, h, z, w, d, b.walls.trim[0], 0.8, 0.5);
-  b.shopfront(lot, 0.9);
-  b.roof(x, h, z, w, d);
-  for (const s of sides) {
-    const len = b.wallLength(lot, s);
-    let y = 8;
-    while (y < Math.min(h - 8, high)) {
-      const tall = b.r() < 0.3 && len > 12;
-      const sw = tall ? len * b.range(0.36, 0.46) : len * b.range(0.6, 0.94);
-      const sh = tall ? sw * 2 : sw / 2;
-      if (y + sh > h - 2) break;
-      const u = b.range(-0.5, 0.5) * Math.max(0, len - sw - 0.6);
-      b.screen(lot, s, tall ? -len * 0.25 : u, y + sh / 2, sw, sh, tall ? 'tall' : 'wide');
-      if (tall) b.screen(lot, s, len * 0.25, y + sh / 2, sw, sh, 'tall');
-      y += sh + b.range(0.6, 2.4);
-    }
-    if (b.r() < 0.6) b.screen(lot, s, 0, 6.6, len * 0.92, 1.4, 'ticker');
-  }
-}
-
-/** two towers in opposite corners, leaving the diagonal avenue open between them */
-function wedgeBlock(b: Builder, cx: number, cz: number, pointed: boolean) {
-  screenTower(b, cx - 18.5, cz + 18.5, 21, 21, b.range(86, 130));
-  // at the point of the wedge stands a slim tower, lit from street to crown
-  if (pointed) {
-    screenTower(b, cx + 21, cz - 6, 10, 15, 118, 104);
-    b.prop('antenna', cx + 21, 118, cz - 6);
-  } else {
-    screenTower(b, cx + 18.5, cz - 18.5, 21, 21, b.range(96, 150));
-    // red steps to sit on, facing the crossing
-    const sx = cx - 9, sz = cz - 9;
-    b.prop('bleachers', sx, 0, sz, { rot: Math.PI });
-    for (let row = 0; row < 6; row++) for (let u = -4.2; u <= 4.3; u += 1.4) if (b.r() < 0.45) b.spot(sx + u, 0.4 + row * 0.4, sz - 1.9 + row * 0.75, Math.PI, 'sit');
-  }
-  // the crowd in the open wedge
-  for (let i = 0; i < 16; i++) {
-    const t = b.range(-24, 24), off = b.range(-6, 6);
-    if (b.r() < 0.5) b.group(cx + t + off, cz + t - off, 2 + ((b.r() * 2) | 0), 'talk');
-    else b.spot(cx + t + off, 0, cz + t - off, b.range(0, 6.28), 'stroll');
-  }
-}
-
-/** the other two corners of the square: four shafts, all screens */
-function screenBlock(b: Builder, cx: number, cz: number) {
-  for (const i of [-1, 1]) for (const j of [-1, 1]) screenTower(b, cx + i * 15.5, cz + j * 15.5, b.range(24, 28), b.range(24, 28), b.range(74, 170));
-  // yellow cabs waiting along the kerbs
-  for (let u = -22; u <= 22; u += 6.2) for (const side of [-1, 1]) if (b.r() < 0.5) b.prop('car', cx + u, 0, cz + side * (EDGE + 4.4), { rot: Math.PI / 2, color: '#c89210' });
-}
-
 /** the lines that the big avenues run along */
 const onAvenue = (x: number, z: number, nx: number, nz: number) =>
   nx ? [240, 560, -240].some((a) => Math.abs(x + nx * 10 - a) < 6) : [-240, 80].some((a) => Math.abs(z + nz * 10 - a) < 6);
@@ -443,7 +395,7 @@ function parkBlock(b: Builder, cx: number, cz: number) {
     const x = cx + b.range(-38, 38), z = cz + b.range(-38, 38);
     // leave the paths that cross in the middle clear, and the street around the edge
     if (Math.abs(x - mx) < 8 || Math.abs(z - mz) < 8 || x < q.x0 + 10 || x > q.x1 - 10 || z < q.z0 + 10 || z > q.z1 - 10) continue;
-    b.prop('tree', x, 0, z, { sy: b.range(0.8, 1.7), sx: b.range(0.9, 1.4), sz: 1.1, rot: b.range(0, 6), variant: (b.r() * 3) | 0, color: b.pick(['#2c5a3c', '#3f6a34', '#556a30', '#2a4c44', '#5a5a2c']) });
+    b.prop('tree', x, 0, z, { sy: b.range(0.8, 1.7), sx: b.range(0.9, 1.4), sz: 1.1, rot: b.range(0, 6), variant: (b.r() * 3) | 0, color: b.pick(['#3a7a48', '#508a38', '#6a8a30', '#326450', '#7a842c']) });
   }
   // cheap crowns that keep the park green seen from far off
   for (let i = 0; i < 16; i++) {
@@ -557,7 +509,7 @@ function arenaBlock(b: Builder, cx: number, cz: number, h: number) {
   b.roof(cx, h, cz, lot.w, lot.d);
 }
 
-/** the roof where the story begins */
+/** a tall brick tower with two lower ones beside it */
 function startBlock(b: Builder, cx: number, cz: number) {
   const H = 134;
   const tall = { x: cx + 14, z: cz, w: 30, d: 30, sides: [{ nx: 1, nz: 0 }, { nx: 0, nz: 1 }, { nx: 0, nz: -1 }] as Side[] };
@@ -576,7 +528,6 @@ function startBlock(b: Builder, cx: number, cz: number) {
     const lot = { x: cx - 18, z: cz + dz, w: 24, d: 26, sides: [{ nx: -1, nz: 0 }, { nx: 0, nz: Math.sign(dz) }] as Side[] };
     brickTower(b, lot, dz < 0 ? 92 : 108);
   }
-  return { x: cx + 14 + 13.9, y: H + 0.05, z: cz, yaw: Math.PI / 2 };
 }
 
 const CARS = ['#b8b8bc', '#1e2440', '#6a1a28', '#1e4470', '#164a44', '#54545c', '#121218', '#8a8478'];
@@ -662,11 +613,26 @@ function streetFurniture(b: Builder, cx: number, cz: number, district: District)
     if (b.r() < 0.22) { const p = kerb(side, b.range(-24, 18), 2.8); for (let i = 0; i < 5; i++) b.prop('bollard', p.x + p.nz * i * 1.4, 0, p.z - p.nx * i * 1.4); }
     if (b.r() < 0.12) { const p = kerb(side, b.range(-22, 22), 1.9); b.prop('bikerack', p.x, 0, p.z, { rot: p.rot + Math.PI / 2 }); }
     if (b.r() < 0.2) { const p = kerb(side, b.range(-26, 26), 1.4); b.prop('grate', p.x, 0.02, p.z, { rot: p.rot }); }
-    // street trees where people live
-    if (district === 'brooklyn' || district === 'uptown' || kind === 'side' || kind === 'boulevard') for (let u = -22; u <= 22; u += 11) {
-      if (b.r() > 0.45) continue;
-      const p = kerb(side, u + b.range(-2, 2), 2.2);
-      b.prop('tree', p.x, 0, p.z, { rot: b.range(0, 6), sx: 0.6, sy: b.range(0.6, 0.85), sz: 0.6, variant: (b.r() * 3) | 0, color: b.pick(['#2c5a3c', '#3f6a34', '#5a5a2c', '#6a3e2c']) });
+    // street trees down nearly every pavement, thickest where people live
+    const leafy = district === 'brooklyn' || district === 'uptown' || kind === 'side' || kind === 'boulevard' || kind === 'avenue';
+    if (district !== 'neon') for (let u = -24; u <= 24; u += 8) {
+      if (b.r() > (leafy ? 0.72 : 0.42)) continue;
+      const p = kerb(side, u + b.range(-1.5, 1.5), 2.2);
+      b.prop('tree', p.x, 0, p.z, { rot: b.range(0, 6), sx: b.range(0.58, 0.72), sy: b.range(0.65, 0.95), sz: 0.65, variant: (b.r() * 3) | 0, color: b.pick(['#3f8a44', '#57a03a', '#2f7a50', '#72a032', '#4a9444', '#a8902c']) });
+    }
+    // the small things every pavement collects
+    if (b.r() < 0.6) { const p = kerb(side, b.range(-27, 27), 2.7); b.prop('signpost', p.x, 0, p.z, { rot: p.rot + (b.r() < 0.5 ? 0 : Math.PI / 2) }); }
+    for (let i = 0; i < 3; i++) if (b.r() < 0.42) {
+      const p = kerb(side, b.range(-26, 26), 1.1), k = b.r();
+      if (k < 0.4) b.prop('newsbox', p.x, 0, p.z, { rot: p.rot + Math.PI, color: b.pick(['#c8303c', '#1c5ac8', '#e8a020', '#1c8a4a', '#d8d8e0']) });
+      else if (k < 0.75) b.prop('bags', p.x, 0, p.z, { rot: b.range(0, 6) });
+      else if (k < 0.85) b.prop('phone', p.x, 0, p.z, { rot: p.rot });
+      else b.prop('mailbox', p.x, 0, p.z, { rot: p.rot });
+    }
+    // sidewalk sheds over the doors where a front is being repaired
+    if (b.r() < 0.09 && district !== 'neon') {
+      const u = b.range(-14, 14);
+      for (const du of [-4, 4]) { const p = kerb(side, u + du, 1.35); b.prop('scaffold', p.x, 0, p.z, { rot: p.rot }); }
     }
     // neighbours who have stopped to talk
     if (b.r() < (busy ? 0.26 : 0.12)) { const p = kerb(side, b.range(-24, 24), 0.9); b.group(p.x, p.z, 2 + ((b.r() * 2) | 0), 'talk'); }

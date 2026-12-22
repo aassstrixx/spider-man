@@ -103,11 +103,12 @@ class Line {
   private b = new Vector3();
   private lastA = new Vector3();
   private handVel = new Vector3();
+  /** where each point was at the moment of letting go */
+  private loose = Array.from({ length: KNOTS }, () => new Vector3());
   /** spare length beyond the straight distance, metres; zero while it bears weight */
   private spare = 0;
   /** how far the middle hangs below the straight line just now */
   private sag = 0;
-  private length = 0;
   private fresh = true;
 
   constructor(strand: BufferGeometry, tuft: BufferGeometry) {
@@ -224,14 +225,16 @@ class Line {
     if (!this.group.visible || this.fall >= 0) return;
     this.fall = 0;
     this.u.uTight.value = 0;
-    this.lastA.copy(this.a);
     this.handVel.clampLength(0, 24);
-    this.length = this.a.distanceTo(this.b);
+    // none of the hand's speed stretches the silk away from its bite
+    const out = new Vector3().subVectors(this.a, this.b).normalize();
+    this.handVel.addScaledVector(out, -Math.max(0, this.handVel.dot(out)));
+    this.knots.forEach((k, i) => this.loose[i].copy(k));
   }
 
   /** the drawn points: the straight line, with one smooth bend downward for whatever is slack */
   private compose() {
-    const from = this.fall >= 0 ? this.lastA : this.a;
+    const from = this.a;
     const chord = new Vector3().subVectors(this.b, from);
     const len = chord.length() || 1;
     chord.divideScalar(len);
@@ -242,6 +245,26 @@ class Line {
     this.knots.forEach((k, i) => {
       const t = i / LAST;
       k.lerpVectors(from, this.b, t).addScaledVector(down, 4 * t * (1 - t));
+    });
+  }
+
+  /**
+   * Let go: every point carries on as the hand was going, losing way, and drops,
+   * the bite staying put. Each height is a damped rise less a growing fall, so it
+   * can turn over once, from going up to coming down, and never back again.
+   */
+  private tumble(dt: number) {
+    this.fall += dt;
+    const t = this.fall / FALL_TIME;
+    if (t >= 1) { this.group.visible = false; this.fall = -1; return; }
+    this.u.uExtend.value = 1;
+    this.u.uFade.value = this.tuftU.uFade.value = 1 - t * t;
+    const drag = 0.3, carried = drag * (1 - Math.exp(-this.fall / drag)), drop = 7 * this.fall * this.fall;
+    this.knots.forEach((k, i) => {
+      const along = i / LAST, free = 1 - along;
+      k.copy(this.loose[i]).addScaledVector(this.handVel, carried * free);
+      // the middle falls a little faster than the line between the ends, in one smooth bend
+      k.y -= drop * free * (1 + 2 * along);
     });
   }
 
@@ -259,24 +282,8 @@ class Line {
       // loosening is lazy, being pulled taut is quick; easing only, so it never swings back
       ease = want < this.sag ? 0.05 : 0.16;
     } else {
-      // let go: the loose end carries on as the hand was going, losing way, and drops
-      this.fall += dt;
-      const t = this.fall / FALL_TIME;
-      if (t >= 1) { this.group.visible = false; this.fall = -1; return; }
-      this.u.uExtend.value = 1;
-      this.u.uFade.value = this.tuftU.uFade.value = 1 - t * t;
-      const drag = 0.3;
-      this.lastA.copy(this.a).addScaledVector(this.handVel, drag * (1 - Math.exp(-this.fall / drag)));
-      this.lastA.y -= 7 * this.fall * this.fall;
-      // it is still tied at the far end
-      const reach = this.lastA.clone().sub(this.b);
-      const far = reach.length(), give = this.length * 0.1 + 0.01, knee = this.length - give;
-      // eased into, so the end never jerks as the strand comes up tight
-      if (far > knee) this.lastA.copy(this.b).add(reach.setLength(knee + give * (1 - Math.exp(-(far - knee) / give))));
-      const spare = Math.max(0, this.length - this.lastA.distanceTo(this.b));
-      // the droop only ever deepens once loose
-      want = Math.max(this.sag, Math.min(3, Math.sqrt(0.375 * this.length * spare) + this.length * 0.04));
-      ease = 0.4;
+      this.tumble(dt);
+      return;
     }
     this.sag += (want - this.sag) * (1 - Math.exp(-dt / ease));
     this.compose();

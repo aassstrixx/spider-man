@@ -55,7 +55,7 @@ await shot('01-title');
 await page.click('#btn-free');
 await run(1);
 let s = await state();
-check('hero stands on the starting roof', s.mode === 'ground' && s.pos[1] > 40, s);
+check('hero stands on the red steps in the square', s.mode === 'ground' && s.pos[1] > 2 && s.pos[1] < 4 && s.pos[0] > 378 && s.pos[0] < 388 && s.pos[2] < -120, s);
 await shot('02-roof');
 
 await run(0.5, ['KeyW']);

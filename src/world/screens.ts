@@ -10,37 +10,57 @@ import { worldGradient, worldUniforms } from './materials';
 import { skyUniform } from './sky';
 import { rng } from '../core/math';
 
-const SIZE = 2048;
-const WIDE = 20, TALL = 8, TICKERS = 2;
+const SIZE_X = 4096, SIZE_Y = 2048;
+const WIDE = 40, TALL = 16, TICKERS = 2;
 
-type Motif = 'sun' | 'rings' | 'waves' | 'bottle' | 'bowl' | 'rocket' | 'shoe' | 'profile' | 'skyline' | 'note' | 'leaf' | 'ticket' | 'wing' | 'ball';
+type Motif = 'sun' | 'rings' | 'waves' | 'bottle' | 'bowl' | 'rocket' | 'shoe' | 'profile' | 'skyline' | 'note' | 'leaf' | 'ticket' | 'wing' | 'ball' | 'star' | 'eye' | 'cup' | 'auto' | 'lens';
 /** brand, second line, small print, background from, to, ink, motif */
 type Ad = [string, string, string, string, string, string, Motif];
 const ADS: Ad[] = [
-  ['КРАФТ', 'КОЛА', 'газ и настроение', '#c8163c', '#5a0614', '#fff0d8', 'bottle'],
+  ['FIZZWELL', 'COLA', 'sparkle all night', '#c8163c', '#5a0614', '#fff0d8', 'bottle'],
   ['NOVA', 'NOODLES', 'open 24/7', '#f07a14', '#8a2008', '#fff4dc', 'bowl'],
-  ['ОРБИТА', 'РАДИО', '98.4 FM', '#0c6a8a', '#081a3a', '#e8fbff', 'rings'],
-  ['ПИКСЕЛЬ', 'КИНО', 'сеанс в 23:00', '#2a1a5a', '#08060f', '#ffd257', 'ticket'],
-  ['КРЫША', 'ЭКСПРЕСС', 'доставка за 20 минут', '#1440a8', '#06102e', '#f4f8ff', 'rocket'],
-  ['МОРЕ', 'ЧАЯ', 'чай на углу', '#0e7a54', '#05332c', '#effff0', 'leaf'],
-  ['LUNA', 'TAXI', 'звони: 5-55-55', '#f0b414', '#a85a08', '#140c04', 'sun'],
-  ['ТИРАЖ', 'СЕГОДНЯ', 'вся правда на бумаге', '#e8e0d0', '#b8ac98', '#141014', 'skyline'],
-  ['HYPER', 'SNEAKERS', 'беги по стенам*', '#101014', '#2a2a34', '#ff5a2a', 'shoe'],
-  ['БРУКЛИН', 'ПИЦЦА', 'кусок за доллар', '#a81a28', '#3a0810', '#ffd878', 'ball'],
-  ['ВЕРА', 'ЛУНЁВА', 'новый альбом', '#d8c4b4', '#7a5a5c', '#20100f', 'profile'],
-  ['СЕВЕРНЫЕ', 'АВИАЛИНИИ', 'прямо к закату', '#0a3a7a', '#e08a5a', '#ffffff', 'wing'],
-  ['ГРАНИТ', 'БАНК', 'надёжно с 1911', '#0e2a20', '#04100c', '#d8c48a', 'skyline'],
-  ['ПОЛЁТ', 'ЧАСЫ', 'минута в минуту', '#14141c', '#343446', '#f0f0f4', 'rings'],
-  ['ЭХО', 'НАУШНИКИ', 'слушай город', '#6a1a8a', '#1a0626', '#aef4ff', 'note'],
-  ['ВОЛНА', 'МОРОЖЕНОЕ', 'с пирса и с любовью', '#ffd0c8', '#f08a8a', '#4a1420', 'waves'],
-  ['ЛУННЫЙ', 'САД', 'цветы круглый год', '#0c1c4a', '#4a1a5a', '#ffe08a', 'leaf'],
-  ['СОННЫЙ', 'ГОЛУБЬ', 'кофе навынос', '#3a2418', '#120a06', '#ffe4c0', 'sun'],
-  ['АПЕЛЬСИН', 'МОБАЙЛ', 'связь без границ', '#f46414', '#7a1c04', '#ffffff', 'waves'],
-  ['РЕКА', 'ПАРОМЫ', 'каждые 12 минут', '#0a4a5a', '#04141c', '#dff8ff', 'waves'],
+  ['ORBITWAVE', 'RADIO', '98.4 on your dial', '#0c6a8a', '#081a3a', '#e8fbff', 'rings'],
+  ['THE LAST', 'FERRY', 'a new musical · nightly at 8', '#2a1a5a', '#08060f', '#ffd257', 'ticket'],
+  ['ROOFTOP', 'EXPRESS', 'dinner in 20 minutes', '#1440a8', '#06102e', '#f4f8ff', 'rocket'],
+  ['KETTLE', '& FERN', 'tea on every corner', '#0e7a54', '#05332c', '#effff0', 'leaf'],
+  ['LUNA', 'CABS', 'call 5-55-55', '#f0b414', '#a85a08', '#140c04', 'auto'],
+  ['THE DAILY', 'LANTERN', 'all the city, every morning', '#e8e0d0', '#b8ac98', '#141014', 'skyline'],
+  ['VELOCITY', 'SNEAKERS', 'made for running late', '#101014', '#2a2a34', '#ff5a2a', 'shoe'],
+  ['BIG SAL’S', 'PIZZA', 'a slice for a dollar', '#a81a28', '#3a0810', '#ffd878', 'ball'],
+  ['VERA', 'LUNE', 'MIDNIGHT ALBUM · out now', '#d8c4b4', '#7a5a5c', '#20100f', 'profile'],
+  ['NORTHBOUND', 'AIRWAYS', 'straight into the sunset', '#0a3a7a', '#e08a5a', '#ffffff', 'wing'],
+  ['GRANITE', 'BANK', 'steady since 1911', '#0e2a20', '#04100c', '#d8c48a', 'skyline'],
+  ['ONTIME', 'WATCHES', 'to the very minute', '#14141c', '#343446', '#f0f0f4', 'rings'],
+  ['HUSHWAVE', 'HEADPHONES', 'hear the city', '#6a1a8a', '#1a0626', '#aef4ff', 'note'],
+  ['PIER NINE', 'GELATO', 'from the water, with love', '#ffd0c8', '#f08a8a', '#4a1420', 'waves'],
+  ['MOONLIT', 'GARDENS', 'flowers all year round', '#0c1c4a', '#4a1a5a', '#ffe08a', 'leaf'],
+  ['SLEEPY', 'PIGEON', 'coffee to go', '#3a2418', '#120a06', '#ffe4c0', 'cup'],
+  ['TANGERINE', 'MOBILE', 'talk without borders', '#f46414', '#7a1c04', '#ffffff', 'waves'],
+  ['RIVERLINE', 'FERRIES', 'every 12 minutes', '#0a4a5a', '#04141c', '#dff8ff', 'waves'],
+  ['STARFALL', 'CINEMA', 'now showing · PAPER COMETS', '#14080e', '#4a0a20', '#ffd060', 'star'],
+  ['BRIGHT EYE', 'OPTICAL', 'see the whole skyline', '#e8f0f4', '#a8c4d8', '#10263a', 'eye'],
+  ['SNAPJACK', 'CAMERAS', 'catch him if you can', '#101820', '#26465a', '#ffe070', 'lens'],
+  ['COPPER', 'KETTLE SOUP', 'warm in any weather', '#8a3a10', '#3a1404', '#ffe8c8', 'bowl'],
+  ['CRISSCROSS', 'DENIM', 'stitched downtown', '#16305a', '#0a1428', '#f4e8d0', 'star'],
+  ['SKYHOOK', 'ELEVATORS', 'going up', '#1a1a1e', '#4a4a56', '#ffc020', 'rocket'],
+  ['HAPPY TOOTH', 'DENTAL', 'smile, you’re on 42nd floor', '#14a8b0', '#08606a', '#ffffff', 'star'],
+  ['ATLAS', '& OWL', 'insurance for tall places', '#241c4a', '#0c0820', '#e8d8a0', 'eye'],
+  ['VOLT UP', 'ENERGY', 'stay up with the lights', '#c8f018', '#4a7a08', '#101404', 'sun'],
+  ['HALCYON', 'HOTEL', 'quiet rooms, loud views', '#3a0c24', '#14040e', '#f0c8a0', 'skyline'],
+  ['PAPERKITE', 'TOYS', 'two floors of wonder', '#ff5a90', '#a81a58', '#fff4f8', 'wing'],
+  ['BOROUGH', 'BURGER', 'stacked like the skyline', '#e8a818', '#a83a10', '#2a0c04', 'ball'],
+  ['HALOGEN', 'MOTORS', 'drive the glow', '#0a0a0e', '#2a3448', '#d8e8ff', 'auto'],
+  ['INKWELL', 'COMICS', 'new issue every Friday', '#f4e040', '#f08a10', '#1a0c2a', 'star'],
+  ['DOUBLE', 'SCOOP', 'creamery since 1958', '#b8f0e0', '#58b8a8', '#0c3a34', 'sun'],
+  ['BODEGA', 'CAT FOOD', 'approved by the night manager', '#f0e8d8', '#d8a058', '#3a1c08', 'eye'],
+  ['MERIDIAN', 'TOWER', 'the view from 90 floors', '#1c4a8a', '#0a1a3a', '#ffffff', 'skyline'],
+  ['FERNWOOD', 'PARK RUN', 'sunday · 9 a.m.', '#2a8a3a', '#0c3a18', '#f0ffe0', 'leaf'],
+  ['GLASSHOUSE', 'PHONES', 'the Pane 7 is here', '#dfe4ee', '#8a94b0', '#14182a', 'lens'],
+  ['LATE SHIFT', 'DINER', 'pie until sunrise', '#0a5a5a', '#062a30', '#ff9a8a', 'cup'],
 ];
 const NEWS = [
-  'ГОРОД НЕ СПИТ  •  ПАРОМЫ ХОДЯТ ДО НОЧИ  •  В ЛУННОМ САДУ ЗАЦВЕЛИ ЛИПЫ  •  КТО ТОТ ПАРЕНЬ В ЧЁРНОМ?  •  ',
-  'БИРЖА: ГРАНИТ +2.4  •  ОРБИТА −0.8  •  ПОГОДА: +18, ЯСНО  •  ЦЕНТРАЛЬНЫЙ САД: КОНЦЕРТ У ЭСТРАДЫ  •  ',
+  'THE CITY NEVER SLEEPS  •  FERRIES RUN ALL NIGHT  •  LINDENS IN BLOOM AT MOONLIT GARDENS  •  WHO IS THE KID IN BLACK?  •  ',
+  'MARKETS: GRANITE +2.4  •  ORBITWAVE −0.8  •  WEATHER: 18°, CLEAR  •  CENTRAL GARDEN: CONCERT AT THE BANDSTAND  •  ',
 ];
 
 function motif(g: CanvasRenderingContext2D, kind: Motif, x: number, y: number, s: number, ink: string, bg: string) {
@@ -68,6 +88,11 @@ function motif(g: CanvasRenderingContext2D, kind: Motif, x: number, y: number, s
     case 'leaf': g.beginPath(); g.moveTo(-70, 62); g.bezierCurveTo(-70, -40, 10, -80, 76, -66); g.bezierCurveTo(78, 20, 10, 80, -70, 62); g.fill(); g.strokeStyle = bg; path([-62, 56, 54, -48], false); g.stroke(); break;
     case 'ticket': g.rotate(-0.25); g.fillRect(-82, -42, 164, 84); g.fillStyle = bg; disc(-82, 0, 15); disc(82, 0, 15); for (let v = -34; v < 40; v += 14) g.fillRect(38, v, 5, 7); g.fillRect(-56, -16, 70, 8); g.fillRect(-56, 8, 48, 8); break;
     case 'wing': path([-90, 26, 20, -6, 78, -48, 92, -40, 58, 8, 84, 36, 70, 42, 30, 26, -36, 40, -56, 66, -66, 62, -56, 34]); g.fill(); break;
+    case 'star': { const pts: number[] = []; for (let k = 0; k < 10; k++) { const a = -Math.PI / 2 + (k * Math.PI) / 5, rr = k % 2 ? 36 : 88; pts.push(Math.cos(a) * rr, Math.sin(a) * rr); } path(pts); g.fill(); break; }
+    case 'eye': g.beginPath(); g.moveTo(-90, 0); g.quadraticCurveTo(0, -78, 90, 0); g.quadraticCurveTo(0, 78, -90, 0); g.stroke(); disc(0, 0, 32); g.fillStyle = bg; disc(0, 0, 13); g.fillStyle = ink; disc(9, -10, 6); break;
+    case 'cup': path([-56, -18, 46, -18, 34, 72, -44, 72]); g.fill(); g.beginPath(); g.arc(52, 16, 26, -1.3, 1.5); g.stroke(); for (const u of [-26, 8]) { g.beginPath(); for (let v = -30; v > -86; v -= 8) g.lineTo(u + Math.sin(v / 10) * 9, v); g.stroke(); } break;
+    case 'auto': path([-92, 34, -84, 4, -52, -4, -28, -40, 34, -40, 62, -4, 88, 6, 92, 34]); g.fill(); for (const u of [-52, 52]) { disc(u, 36, 22); g.fillStyle = bg; disc(u, 36, 9); g.fillStyle = ink; } g.fillStyle = bg; path([-24, -30, 0, -30, 0, -6, -40, -6]); g.fill(); path([8, -30, 30, -30, 46, -6, 8, -6]); g.fill(); break;
+    case 'lens': g.fillRect(-84, -40, 168, 108); g.fillRect(-50, -62, 56, 26); g.fillStyle = bg; disc(6, 14, 42); g.fillStyle = ink; disc(6, 14, 28); g.fillStyle = bg; disc(16, 4, 9); g.fillRect(52, -28, 20, 12); break;
     case 'ball': disc(0, 0, 70); g.fillStyle = bg; for (let k = 0; k < 6; k++) { const a = k * 1.05; disc(Math.cos(a) * 38, Math.sin(a) * 38, 11); } disc(0, 0, 10); g.strokeStyle = bg; for (let k = 0; k < 6; k++) { const a = k * 1.05 + 0.52; path([0, 0, Math.cos(a) * 70, Math.sin(a) * 70], false); g.stroke(); } break;
   }
   g.restore();
@@ -114,25 +139,26 @@ function poster(g: CanvasRenderingContext2D, ad: Ad, w: number, h: number) {
 
 function atlas(): CanvasTexture {
   const c = document.createElement('canvas');
-  c.width = c.height = SIZE;
+  c.width = SIZE_X;
+  c.height = SIZE_Y;
   const g = c.getContext('2d')!;
   const tile = (x: number, y: number, w: number, h: number, draw: () => void) => {
     g.save(); g.beginPath(); g.rect(x, y, w, h); g.clip(); g.translate(x, y); draw(); g.restore();
   };
-  for (let i = 0; i < WIDE; i++) tile((i % 4) * 512, Math.floor(i / 4) * 256, 512, 256, () => poster(g, ADS[i], 512, 256));
+  for (let i = 0; i < WIDE; i++) tile((i % 8) * 512, Math.floor(i / 8) * 256, 512, 256, () => poster(g, ADS[i % ADS.length], 512, 256));
   for (let i = 0; i < TALL; i++) tile(i * 256, 1280, 256, 512, () => poster(g, ADS[(i * 7 + 3) % ADS.length], 256, 512));
-  for (let i = 0; i < TICKERS; i++) tile(0, 1792 + i * 64, SIZE, 64, () => {
-    g.fillStyle = '#05070c'; g.fillRect(0, 0, SIZE, 64);
+  for (let i = 0; i < TICKERS; i++) tile(0, 1792 + i * 64, SIZE_X, 64, () => {
+    g.fillStyle = '#05070c'; g.fillRect(0, 0, SIZE_X, 64);
     g.fillStyle = i ? '#7affb0' : '#ffc46a';
     g.textBaseline = 'middle';
     g.font = '800 38px system-ui, sans-serif';
     // one loop of the message stretched to the strip, so that it scrolls without a seam
-    g.save(); g.scale(SIZE / g.measureText(NEWS[i]).width, 1); g.fillText(NEWS[i], 0, 34); g.restore();
+    g.save(); g.scale(SIZE_X / g.measureText(NEWS[i]).width, 1); g.fillText(NEWS[i], 0, 34); g.restore();
   });
   tile(0, 1920, 768, 128, () => {
     g.fillStyle = '#2a0a12'; g.fillRect(0, 0, 768, 128);
     g.fillStyle = '#ffe2a0'; g.textBaseline = 'middle';
-    text(g, 'ЛУНА-ПАРК «МАЯК»', 384, 66, 72, 690, '900', 'center');
+    text(g, 'LANTERN SQUARE', 384, 66, 72, 690, '900', 'center');
     for (let x = 14; x < 768; x += 30) for (const y of [11, 117]) { g.beginPath(); g.arc(x, y, 5, 0, Math.PI * 2); g.fill(); }
   });
   const t = new CanvasTexture(c);
@@ -171,11 +197,11 @@ function screenMaterial(): ShaderMaterial {
       // a tile of the atlas, q from its top left corner
       vec3 tile(int kind, float index, vec2 q){
         vec2 px;
-        if (kind == 0) { float i = mod(index, ${WIDE}.0); px = vec2(mod(i, 4.0) * 512.0, floor(i / 4.0) * 256.0) + clamp(q, 0.004, 0.996) * vec2(512.0, 256.0); }
+        if (kind == 0) { float i = mod(index, ${WIDE}.0); px = vec2(mod(i, 8.0) * 512.0, floor(i / 8.0) * 256.0) + clamp(q, 0.004, 0.996) * vec2(512.0, 256.0); }
         else if (kind == 1) { float i = mod(index, ${TALL}.0); px = vec2(i * 256.0, 1280.0) + clamp(q, 0.004, 0.996) * vec2(256.0, 512.0); }
-        else if (kind == 2) px = vec2(fract(q.x) * 2048.0, 1792.0 + mod(index, ${TICKERS}.0) * 64.0 + clamp(q.y, 0.03, 0.97) * 64.0);
+        else if (kind == 2) px = vec2(fract(q.x) * 4096.0, 1792.0 + mod(index, ${TICKERS}.0) * 64.0 + clamp(q.y, 0.03, 0.97) * 64.0);
         else px = vec2(0.0, 1920.0) + clamp(q, 0.004, 0.996) * vec2(768.0, 128.0);
-        return texture2D(map, vec2(px.x / 2048.0, 1.0 - px.y / 2048.0)).rgb;
+        return texture2D(map, vec2(px.x / 4096.0, 1.0 - px.y / 2048.0)).rgb;
       }
       void main(){
         int kind = int(vShow.x + 0.5), mode = int(vShow.w + 0.5);
@@ -183,7 +209,7 @@ function screenMaterial(): ShaderMaterial {
         float t = uTime + vShow.z * 40.0;
         vec3 col;
         if (kind == 2) {
-          col = tile(kind, vShow.y, vec2(q.x * vSizeM.x / (vSizeM.y * 32.0) + t * 0.035, q.y)) * 1.15;
+          col = tile(kind, vShow.y, vec2(q.x * vSizeM.x / (vSizeM.y * 64.0) + t * 0.0175, q.y)) * 1.15;
         } else if (kind == 3) {
           col = tile(kind, 0.0, q) * (0.95 + 0.25 * step(0.5, fract(t * 1.3)) * step(min(q.y, 1.0 - q.y), 0.16));
         } else if (mode == 0) {

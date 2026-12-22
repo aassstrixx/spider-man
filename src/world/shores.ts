@@ -13,7 +13,7 @@ import type { Physics } from '../physics/Physics';
 import { rng } from '../core/math';
 import { worldGradient, worldUniforms } from './materials';
 import { bulbs } from './scenery';
-import { Horizon, containerShip, tanker, SHIP_SOLIDS } from './horizon';
+import { Horizon, containerShip, tanker, foamMaterial, wakeGeometry, SHIP_SOLIDS } from './horizon';
 import { GLSL_SKY, skyUniform } from './sky';
 import { box, cyl, paint, sedanBody, wheels, type Part } from './vehicles';
 import { BANK_IN, BRIDGE2_Z, BRIDGE_Z, HALF_X, HALF_Z, HARBOUR, LAND_X, LAND_Z, OUT_N, OUT_X, TIP, type Box } from './layout';
@@ -190,7 +190,7 @@ function liberty(): { stone: BufferGeometry; copper: BufferGeometry; flame: Buff
 }
 
 export class Shores {
-  private boats: { mesh: InstancedMesh; index: number; cx: number; cz: number; rx: number; rz: number; speed: number; phase: number }[] = [];
+  private boats: { mesh: InstancedMesh; wake: InstancedMesh; stern: number; index: number; cx: number; cz: number; rx: number; rz: number; speed: number; phase: number }[] = [];
   private cars!: InstancedMesh;
   private lanes: { x: number; z: number; dx: number; dz: number; len: number; t: number; v: number }[] = [];
   private beams: Mesh[] = [];
@@ -365,6 +365,17 @@ export class Shores {
     // lighthouses on their rocks
     for (const [x, z] of [[760, LAND_Z + 620]]) {
       const parts: Part[] = [[new IcosahedronGeometry(16, 1).scale(1, 0.34, 1).translate(x, -2.6, z), '#5a5048']];
+      for (let i = 0; i < 18; i++) {
+        const a = (i / 18) * 6.283, d = 14 + ((i * 7) % 5);
+        parts.push([new IcosahedronGeometry(2 + ((i * 3) % 4) * 0.8, 0).scale(1, 0.75, 1).rotateY(i * 1.7).translate(x + Math.cos(a) * d, -2.2 + ((i * 5) % 3) * 0.4, z + Math.sin(a) * d), i % 2 ? '#6a6058' : '#4e463e']);
+      }
+      // keeper's house with its lit windows, door in the tower and a railed gallery
+      parts.push([box(9, 4.6, 6, x + 7.5, 4.6, z), '#e8dcc4'], [new ConeGeometry(5.2, 3.2, 4).rotateY(Math.PI / 4).scale(1.3, 1, 0.9).translate(x + 7.5, 8.5, z), '#a8503c']);
+      for (const du of [-2.6, 0.2, 2.8]) parts.push([box(1.4, 1.6, 0.2, x + 7.5 + du, 4.8, z - 3.05), '#ffd9a0', 0.8]);
+      parts.push([box(1.5, 3, 0.4, x, 3.2, z - 3.2), '#3a2a22'], [new TorusGeometry(2.9, 0.09, 5, 20).rotateX(Math.PI / 2).translate(x, 30.9, z), '#20242c']);
+      for (let i = 0; i < 12; i++) parts.push([cyl(0.07, 0.07, 1.1, x + Math.cos((i / 12) * 6.283) * 2.9, 30.4, z + Math.sin((i / 12) * 6.283) * 2.9, 4), '#20242c']);
+      for (let k = 1; k < 5; k++) parts.push([box(0.8, 1.3, 0.3, x, 4 + k * 4.6 - 0.4, z - (3.4 - k * 0.26 - 0.06)), '#26304a', 0.2]);
+      physics.addBox(x + 7.5, 4.6, z, 9, 4.6, 6);
       for (let k = 0; k < 6; k++) parts.push([cyl(3.4 - (k + 1) * 0.26, 3.4 - k * 0.26, 4.6, x, 4 + k * 4.6, z, 16), k % 2 ? '#c8382c' : '#f4ecdc']);
       parts.push([cyl(2.8, 2.8, 0.5, x, 29.6, z, 16), '#20242c'], [cyl(1.5, 1.5, 2.6, x, 31, z, 12), '#ffe8a0', 2.6], [new ConeGeometry(2.3, 2, 16).translate(x, 33.2, z), '#c8382c']);
       const mesh = new Mesh(paint(parts), propMat);
@@ -401,6 +412,22 @@ export class Shores {
       scene.add(mesh);
     };
     figure(stone); figure(copper); figure(flame, false);
+    // walks, flower beds, lamps and a landing stage with its flags
+    const walks: Part[] = [];
+    for (let i = 0; i < 56; i++) {
+      const a = (i / 56) * 6.283;
+      walks.push([box(6.4, 0.14, 3.2, 0, 0, 0).rotateY(Math.atan2(Math.cos(a) * 46, Math.sin(a) * 62)).translate(LIBERTY.x + Math.cos(a) * 49, 1.06, LIBERTY.z + Math.sin(a) * 37), '#d0bc9c']);
+    }
+    for (let i = 0; i < 10; i++) walks.push([box(3.4, 0.16, 3.6, LIBERTY.x, 1.07, LIBERTY.z - 36 - i * 3.5), '#d0bc9c']);
+    for (const s of [-1, 1]) for (let i = 0; i < 5; i++) {
+      walks.push([box(3, 0.5, 2.2, LIBERTY.x + s * 4.2, 1.2, LIBERTY.z - 40 - i * 6), '#6a4a34'], [box(2.6, 0.5, 1.8, LIBERTY.x + s * 4.2, 1.55, LIBERTY.z - 40 - i * 6), i % 2 ? '#d84a6a' : '#e8b020']);
+      walks.push([cyl(0.14, 0.18, 4, LIBERTY.x + s * 7, 3, LIBERTY.z - 40 - i * 6, 6), '#20242c'], [box(0.7, 0.7, 0.7, LIBERTY.x + s * 7, 5.2, LIBERTY.z - 40 - i * 6), '#ffe2b0', 2.4]);
+    }
+    walks.push([box(9, 0.6, 34, LIBERTY.x, 0.1, LIBERTY.z - 82), '#8a6a4a']);
+    for (let u = 0; u < 34; u += 8) for (const s of [-4.2, 4.2]) walks.push([cyl(0.45, 0.5, 4.4, LIBERTY.x + s, -1.5, LIBERTY.z - 66 - u, 6), '#3a2a1e']);
+    for (const s of [-3.8, 3.8]) walks.push([cyl(0.12, 0.12, 9, LIBERTY.x + s, 4.9, LIBERTY.z - 97, 5), '#c8ccd4'], [box(2.6, 1.6, 0.08, LIBERTY.x + s + 1.3, 8.6, LIBERTY.z - 97), s < 0 ? '#c8303c' : '#2a6a9a']);
+    scene.add(new Mesh(paint(walks), propMat));
+    physics.addBox(LIBERTY.x, 0.1, LIBERTY.z - 82, 9, 0.6, 34);
     const ground = new Mesh(island, propMat);
     ground.position.set(LIBERTY.x, 0, LIBERTY.z);
     scene.add(ground);
@@ -431,16 +458,43 @@ export class Shores {
     const tug = paint([[box(5, 1.8, 12, 0, 0.3, 0), '#2a2a34'], [box(3.8, 2.4, 5, 0, 2.3, -1), '#c8382c'], [box(3.9, 0.8, 5.1, 0, 2.8, -1), '#ffd9a0', 1], [box(2.6, 1.6, 2.8, 0, 4.3, -1), '#f4ecdc'], [cyl(0.5, 0.6, 2.4, 0, 5.4, -3, 10), '#14141a']]);
     const sail = paint([[box(2.2, 0.9, 7.5, 0, 0.1, 0), '#f4ecdc'], [cyl(0.09, 0.11, 9, 0, 4.8, 0.3, 5), '#4a3a2a'],
       [new ConeGeometry(2.3, 7.6, 3).scale(0.05, 1, 1).translate(0, 5.3, -1.1), '#fff6e4'], [new ConeGeometry(1.6, 6, 3).scale(0.05, 1, 1).translate(0, 4.4, 2), '#e86a3c']]);
-    const fleet = (geo: BufferGeometry, list: [number, number, number, number, number][]) => {
+    const foam = foamMaterial();
+    const fleet = (geo: BufferGeometry, beam: number, long: number, list: [number, number, number, number, number][]) => {
       const mesh = new InstancedMesh(geo, propMat, list.length);
-      mesh.frustumCulled = false;
-      list.forEach(([cx, cz, rx, rz, speed], index) => this.boats.push({ mesh, index, cx, cz, rx, rz, speed, phase: index * 2.4 + rx }));
-      scene.add(mesh);
+      const wake = new InstancedMesh(wakeGeometry(beam, long), foam, list.length);
+      mesh.frustumCulled = wake.frustumCulled = false;
+      wake.renderOrder = 2;
+      list.forEach(([cx, cz, rx, rz, speed], index) => this.boats.push({ mesh, wake, stern: long * 0.4, index, cx, cz, rx, rz, speed, phase: index * 2.4 + rx }));
+      scene.add(mesh, wake);
     };
-    fleet(ferryGeometry(), [[180, LAND_Z + 640, 340, 230, 9], [180, LAND_Z + 640, 340, 230, -9], [-420, LAND_Z + 420, 250, 200, 7]]);
-    fleet(barge, [[500, LAND_Z + 720, 700, 100, 3]]);
-    fleet(tug, [[-520, LAND_Z + 310, 260, 110, 6], [900, LAND_Z + 420, 200, 160, -6]]);
-    fleet(sail, [[-700, LAND_Z + 640, 260, 130, 3], [-500, LAND_Z + 720, 200, 140, -2.6], [900, LAND_Z + 560, 240, 140, 2.4], [-200, LAND_Z + 790, 300, 70, 2.8], [1300, LAND_Z + 420, 180, 140, -3]]);
+    // a yellow water taxi with a chequered band, and a white excursion boat with its top deck full
+    const taxi = paint([
+      [box(3.6, 1.3, 9, 0, 0.2, -0.5), '#f4b818'], [new ConeGeometry(1.8, 3.2, 4).rotateY(Math.PI / 4).rotateX(Math.PI / 2).scale(1, 0.52, 1).translate(0, 0.2, 5.6), '#f4b818'],
+      [box(3.7, 0.3, 9.1, 0, 0.9, -0.5), '#1a1a22'], ...[-4, -2.4, -0.8, 0.8, 2.4].map((z): Part => [box(3.72, 0.3, 0.8, 0, 0.9, z), '#f4f0e4']),
+      [box(3, 1.5, 4.6, 0, 1.8, -1), '#f4b818'], [box(3.05, 0.7, 4.65, 0, 2, -1), '#1c2c48', 0.2], [box(3.2, 0.14, 4.9, 0, 2.62, -1), '#f4f0e4'], [box(0.3, 0.3, 0.3, 0, 2.9, 0.4), '#ff5a3a', 3],
+    ]);
+    const tour: Part[] = [
+      [box(8, 2, 28, 0, 0.4, -2), '#1c4a8a'], [new ConeGeometry(4, 8, 4).rotateY(Math.PI / 4).rotateX(Math.PI / 2).scale(1, 0.36, 1).translate(0, 0.4, 15.8), '#1c4a8a'],
+      [box(8.2, 0.4, 28.2, 0, 1.5, -2), '#f4f0e4'], [box(7, 2.4, 20, 0, 2.9, -3), '#f4f0e4'], [box(7.05, 1.1, 19, 0, 3.1, -3), '#20345a', 0.25], [box(7.4, 0.2, 22, 0, 4.2, -3), '#c8382c'],
+      [box(3.6, 1.8, 4, 0, 5.2, 4.5), '#f4f0e4'], [box(3.65, 0.8, 4.05, 0, 5.5, 4.5), '#20345a', 0.25], [cyl(0.7, 0.8, 2.2, 0, 5.4, -10, 8), '#c8382c'],
+    ];
+    const coats = ['#c8303c', '#2a6a9a', '#e8a020', '#3a7a48', '#7a3a7a', '#e8e4da'];
+    for (let i = 0; i < 26; i++) {
+      const x = (i % 4) * 1.6 - 2.4 + ((i * 7) % 3) * 0.12, z = -11 + Math.floor(i / 4) * 2;
+      tour.push([box(0.5, 0.8, 0.35, x, 4.7, z), coats[(i * 5) % coats.length]], [box(0.3, 0.3, 0.3, x, 5.26, z), '#c89070']);
+    }
+    fleet(ferryGeometry(), 13, 90, [[180, LAND_Z + 640, 340, 230, 9], [180, LAND_Z + 640, 340, 230, -9], [-420, LAND_Z + 420, 250, 200, 7]]);
+    fleet(barge, 12, 60, [[500, LAND_Z + 720, 700, 100, 3]]);
+    fleet(tug, 5, 40, [[-520, LAND_Z + 310, 260, 110, 6], [900, LAND_Z + 420, 200, 160, -6]]);
+    fleet(sail, 2.4, 22, [[-700, LAND_Z + 640, 260, 130, 3], [-500, LAND_Z + 720, 200, 140, -2.6], [900, LAND_Z + 560, 240, 140, 2.4], [-200, LAND_Z + 790, 300, 70, 2.8], [1300, LAND_Z + 420, 180, 140, -3]]);
+    // traffic up and down the river, inside the bridge piers and clear of the landing stages
+    fleet(taxi, 3.6, 34, [[0, -620, 24, 330, 9], [0, 120, 27, 300, -10], [0, 640, 22, 340, 8], [0, -200, 17, 420, -8]]);
+    fleet(paint(tour), 8, 56, [[0, -260, 29, 380, 5], [0, 520, 19, 430, -5]]);
+    fleet(tug, 5, 36, [[0, 300, 12, 520, 6], [0, -720, 26, 230, -6]]);
+    fleet(barge, 11, 46, [[0, -40, 6, 760, 3]]);
+    // more sails and taxis working the harbour
+    fleet(taxi, 3.6, 34, [[-240, LAND_Z + 300, 150, 90, 9], [420, LAND_Z + 330, 180, 110, -9]]);
+    fleet(sail, 2.4, 22, [[260, LAND_Z + 480, 110, 90, 2.6], [-640, LAND_Z + 300, 170, 80, -2.4], [620, LAND_Z + 690, 220, 120, 2.8]]);
   }
 
   /**
@@ -616,8 +670,10 @@ export class Shores {
       const dir = Math.sign(b.speed);
       const yaw = Math.atan2(-Math.sin(a) * b.rx * dir, Math.cos(a) * b.rz * dir);
       Q.setFromAxisAngle(UP, yaw);
-      b.mesh.setMatrixAt(b.index, M.compose(P.set(b.cx + Math.cos(a) * b.rx, -2.5 + Math.sin(this.t * 1.1 + b.index) * 0.12, b.cz + Math.sin(a) * b.rz), Q, ONE));
-      b.mesh.instanceMatrix.needsUpdate = true;
+      const x = b.cx + Math.cos(a) * b.rx, z = b.cz + Math.sin(a) * b.rz;
+      b.mesh.setMatrixAt(b.index, M.compose(P.set(x, -2.5 + Math.sin(this.t * 1.1 + b.index) * 0.12, z), Q, ONE));
+      b.wake.setMatrixAt(b.index, M.compose(P.set(x - Math.sin(yaw) * b.stern, -2.52, z - Math.cos(yaw) * b.stern), Q, ONE));
+      b.mesh.instanceMatrix.needsUpdate = b.wake.instanceMatrix.needsUpdate = true;
     }
     this.beams.forEach((beam, i) => { beam.rotation.y = this.t * 0.55 + i * 2.1; });
     this.horizon.update(dt, focus);

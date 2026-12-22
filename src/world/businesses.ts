@@ -2,13 +2,13 @@
 export type Business = 'shop' | 'cafe' | 'diner' | 'bank' | 'cinema' | 'theatre';
 
 export const SIGNS: [Business, string][] = [
-  ['shop', 'ПРОДУКТЫ 24'], ['shop', 'АПТЕКА'], ['shop', 'КНИГИ И КАРТЫ'], ['shop', 'ЦИРЮЛЬНЯ'], ['shop', 'ПЛАСТИНКИ'],
-  ['shop', 'ЦВЕТЫ'], ['shop', 'СКОБЯНАЯ ЛАВКА'], ['shop', 'ПРАЧЕЧНАЯ'], ['shop', 'BODEGA LUNA'], ['shop', 'ОБУВЬ «ШАГ»'],
-  ['cafe', 'КОФЕЙНЯ «ПОЛУСТАНОК»'], ['cafe', 'КАФЕ «ГОЛУБЬ»'], ['cafe', 'БУЛОЧНАЯ №7'], ['cafe', 'CAFÉ VERDE'], ['cafe', 'ЧАЙНАЯ «ПАР»'],
-  ['diner', 'ТРАТТОРИЯ НИНА'], ['diner', 'ЛАПША У МОСТА'], ['diner', 'ПИЦЦА «КУСОК»'], ['diner', 'РЫБНЫЙ ДВОР'], ['diner', 'ОБЕДЫ «ВИЛКА»'],
-  ['bank', 'БАНК «ГРАНИТ»'], ['bank', 'РЕЧНОЙ КРЕДИТ'], ['bank', 'СБЕРКАССА ОРЛОВА'], ['bank', 'СЕВЕРНЫЙ БАНК'],
-  ['cinema', 'КИНО «МЕРИДИАН»'], ['cinema', 'КИНО «ИСКРА»'],
-  ['theatre', 'ТЕАТР «ПОДМОСТКИ»'], ['theatre', 'ВАРЬЕТЕ «ФОНАРЬ»'],
+  ['shop', '24/7 DELI & GROCERY'], ['shop', 'CORNER PHARMACY'], ['shop', 'BOOKS & MAPS'], ['shop', 'FRESH CUTS BARBER'], ['shop', 'SPIN CITY RECORDS'],
+  ['shop', 'ROSIE’S FLOWERS'], ['shop', 'HANDY HARDWARE'], ['shop', 'SUDS LAUNDROMAT'], ['shop', 'BODEGA LUNA'], ['shop', 'STEP UP SHOES'],
+  ['cafe', 'WHISTLE STOP COFFEE'], ['cafe', 'THE BLUE PIGEON'], ['cafe', 'BAKERY No. 7'], ['cafe', 'CAFÉ VERDE'], ['cafe', 'STEAM TEA HOUSE'],
+  ['diner', 'TRATTORIA NINA'], ['diner', 'BRIDGE NOODLE BAR'], ['diner', 'BIG SAL’S PIZZA'], ['diner', 'FISH MARKET GRILL'], ['diner', 'THE FORK DINER'],
+  ['bank', 'GRANITE BANK'], ['bank', 'RIVER CREDIT UNION'], ['bank', 'ORLOV SAVINGS'], ['bank', 'NORTHSTAR SAVINGS'],
+  ['cinema', 'MERIDIAN CINEMA'], ['cinema', 'SPARK PICTURE HOUSE'],
+  ['theatre', 'FOOTLIGHT THEATRE'], ['theatre', 'LANTERN CABARET'],
 ];
 
 export const SIGN_SETS = SIGNS.reduce((sets, [kind], i) => {

@@ -1,3 +1,4 @@
+import { PROM_HALF, SLANT, SQUARE_REACH } from './square';
 import { Color, DataTexture, LinearFilter, MeshToonMaterial, RGBAFormat, ShaderChunk, Vector4 } from 'three';
 import './atmosphere';
 import { GLSL_SKY } from './sky';
@@ -639,17 +640,27 @@ export function groundMaterial(pitch: number, street: number, riverHalf: number,
         float medX = (kx == 1 || kx == 9) ? (1.0 - step(0.8, a.y)) * step(10.5, a.x) : 0.0;
         if (max(medZ, medX) > 0.5) col = max(a.x * medZ, a.y * medX) > 0.62 ? vec3(0.36, 0.34, 0.33) : vec3(0.05, 0.085, 0.045) * (0.6 + 0.9 * vnoise(vW.xz * 2.3));
 
-        // the diagonal avenue across the square, paved for people from corner to corner
-        float slant = abs((vW.x - 400.0) - vW.z) * 0.7071;
-        if (vW.x > 329.0 && vW.x < 471.0 && abs(vW.z) < 71.0 && slant < 10.5 && a.x > hz && a.y > hx) {
-          col = footway(4, vec2(vW.x + vW.z, vW.z - vW.x) * 0.7071, detail);
-          col = mix(col, vec3(0.62, 0.6, 0.56), band(slant, 8.3, 8.6));
-          col = mix(col, vec3(0.3, 0.05, 0.06), band(slant, 8.6, 10.5));
+        vec3 earth = vec3(0.0), lamps = vec3(0.0);
+        // the square of lights: the slanting promenade and the two triangles between it and the avenue
+        if (abs(vW.z) < ${SQUARE_REACH.toFixed(1)} && a.x > hz && a.y > hx && vW.x > 320.0 && vW.x < 480.0) {
+          float bx = 400.0 + vW.z * ${SLANT.toFixed(3)};
+          float off = abs(vW.x - bx);
+          float tri = vW.z < 0.0 ? step(bx, vW.x) * step(vW.x, 391.0) : step(409.0, vW.x) * step(vW.x, bx);
+          if (off < ${PROM_HALF.toFixed(1)} + 0.8 || tri > 0.5) {
+            // pale granite setts in a slanting bond, with long inlaid bands of warm light
+            vec2 st = vec2(vW.x - vW.z * ${SLANT.toFixed(3)}, vW.z);
+            vec2 cell = vec2(st.x / 1.6, (st.y + step(0.5, fract(st.x / 3.2)) * 0.6) / 1.2);
+            float joint = min(step(fract(cell.x), 0.04) + step(fract(cell.y), 0.05), 1.0) * detail;
+            col = vec3(0.2, 0.185, 0.19) * (0.86 + 0.3 * h21(floor(cell))) * (1.0 - 0.4 * joint);
+            float inlay = band(fract(st.x / 6.4) * 6.4, 2.9, 3.15) * step(0.3, fract(st.y / 9.0));
+            col = mix(col, vec3(0.75, 0.42, 0.14), inlay);
+            lamps += vec3(1.0, 0.55, 0.2) * inlay * 0.35 * NIGHT;
+            col = mix(col, vec3(0.34, 0.06, 0.07), band(off, ${PROM_HALF.toFixed(1)}, ${PROM_HALF.toFixed(1)} + 0.8));
+          }
         }
 
         // inside a park there are no streets: lawn and paths
         float open = 0.0;
-        vec3 earth = vec3(0.0), lamps = vec3(0.0);
         for (int i = 0; i < ${zones.length}; i++) {
           vec4 z = uZones[i];
           float inset = min(min(vW.x - z.x, z.y - vW.x), min(vW.z - z.z, z.w - vW.z)) - (S * 0.5 - 1.5);
@@ -852,16 +863,37 @@ export function waterMaterial(riverHalf: number, halfZ: number, pitch: number): 
 export function partMaterial(): MeshToonMaterial {
   const m = new MeshToonMaterial({ vertexColors: true, gradientMap: worldGradient() });
   m.onBeforeCompile = (s) => {
-    s.vertexShader = 'attribute float aGlow; varying vec3 vGlow; varying vec3 vPart;\n' + s.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+    s.vertexShader = 'attribute float aGlow; varying vec3 vGlow; varying vec3 vPart; varying vec3 vOwn; varying vec3 vOwnN;\n' + s.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
       vGlow = color * aGlow;
+      // the surface is painted in the thing's own space, so it travels with it
+      vOwn = position;
+      vOwnN = normal;
       vec4 partW = vec4(position, 1.0);
       #ifdef USE_INSTANCING
         partW = instanceMatrix * partW;
       #endif
       vPart = (modelMatrix * partW).xyz;`);
     Object.assign(s.uniforms, worldUniforms);
-    s.fragmentShader = GLSL_SKY + 'uniform float uRain; varying vec3 vGlow; varying vec3 vPart;\n' + s.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+    s.fragmentShader = GLSL_SKY + `uniform float uRain; varying vec3 vGlow; varying vec3 vPart; varying vec3 vOwn; varying vec3 vOwnN;
+    float pHash(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+    float pNoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+      return mix(mix(pHash(i), pHash(i + vec2(1.0, 0.0)), f.x), mix(pHash(i + vec2(0.0, 1.0)), pHash(i + vec2(1.0, 1.0)), f.x), f.y); }
+    ` + s.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
       {
+        if (dot(vGlow, vGlow) < 0.0001) {
+          // brushed-on texture: mottled paint, speckle, weathering towards the foot, and
+          // printed hatching on the faces turned from the sky
+          vec3 an = abs(vOwnN);
+          vec2 st = an.y > max(an.x, an.z) ? vOwn.xz : an.x > an.z ? vOwn.zy : vOwn.xy;
+          float near = 1.0 - smoothstep(0.02, 0.09, fwidth(st.x) + fwidth(st.y));
+          float mottle = pNoise(st * 2.3) * 0.6 + pNoise(st * 6.0 + 7.0) * 0.4;
+          diffuseColor.rgb *= 0.86 + 0.28 * mottle;
+          diffuseColor.rgb *= 1.0 + (step(0.9, pHash(floor(st * 26.0))) - step(0.92, pHash(floor(st * 26.0) + 3.0))) * 0.16 * near;
+          diffuseColor.rgb *= 1.0 - 0.14 * smoothstep(0.55, 0.0, vOwn.y) * step(an.y, 0.5) * step(0.0, vOwn.y);
+          float away = 1.0 - smoothstep(-0.1, 0.35, dot(normalize(vOwnN), normalize(vec3(0.5, 0.75, 0.3))));
+          float line = step(0.62, fract((st.x + st.y) * 11.0));
+          diffuseColor.rgb *= 1.0 - 0.2 * away * line * near;
+        }
         // lamps and lit panes are dim by day; snow settles on whatever faces the sky
         totalEmissiveRadiance += vGlow * mix(0.22, 1.0, NIGHT);
         float upward = dot(normal, normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz));
