@@ -1,6 +1,8 @@
 // All sound is synthesised at runtime: effects, the air of flight, city ambience
 // and an original score. Nothing is downloaded or sampled.
 import { Synth, renderBeds, renderLibrary } from './synth';
+import { Ambience } from './ambience';
+import type { Soundscape } from '../world/Life';
 
 /** what the hero is doing, for the continuous flight layers */
 export type Motion = 'ground' | 'air' | 'swing' | 'glide' | 'dive' | 'zip';
@@ -39,6 +41,7 @@ export class AudioManager {
   private lib!: Record<Kit, AudioBuffer[]>;
   private beds!: Record<'body' | 'rush' | 'whistle' | 'city', Bed>;
   private last: Partial<Record<Kit, number>> = {};
+  private ambience: Ambience | null = null;
   private nextStep = 0;
   private step = 0;
   private ambientClock = 4;
@@ -140,7 +143,13 @@ export class AudioManager {
       body: bed(beds.body, 'lowpass', 400), rush: bed(beds.rush, 'lowpass', 2000),
       whistle: bed(beds.whistle, 'highpass', 900), city: bed(beds.city, 'lowpass', 900),
     };
+    this.ambience = new Ambience(ctx, this.sfxBus, this.wet);
     this.nextStep = ctx.currentTime + 0.1;
+  }
+
+  /** the sounds of the streets around the listener */
+  surroundings(dt: number, scape: Soundscape, pan: (x: number, z: number) => number) {
+    this.ambience?.update(dt, scape, pan);
   }
 
   get running() { return !!this.ctx; }
@@ -215,7 +224,7 @@ export class AudioManager {
     set(rush.filter.frequency, 700 + w * 4600 + dive * 1600 + sway * 250);
     set(whistle.gain.gain, flying ? Math.max(0, w - 0.45) * (0.2 + dive * 0.22 + (motion === 'zip' ? 0.12 : 0)) : 0, 0.25);
     set(whistle.filter.frequency, 800 + w * 900);
-    set(city.gain.gain, flying ? 0.2 * (1 - w) + 0.04 : 0.24, 0.5);
+    set(city.gain.gain, flying ? 0.14 * (1 - w) + 0.03 : 0.15, 0.5);
 
     // cloth cracking: faster and harder with speed
     this.flapClock -= dt;
@@ -251,10 +260,10 @@ export class AudioManager {
 
     this.ambientClock -= dt;
     if (this.ambientClock <= 0) {
-      this.ambientClock = 3 + Math.random() * 7;
+      this.ambientClock = 6 + Math.random() * 12;
       const k = Math.random();
-      if (k < 0.3) this.fire('birds', 0.25 + Math.random() * 0.2, { pan: (Math.random() - 0.5) * 1.6, echo: 0.4 });
-      else this.play(k < 0.42 ? 'siren' : 'horn');
+      // far-off voices of the city beyond the streets around
+      this.play(k < 0.12 ? 'siren' : 'horn');
     }
     this.score(w);
   }
@@ -292,7 +301,7 @@ export class AudioManager {
   }
 
   /**
-   * The score: a warm evening loop of four bars (Bbmaj9, Am7, Gm9, C13) at 92.
+   * The score: a warm night-time loop of four bars (Bbmaj9, Am7, Gm9, C13) at 92.
    * Pads and keys while standing about; drums and bass as the hero gets moving;
    * a melody once the flight is fast; a harder pulse in a fight.
    */

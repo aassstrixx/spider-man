@@ -1,4 +1,4 @@
-// Composite pass: layered bloom, the sunset grade, our comic print treatment
+// Composite pass: layered bloom, the night grade, our comic print treatment
 // (ink lines, banded light, dots and hatching in the shade, a slight plate offset)
 // and the few gameplay overlays.
 import {
@@ -99,7 +99,7 @@ export class PostPipeline {
             float run = fract(reach * 1.5 - uTime * (1.9 + k * 1.6) + k * 7.0);
             float dash = smoothstep(0.0, 0.45, run) * smoothstep(1.0, 0.55, run);
             float thin = 1.0 - smoothstep(0.08, 0.5, abs(fract(spoke) - 0.5));
-            col += vec3(1.0, 0.82, 0.66) * dash * thin * step(0.7, k) * rimM * rimM * 0.2;
+            col += vec3(0.82, 0.88, 1.0) * dash * thin * step(0.7, k) * rimM * rimM * 0.2;
           }
           // shoulder: bright lights roll off keeping their hue instead of clipping to white
           float peak = max(col.r, max(col.g, col.b));
@@ -108,7 +108,7 @@ export class PostPipeline {
           // split tone: shadows lean to cool violet-blue, lights lean apricot
           float lum = dot(col, vec3(0.299, 0.587, 0.114));
           float dark = 1.0 - smoothstep(0.0, 0.22, lum);
-          col = mix(col, col * vec3(1.02, 0.96, 1.12) + vec3(0.0075, 0.0038, 0.013), dark);
+          col = mix(col, col * vec3(0.99, 1.0, 1.12) + vec3(0.0055, 0.0065, 0.0125), dark);
           col *= mix(vec3(1.0), vec3(1.07, 1.0, 0.92), smoothstep(0.22, 0.8, lum));
           // richness and a gentle S curve
           lum = dot(col, vec3(0.299, 0.587, 0.114));
@@ -129,7 +129,7 @@ export class PostPipeline {
             float l = luma(p);
             float t = l * 6.0 - 0.5;
             float banded = (floor(t) + smoothstep(0.3, 0.7, fract(t)) + 0.5) / 6.0;
-            p *= mix(1.0, clamp(banded / max(l, 0.02), 0.6, 1.5), (sky ? 0.3 : 0.55) * uComic * smoothstep(0.1, 0.24, l));
+            p *= mix(1.0, clamp(banded / max(l, 0.02), 0.6, 1.5), (sky ? 0.2 : 0.45) * uComic * smoothstep(0.1, 0.24, l));
 
             // halftone: a tilted screen of dots, only in the shade and the darker sky
             vec2 g = mat2(0.7071, -0.7071, 0.7071, 0.7071) * gl_FragCoord.xy / (4.0 * unit);
@@ -140,13 +140,13 @@ export class PostPipeline {
               float r = 0.3 * sqrt(amount);
               p += vec3(0.042, 0.03, 0.055) * (1.0 - smoothstep(r - 0.1, r + 0.1, spot)) * amount * uComic;
             } else {
-              float shade = (1.0 - smoothstep(0.16, 0.46, l)) * fine;
+              float shade = (1.0 - smoothstep(0.1, 0.34, l)) * fine;
               float r = 0.36 * sqrt(shade);
-              p *= 1.0 - 0.15 * (1.0 - smoothstep(r - 0.13, r + 0.13, spot)) * step(0.01, shade) * uComic;
+              p *= 1.0 - 0.12 * (1.0 - smoothstep(r - 0.13, r + 0.13, spot)) * step(0.01, shade) * uComic;
               // hatching where the shade is deepest and close enough to draw
-              float deep = (1.0 - smoothstep(0.07, 0.19, l)) * (1.0 - smoothstep(45.0, 120.0, dist));
+              float deep = (1.0 - smoothstep(0.05, 0.14, l)) * (1.0 - smoothstep(25.0, 70.0, dist));
               float stroke = abs(fract(dot(gl_FragCoord.xy, vec2(0.766, 0.643)) / (6.2 * unit)) - 0.5);
-              p *= 1.0 - 0.17 * smoothstep(0.32, 0.44, stroke) * deep * uComic;
+              p *= 1.0 - 0.12 * smoothstep(0.32, 0.44, stroke) * deep * uComic;
             }
 
             // ink: silhouettes everywhere within reach, drawn just outside the shape so that
@@ -158,7 +158,7 @@ export class PostPipeline {
           }
           col = pow(max(p, 0.0), vec3(2.2));
           float vig = smoothstep(1.02, 0.34, length(centre));
-          col *= mix(vec3(0.76, 0.68, 0.84), vec3(1.0), vig);
+          col *= mix(vec3(0.74, 0.74, 0.86), vec3(1.0), vig);
           col = mix(col, vec3(0.75, 0.04, 0.16), uDanger * (1.0 - vig) * 0.8);
           col = mix(col, uFlashColor, uFlash);
           gl_FragColor = vec4(col, 1.0);

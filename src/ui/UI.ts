@@ -19,7 +19,7 @@ export interface MenuActions {
 }
 
 const ACTION_NAMES: Record<string, string> = {
-  forward: 'Вперёд', back: 'Назад', left: 'Влево', right: 'Вправо', sprint: 'Ускорение', jump: 'Прыжок / крыло', tether: 'Трос (держать)',
+  forward: 'Вперёд', back: 'Назад', left: 'Влево', right: 'Вправо', sprint: 'Хват за стены / ускорение', jump: 'Прыжок / отскок / крыло', tether: 'Трос (держать)',
   zip: 'Рывок к точке', dive: 'Пикирование', interact: 'Действие / добивание', power: 'Разряд', camo: 'Маскировка', attack: 'Удар', dodge: 'Уклонение', trick: 'Трюк', restart: 'Трасса заново', pause: 'Пауза',
 };
 
@@ -139,9 +139,11 @@ export class UI implements MissionUI {
     const b = this.settings.data.bindings;
     const k = (a: string) => `<kbd>${keyName(b[a])}</kbd>`;
     this.hints.innerHTML = [
-      `${k('forward')}${k('left')}${k('back')}${k('right')} движение · ${k('sprint')} ускорение`,
-      `${k('tether')} трос · ${k('zip')} рывок · ${k('jump')} прыжок / крыло`,
-      `${k('dive')} пике, на земле — рогатка · ${k('trick')} трюк`,
+      `${k('forward')}${k('left')}${k('back')}${k('right')} движение и поворот полёта`,
+      `${k('tether')} держать — трос, отпустить — полёт · ${k('zip')} рывок`,
+      `${k('jump')} прыжок, у стены — отскок, в небе — крыло`,
+      `${k('sprint')} держать — бег и хват за стену · ${k('dive')} пике / рогатка`,
+      `${k('trick')} + направление — трюк, нажать ещё раз — связка`,
       `${k('attack')} удар · ${k('dodge')} уклонение · ${k('power')} разряд`,
       `${k('camo')} маскировка · ${k('interact')} действие · ${k('pause')} меню и трассы`,
     ].join('<br>');

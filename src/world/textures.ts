@@ -1,67 +1,16 @@
 import { CanvasTexture, SRGBColorSpace } from 'three';
+import { SIGNS, type Business } from './businesses';
 
-// Billboards and signs for invented brands, painted on canvas so no external art is needed.
-const ADS: [string, string, string, string, string, string][] = [
-  ['КРАФТ', 'КОЛА', '#ff2f7d', '#5a0f6e', '#ffe7b0', 'газ и настроение'],
-  ['NOVA', 'NOODLES', '#ff9a1f', '#8a1a4a', '#fff2d0', 'open 24/7'],
-  ['ОРБИТА', 'РАДИО', '#10c8c0', '#141a6a', '#eafcff', '98.4 FM'],
-  ['ПИКСЕЛЬ', 'КИНО', '#6a2ad0', '#12083a', '#ffd257', 'новый сеанс в 23:00'],
-  ['КРЫША', 'ЭКСПРЕСС', '#1a44c8', '#0a0e3a', '#62ffd8', 'доставка за 20 минут'],
-  ['МОРЕ', 'ЧАЯ', '#12a070', '#063a48', '#f0ffd8', 'бабл-ти на углу'],
-  ['LUNA', 'TAXI', '#ffc21f', '#e0453a', '#140a3a', 'звони: 5-55-55'],
-  ['ТИРАЖ', 'СЕГОДНЯ', '#ffd9b0', '#ff7a6a', '#3a0f4a', 'вся правда на бумаге'],
-  ['HYPER', 'SNEAKERS', '#ff5a2a', '#9a0f7a', '#ffffff', 'беги по стенам*'],
-  ['БРУКЛИН', 'ПИЦЦА', '#d8243a', '#4a0a3a', '#ffdc7a', 'кусок за доллар'],
-];
-
-export const AD_COUNT = ADS.length;
-
-export function billboardTexture(i: number): CanvasTexture {
-  const [a, b, from, to, fg, sub] = ADS[i % ADS.length];
-  return canvasTexture(512, 256, (g) => {
-    const wash = g.createLinearGradient(0, 0, 420, 256);
-    wash.addColorStop(0, from);
-    wash.addColorStop(1, to);
-    g.fillStyle = wash; g.fillRect(0, 0, 512, 256);
-    // one bold shape per advert: a setting sun, a ring or a stack of waves
-    g.save();
-    g.globalAlpha = 0.42;
-    g.fillStyle = fg; g.strokeStyle = fg; g.lineWidth = 22;
-    if (i % 3 === 0) {
-      g.beginPath(); g.arc(404, 112, 92, 0, Math.PI * 2); g.fill();
-      g.globalAlpha = 1; g.fillStyle = wash;
-      for (let y = 128; y < 210; y += 22) g.fillRect(300, y, 212, 4 + (y - 128) / 10);
-    } else if (i % 3 === 1) {
-      for (let r = 36; r < 150; r += 44) { g.beginPath(); g.arc(440, 60, r, 0, Math.PI * 2); g.stroke(); }
-    } else {
-      for (let k = 0; k < 4; k++) {
-        g.beginPath();
-        for (let x = 250; x <= 512; x += 8) g.lineTo(x, 60 + k * 44 + Math.sin(x / 34 + k) * 18);
-        g.stroke();
-      }
-    }
-    g.restore();
-    g.textBaseline = 'alphabetic';
-    g.font = '900 94px system-ui, sans-serif';
-    g.fillStyle = fg;
-    g.shadowColor = 'rgba(10,4,30,0.55)'; g.shadowBlur = 14; g.shadowOffsetY = 5;
-    for (const [text, y] of [[a, 112], [b, 196]] as const) {
-      g.save();
-      g.translate(24, y);
-      g.scale(Math.min(1, 440 / g.measureText(text).width), 1);
-      g.fillText(text, 0, 0);
-      g.restore();
-    }
-    g.font = '700 28px system-ui, sans-serif';
-    g.fillText(sub, 28, 234);
-  });
-}
-
-const SHOPS = ['DELI · 24H', 'PIZZA', 'BODEGA LUNA', 'LAUNDROMAT', 'PHARMACY', 'BOOKS', 'BARBER SHOP', 'RECORDS',
-  'BAGELS', 'FLOWERS', 'NOODLE BAR', 'HARDWARE', 'CAFÉ VERDE', 'SNEAKERS', 'BAKERY', 'TATTOO'];
-const SIGN_COLORS: [string, string][] = [['#3a0a2a', '#ff6a9a'], ['#062a30', '#5affd8'], ['#141046', '#ffd257'], ['#2a0e4a', '#c79cff'], ['#3a1406', '#ffa23a'], ['#08244a', '#6ad8ff']];
-const NEON = ['HOTEL', 'JAZZ', 'DINER', 'CINEMA', 'ARCADE', 'RAMEN', 'THEATRE', 'LIQUOR'];
-export const SHOP_COUNT = SHOPS.length;
+// Shop signs, blade signs and the clock face, painted on canvas so no external art is needed.
+const SIGN_COLORS: [string, string][] = [['#2a0e14', '#ffd9b0'], ['#0a2420', '#dfffe8'], ['#10163a', '#ffd257'], ['#f0e6d0', '#3a1e14'], ['#341206', '#ffc890'], ['#0a1e3a', '#dceaff']];
+/** how each kind of establishment letters its name */
+const LOOK: Partial<Record<Business, [string, string, string]>> = {
+  bank: ['#c9b98c', '#1c160c', '700 30px Georgia, serif'],
+  cinema: ['#f4ead2', '#2a1210', '900 34px system-ui, sans-serif'],
+  theatre: ['#240a10', '#ffdfa8', '700 32px Georgia, serif'],
+};
+const NEON = ['HOTEL', 'JAZZ', 'DINER', 'CINEMA', 'ARCADE', 'RAMEN', 'THEATRE', 'CAFE'];
+export const SHOP_COUNT = SIGNS.length;
 export const NEON_COUNT = NEON.length;
 
 function canvasTexture(w: number, h: number, draw: (g: CanvasRenderingContext2D) => void): CanvasTexture {
@@ -74,26 +23,45 @@ function canvasTexture(w: number, h: number, draw: (g: CanvasRenderingContext2D)
   return t;
 }
 
-/** lit box sign above a shop window */
-export function shopTexture(i: number): CanvasTexture {
-  return canvasTexture(320, 64, (g) => {
-    const [bg, fg] = SIGN_COLORS[i % SIGN_COLORS.length];
-    g.fillStyle = bg; g.fillRect(0, 0, 320, 64);
-    g.shadowColor = fg; g.shadowBlur = 10;
-    g.strokeStyle = fg; g.lineWidth = 3; g.strokeRect(6, 6, 308, 52);
-    g.fillStyle = fg;
-    g.font = `800 34px ${i % 2 ? 'Georgia, serif' : 'system-ui, sans-serif'}`;
-    g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.fillText(SHOPS[i % SHOPS.length], 160, 34, 290);
+const ATLAS_W = 1280, ATLAS_H = 896, CLOCK_X = 800;
+
+/** where a sign sits in the atlas, as [u, v, width, height] in texture space */
+export function signRect(kind: 'sign' | 'vsign' | 'clock', variant: number): [number, number, number, number] {
+  const at = (x: number, y: number, w: number, h: number): [number, number, number, number] => [x / ATLAS_W, 1 - (y + h) / ATLAS_H, w / ATLAS_W, h / ATLAS_H];
+  if (kind === 'vsign') return at((variant % NEON_COUNT) * 96, 512, 96, 384);
+  if (kind === 'clock') return at(CLOCK_X, 512, 256, 256);
+  const i = variant % SHOP_COUNT;
+  return at((i % 4) * 320, Math.floor(i / 4) * 64, 320, 64);
+}
+
+/** every sign and the clock face on one sheet, so that a street's signs are one draw */
+export function signAtlas(): CanvasTexture {
+  return canvasTexture(ATLAS_W, ATLAS_H, (g) => {
+    const cell = (x: number, y: number, draw: () => void) => { g.save(); g.translate(x, y); draw(); g.restore(); };
+    for (let i = 0; i < SHOP_COUNT; i++) cell((i % 4) * 320, Math.floor(i / 4) * 64, () => shopSign(g, i));
+    for (let i = 0; i < NEON_COUNT; i++) cell(i * 96, 512, () => bladeSign(g, i));
+    cell(CLOCK_X, 512, () => clockFace(g));
   });
 }
 
+/** lit box sign above a door or a shop window */
+function shopSign(g: CanvasRenderingContext2D, i: number) {
+  const [kind, name] = SIGNS[i];
+  const look = LOOK[kind];
+  const [bg, fg] = look ?? SIGN_COLORS[i % SIGN_COLORS.length];
+  g.fillStyle = bg; g.fillRect(0, 0, 320, 64);
+  g.strokeStyle = fg; g.lineWidth = 2; g.strokeRect(5, 5, 310, 54);
+  g.fillStyle = fg;
+  g.font = look?.[2] ?? `800 30px ${i % 2 ? 'Georgia, serif' : 'system-ui, sans-serif'}`;
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText(name, 160, 34, 290);
+}
+
 /** vertical neon sign: glass tubing around stacked letters */
-export function neonTexture(i: number): CanvasTexture {
-  return canvasTexture(96, 384, (g) => {
-    const [color, frame] = [['#ff3d8f', '#45dcff'], ['#3dffd8', '#ff5ab0'], ['#ffc23a', '#ff4a5a'], ['#a878ff', '#45ffd0']][i % 4];
+function bladeSign(g: CanvasRenderingContext2D, i: number) {
+    const [color, frame] = [['#ff5a6a', '#ffd9b0'], ['#ffd9a0', '#ff6a4a'], ['#ffc23a', '#fff0d0'], ['#bfe0ff', '#ff6a6a']][i % 4];
     g.fillStyle = '#12082a'; g.fillRect(0, 0, 96, 384);
-    g.shadowBlur = 16;
+    g.shadowBlur = 10;
     g.strokeStyle = frame; g.shadowColor = frame; g.lineWidth = 4;
     g.strokeRect(7, 7, 82, 370);
     g.shadowColor = color;
@@ -104,13 +72,11 @@ export function neonTexture(i: number): CanvasTexture {
     letters.forEach((ch, k) => {
       const y = 17 + step * (k + 0.5);
       g.fillStyle = color; g.fillText(ch, 48, y);
-      g.fillStyle = 'rgba(255,255,255,0.55)'; g.shadowBlur = 0; g.fillText(ch, 48, y); g.shadowBlur = 16;
+      g.fillStyle = 'rgba(255,255,255,0.45)'; g.shadowBlur = 0; g.fillText(ch, 48, y); g.shadowBlur = 10;
     });
-  });
 }
 
-export function clockTexture(): CanvasTexture {
-  return canvasTexture(256, 256, (g) => {
+function clockFace(g: CanvasRenderingContext2D) {
     g.fillStyle = '#f6ecd4'; g.beginPath(); g.arc(128, 128, 124, 0, Math.PI * 2); g.fill();
     g.strokeStyle = '#2b2233'; g.lineWidth = 10; g.stroke();
     for (let i = 0; i < 12; i++) {
@@ -121,5 +87,4 @@ export function clockTexture(): CanvasTexture {
     g.lineCap = 'round';
     g.lineWidth = 12; g.beginPath(); g.moveTo(128, 128); g.lineTo(78, 100); g.stroke();
     g.lineWidth = 8; g.beginPath(); g.moveTo(128, 128); g.lineTo(150, 42); g.stroke();
-  });
 }

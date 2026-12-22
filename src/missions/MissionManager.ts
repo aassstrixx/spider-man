@@ -1,6 +1,6 @@
 import {
-  AdditiveBlending, BoxGeometry, CylinderGeometry, DoubleSide, Group, Mesh, MeshBasicMaterial, MeshToonMaterial,
-  OctahedronGeometry, Scene, SphereGeometry, TorusGeometry, Vector3,
+  AdditiveBlending, CylinderGeometry, DoubleSide, Group, Mesh, MeshBasicMaterial,
+  OctahedronGeometry, Scene, TorusGeometry, Vector3,
 } from 'three';
 import type { MissionDef, Step, Line } from './types';
 import type { CombatSystem } from '../combat/CombatSystem';
@@ -10,7 +10,7 @@ import type { Physics } from '../physics/Physics';
 import type { Input } from '../core/Input';
 import type { EffectsManager } from '../fx/EffectsManager';
 import type { AudioManager } from '../audio/AudioManager';
-import { toonGradient } from '../fx/toon';
+import { Townsperson } from '../world/people';
 
 export interface Marker { pos: Vector3; kind: 'goal' | 'side' | 'enemy'; label: string }
 
@@ -27,6 +27,7 @@ export class MissionManager {
   completed = new Set<string>();
   markers: Marker[] = [];
   prompt = '';
+  private townsperson?: Townsperson;
   private objects: Group = new Group();
   private t = 0;
   private sub = 0;
@@ -100,19 +101,11 @@ export class MissionManager {
   }
 
   private person(at: Vector3): Group {
-    const g = new Group();
-    const mat = (c: string) => new MeshToonMaterial({ color: c, gradientMap: toonGradient() });
-    const body = new Mesh(new CylinderGeometry(0.22, 0.28, 0.75, 8), mat('#ff8c42'));
-    body.position.y = 0.95;
-    const head = new Mesh(new SphereGeometry(0.19, 10, 8), mat('#c98f6e'));
-    head.position.y = 1.55;
-    g.add(body, head);
-    for (const x of [-0.13, 0.13]) {
-      const leg = new Mesh(new BoxGeometry(0.16, 0.62, 0.18), mat('#2d2a48'));
-      leg.position.set(x, 0.31, 0);
-      g.add(leg);
-    }
+    this.townsperson ??= new Townsperson(4321);
+    const g = this.townsperson.group;
     g.position.copy(at);
+    g.quaternion.identity();
+    this.townsperson.act('wave', 0);
     this.objects.add(g);
     return g;
   }
@@ -327,6 +320,7 @@ export class MissionManager {
       }
       case 'rescue': {
         const civ = this.civilian!;
+        this.townsperson!.act(this.carrying ? 'carried' : 'wave', this.t);
         if (!this.carrying) {
           this.markers.push({ pos: civ.position.clone().add(new Vector3(0, 2, 0)), kind: 'goal', label: 'Житель' });
           civ.rotation.y = Math.sin(this.t * 5) * 0.4;
@@ -335,8 +329,10 @@ export class MissionManager {
             if (this.input.hit('interact')) { this.carrying = true; this.audio.play('ui'); }
           }
         } else {
-          civ.position.copy(p).add(new Vector3(-Math.sin(this.player.yaw) * 0.35, 0.55, -Math.cos(this.player.yaw) * 0.35));
-          civ.rotation.set(-0.5, this.player.yaw, 0, 'YXZ');
+          // riding on the hero's back, whichever way up the hero happens to be
+          const body = this.player.model.root;
+          civ.quaternion.copy(body.quaternion);
+          civ.position.set(0, 0.07, -0.27).applyQuaternion(body.quaternion).add(body.position);
           this.markers.push({ pos: step.safe.clone().add(new Vector3(0, 2, 0)), kind: 'goal', label: 'Безопасно' });
           if (p.distanceTo(step.safe) < 7 && this.player.mode === 'ground') {
             this.carrying = false;

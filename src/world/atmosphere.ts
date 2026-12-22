@@ -1,6 +1,6 @@
-// Coloured depth layers. Replaces three's flat fog for every material in the game:
-// near towers keep their own colour, the middle distance takes the district's
-// haze (gold towards the sun), and the far city dissolves into the sky behind it.
+// Depth layers of night air. Replaces three's flat fog for every material in the
+// game: near towers keep their own colour, the middle distance takes the haze,
+// and the far city dissolves into the glowing sky behind it.
 import { ShaderChunk } from 'three';
 import { GLSL_PALETTE } from './palette';
 
@@ -43,20 +43,20 @@ ShaderChunk.fog_fragment = /* glsl */`
     #else
       float fn = fogNear, ff = fogFar;
     #endif
-    // warm towards the sun, cooler away from it
-    float t = sunward(ray);
-    vec3 haze = mix(hazeColor(fw), horizonColor(fw), t * t * 0.7);
+    // cool night air, a little warmer towards the last of the dusk
+    float t = duskward(ray);
+    vec3 haze = mix(hazeColor(fw), horizonColor(fw), t * t * 0.45);
     // looking down from height the air is clear; haze gathers along level lines of sight
     float level = 1.0 - smoothstep(0.1, 0.65, abs(ray.y));
     float mid = smoothstep(fn + 40.0, fn + 420.0, dist) * 0.56 * mix(1.0, 0.6, smoothstep(30.0, 190.0, up)) * (0.45 + 0.55 * level);
-    gl_FragColor.rgb = mix(gl_FragColor.rgb, haze * 0.85, mid);
-    // street mist in the district's colour
-    float mist = exp(-up / 18.0) * smoothstep(50.0, 340.0, dist) * 0.3 * level;
-    gl_FragColor.rgb = mix(gl_FragColor.rgb, mix(haze, streetColor(fw), 0.4) * 0.8, mist);
+    gl_FragColor.rgb = mix(gl_FragColor.rgb, haze * 0.8, mid);
+    // the air over the streets catches the glow of the lamps
+    float mist = exp(-up / 18.0) * smoothstep(50.0, 340.0, dist) * 0.24 * level;
+    gl_FragColor.rgb = mix(gl_FragColor.rgb, haze + streetColor(fw) * 0.09, mist);
     // far layer: silhouettes fading into the sky behind them
-    float far = smoothstep(fn + 280.0, ff + 80.0, dist);
+    float far = smoothstep(fn + 380.0, ff + 120.0, dist);
     vec3 behind = skyGradient(normalize(vec3(ray.x, max(ray.y, 0.0) * 0.5 + 0.035, ray.z)), cameraPosition.xz);
-    gl_FragColor.rgb = mix(gl_FragColor.rgb, behind * 0.95, far * 0.9);
+    gl_FragColor.rgb = mix(gl_FragColor.rgb, behind * 0.9, far * 0.85);
   }
 #endif
 `;

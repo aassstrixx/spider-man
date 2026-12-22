@@ -1,7 +1,7 @@
 // Round minimap: the city drawn once from its building footprints, then rotated
 // under the hero so that the camera's forward is always up.
 import type { Vector3 } from 'three';
-import { HALF_X, HALF_Z, RIVER_HALF, BRIDGE_Z, PITCH } from '../world/layout';
+import { HALF_X, HALF_Z, RIVER_HALF, BRIDGE_Z, BRIDGE2_Z, PIERS, PIER_LENGTH, PITCH, ZONES } from '../world/layout';
 
 export interface MapBuilding { x: number; z: number; w: number; d: number; h: number; shape?: number }
 export interface MapMark { pos: Vector3; kind: 'goal' | 'side' | 'enemy' | 'ring'; label: string }
@@ -31,22 +31,29 @@ export class Minimap {
     const c = this.map.getContext('2d');
     if (!c) return;
     const X = (x: number) => (x + HALF_X + PAD) * BAKE, Z = (z: number) => (z + HALF_Z + PAD) * BAKE;
-    c.fillStyle = '#3a2350';
+    c.fillStyle = '#262640';
     c.fillRect(0, 0, this.map.width, this.map.height);
-    // the river, gold under the evening sky, and the bridge across it
-    c.fillStyle = '#c9707e';
+    // the dark river with its piers and two bridges
+    c.fillStyle = '#122a4e';
     c.fillRect(X(-RIVER_HALF), 0, RIVER_HALF * 2 * BAKE, this.map.height);
-    c.fillStyle = '#ffd9a8';
-    c.fillRect(X(-RIVER_HALF - 4), Z(BRIDGE_Z - 6), (RIVER_HALF + 4) * 2 * BAKE, 12 * BAKE);
-    c.fillStyle = '#6a4a78';
+    c.fillStyle = '#8a7260';
+    for (const p of PIERS) c.fillRect(X(p.side > 0 ? RIVER_HALF - 10.5 - PIER_LENGTH : -RIVER_HALF + 10.5), Z(p.z - 4.5), PIER_LENGTH * BAKE, 9 * BAKE);
+    c.fillStyle = '#e8c890';
+    for (const z of [BRIDGE_Z, BRIDGE2_Z]) c.fillRect(X(-RIVER_HALF - 4), Z(z - 6), (RIVER_HALF + 4) * 2 * BAKE, 12 * BAKE);
+    c.fillStyle = '#5a5470';
     for (const s of [-1, 1]) {
       for (let x = RIVER_HALF; x <= HALF_X; x += PITCH) c.fillRect(X(s * x - 5), Z(-HALF_Z), 10 * BAKE, HALF_Z * 2 * BAKE);
       for (let z = -HALF_Z; z <= HALF_Z; z += PITCH) c.fillRect(X(s > 0 ? RIVER_HALF : -HALF_X), Z(z - 5), (HALF_X - RIVER_HALF) * BAKE, 10 * BAKE);
     }
+    // parks and fairgrounds
+    for (const q of ZONES) {
+      c.fillStyle = q.kind === 'park' ? '#24523a' : '#a8603a';
+      c.fillRect(X(q.x0 + 6), Z(q.z0 + 6), (q.x1 - q.x0 - 12) * BAKE, (q.z1 - q.z0 - 12) * BAKE);
+    }
     // taller towers are drawn lighter
     for (const b of [...buildings].sort((a, z) => a.h - z.h)) {
       const k = Math.min(1, Math.max(0, (b.h - 50) / 160));
-      c.fillStyle = `rgb(${Math.round(92 + 163 * k)}, ${Math.round(70 + 118 * k)}, ${Math.round(130 - 8 * k)})`;
+      c.fillStyle = `rgb(${Math.round(78 + 130 * k)}, ${Math.round(76 + 118 * k)}, ${Math.round(112 + 110 * k)})`;
       if (b.shape) { c.beginPath(); c.arc(X(b.x), Z(b.z), (b.w / 2) * BAKE, 0, Math.PI * 2); c.fill(); }
       else c.fillRect(X(b.x - b.w / 2), Z(b.z - b.d / 2), b.w * BAKE, b.d * BAKE);
     }
@@ -64,7 +71,7 @@ export class Minimap {
     c.beginPath();
     c.arc(mid, mid, mid - 3, 0, Math.PI * 2);
     c.clip();
-    c.fillStyle = '#3a2350';
+    c.fillStyle = '#262640';
     c.fillRect(0, 0, SIZE, SIZE);
     c.translate(mid, mid);
     c.rotate(turn);

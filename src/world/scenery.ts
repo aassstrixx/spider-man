@@ -26,16 +26,15 @@ export function lampCones(at: { x: number; y: number; z: number }[]): InstancedM
         vec3 v = cameraPosition - vW;
         float dist = length(v);
         float soft = pow(abs(dot(normalize(vec3(vN.x, 0.0, vN.z)), normalize(vec3(v.x, 0.0, v.z)))), 2.0);
-        float a = soft * pow(max(1.0 - vDown, 0.0), 1.5) * (1.0 - smoothstep(90.0, 320.0, dist)) * smoothstep(1.5, 6.0, dist);
+        float a = soft * pow(max(1.0 - vDown, 0.0), 1.5) * (1.0 - smoothstep(50.0, 170.0, dist)) * smoothstep(1.5, 6.0, dist);
         vec3 col = mix(vec3(1.0, 0.55, 0.18), streetColor(districtW(vW.xz)), 0.5);
-        gl_FragColor = vec4(col * a * 0.16, 1.0);
+        gl_FragColor = vec4(col * a * 0.1, 1.0);
       }`,
   });
   const mesh = new InstancedMesh(geo, mat, at.length);
   const m = new Matrix4();
   at.forEach((p, i) => mesh.setMatrixAt(i, m.makeTranslation(p.x, p.y, p.z)));
   mesh.computeBoundingSphere();
-  mesh.frustumCulled = false;
   return mesh;
 }
 
@@ -105,7 +104,7 @@ export function steam(vents: { x: number; z: number }[], puffs = 6): Mesh {
       varying vec2 vQ; varying float vAge; varying float vDist; varying vec3 vCol;
       void main(){
         float d = 1.0 - smoothstep(0.2, 1.0, length(vQ));
-        float a = d * sin(vAge * 3.1416) * 0.2 * (1.0 - smoothstep(80.0, 220.0, vDist)) * smoothstep(2.0, 8.0, vDist);
+        float a = d * sin(vAge * 3.1416) * 0.14 * (1.0 - smoothstep(80.0, 220.0, vDist)) * smoothstep(2.0, 8.0, vDist);
         if (a < 0.003) discard;
         gl_FragColor = vec4(vCol * 0.55, a);
       }`,

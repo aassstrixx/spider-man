@@ -276,6 +276,11 @@ export class Character {
     if (this.current === next && !o.restart) return;
     const fade = o.fade ?? 0.18;
     next.reset();
+    // one stride hands over to the next in step
+    const strides = ['walk', 'run', 'sprint'];
+    if (this.current && strides.includes(name) && strides.includes(this.currentName)) {
+      next.time = (this.current.time / this.current.getClip().duration) * next.getClip().duration;
+    }
     next.setLoop(o.once ? LoopOnce : LoopRepeat, Infinity);
     next.clampWhenFinished = !!o.once;
     next.setEffectiveWeight(1);
@@ -288,8 +293,18 @@ export class Character {
     this.currentName = name;
   }
 
+  /** bones bent by code on top of the clip, with what the clip had */
+  private bent = new Map<Bone, Quaternion>();
+  private bend(bone: Bone | undefined) {
+    if (bone && !this.bent.has(bone)) this.bent.set(bone, bone.quaternion.clone());
+    return bone;
+  }
+
   update(dt: number) {
     this.uniforms.uTime.value += dt;
+    // the mixer only writes bones whose value changed, so hand them back first
+    for (const [bone, q] of this.bent) bone.quaternion.copy(q);
+    this.bent.clear();
     this.mixer.update(dt);
   }
 
@@ -319,6 +334,7 @@ export class Character {
     // the collarbone lifts first, then the arm is solved relative to it
     const inChest = world.clone().applyQuaternion(shoulder.parent!.getWorldQuaternion(new Quaternion()).invert());
     const lift = clavicle([inChest.x, inChest.y, inChest.z], s);
+    for (const b of [shoulder, upper, fore, hand, this.bones.get(`delt${side}`)]) this.bend(b);
     shoulder.quaternion.slerp(new Quaternion().setFromEuler(new Euler(lift[0], lift[1], lift[2], 'YXZ')), weight);
     shoulder.updateMatrixWorld(true);
     const dir = world.applyQuaternion(shoulder.getWorldQuaternion(new Quaternion()).invert());
@@ -330,7 +346,7 @@ export class Character {
     fore.quaternion.slerp(qf, weight);
     this.bones.get(`delt${side}`)?.quaternion.identity().slerp(upper.quaternion, 0.5);
     hand.quaternion.slerp(new Quaternion(), weight);
-    for (const f of FINGERS) for (const j of [1, 2] as const) this.bones.get(`${f}${j}${side}`)?.quaternion.slerp(fingerQuat(f, j, s, 1.25, 0), weight);
+    for (const f of FINGERS) for (const j of [1, 2] as const) this.bend(this.bones.get(`${f}${j}${side}`))?.quaternion.slerp(fingerQuat(f, j, s, 1.25, 0), weight);
   }
 
   dispose(parent: Object3D) {

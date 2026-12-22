@@ -76,7 +76,7 @@ export class Game {
     this.audio.prepare();
     this.world = new WorldManager(this.scene, this.physics);
     this.env = new Environment(this.scene);
-    this.life = new Life(this.scene);
+    this.life = new Life(this.scene, this.world.city);
     this.fx = new EffectsManager(this.scene);
     this.fx.setQuality(this.settings.data.quality);
     this.post = new PostPipeline(this.renderer);
@@ -91,6 +91,7 @@ export class Game {
       land: (impact) => this.landed(impact),
       zip: () => this.audio.play('zip'),
       trick: () => { this.audio.play('trick'); this.abilities.gain(6); },
+      trickDone: (chain) => { this.abilities.gain(3 + 2 * Math.min(chain, 5)); if (chain > 1) this.ui.notify(`Связка трюков ×${chain}`); },
       splash: (at) => { this.audio.play('splash'); this.fx.burst(at.setY(-2.5), '#bfe6ff', 60, 12, 0.4); this.ui.notify('Вода! Возврат на твёрдую поверхность'); },
       boost: () => { this.audio.play('sling'); this.camera.kick(9); this.camera.impulse(0.12); },
     });
@@ -304,6 +305,7 @@ export class Game {
     this.world.update(h, p.pos);
     this.env.update(p.pos, cam.position);
     this.life.update(h, p.pos);
+    this.audio.surroundings(h, this.life.sound, (x, z) => this.panOf(new Vector3(x, p.pos.y, z)));
     this.silk();
     if (p.mode === 'glide') {
       this.fx.glider((['L', 'R'] as const).map((s) => ({ wrist: p.model.worldPos(`hand${s}`), shoulder: p.model.worldPos(`upperArm${s}`), hip: p.model.worldPos(`thigh${s}`) })));
@@ -367,7 +369,7 @@ export class Game {
     const p = this.player;
     if (p.mode === 'swing' && p.anchor) {
       const hand = p.tetherHand === 'L' ? 0 : 1;
-      const slack = Math.min(1, Math.max(0, (p.anchor.length - p.chest.distanceTo(p.anchor.point) - 0.3) / 3));
+      const slack = Math.min(1, Math.max(0, (p.slack - 0.3) / 3));
       this.fx.tether(hand, p.model.worldPos(`hand${p.tetherHand}`), p.anchor.point, p.anchor.normal, slack);
       this.fx.tether(hand === 0 ? 1 : 0, null, null);
     } else if (p.mode === 'zip') {

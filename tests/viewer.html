@@ -23,6 +23,37 @@ scene.add(new THREE.HemisphereLight(look.sky, look.ground, look.hemi));
 const sunLight = new THREE.DirectionalLight(look.sun, look.power); sunLight.position.set(...look.from); scene.add(sunLight);
 const frames = { full: [0.95, 2.1, 1.3], head: [1.675, 0.36, 0.34], torso: [1.28, 0.75, 0.6], hand: [0.85, 0.3, 0.3], feet: [0.1, 0.36, 0.42], upper: [1.45, 0.9, 0.75] };
 const [cy, hspan, wspan] = frames[q.get('frame') || 'full'];
+// ?sheet=clip,clip:yaw&n=10 draws frame sequences instead: one row per clip, left to right in time
+if (q.get('sheet')) {
+  const rows = q.get('sheet').split(','), cols = +(q.get('n') || 10);
+  const rowH = H / rows.length, unit = rowH / 2.35, cw = W / cols / unit;
+  const cam2 = new THREE.OrthographicCamera(0, W / unit, H / unit, 0, 0.1, 40);
+  cam2.position.set(0, 0, 10);
+  const floor = new THREE.LineBasicMaterial({ color: '#3a2c48' });
+  for (let k = 0; k < rows.length; k++) {
+    const [clip, yaw = q.get('yaw') || '1.57'] = rows[k].split(':');
+    const y = H / unit - (k + 1) * (rowH / unit) + 0.22;
+    scene.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, y, -2), new THREE.Vector3(W / unit, y, -2)]), floor));
+    const label = document.createElement('div');
+    label.textContent = clip;
+    label.style.cssText = `position:absolute;left:4px;top:${k * rowH + 2}px;font:bold 14px sans-serif;color:#fff;text-shadow:0 1px 2px #000`;
+    document.body.appendChild(label);
+    for (let i = 0; i < cols; i++) {
+      const ch = new Character(q.get('m') || 'hero');
+      if (!ch.has(clip)) { console.log('missing clip ' + clip); break; }
+      ch.play(clip, { once: true, fade: 0 });
+      ch.update((i / Math.max(1, cols - (q.get('loop') ? 0 : 1))) * ch.duration(clip) * 0.999);
+      const wrap = new THREE.Group();
+      wrap.add(ch.root);
+      ch.root.rotation.y = +yaw;
+      wrap.position.set((i + 0.5) * cw, y, 0);
+      scene.add(wrap);
+      if (q.get('aim') && /^(swing|line|catch|release)/.test(clip)) { wrap.updateMatrixWorld(true); ch.aimArm('R', ch.worldPos('upperArmR').add(new THREE.Vector3(0, 2, 0)), 1); }
+    }
+  }
+  r.render(scene, cam2); window.done = true;
+  await new Promise(() => {});
+}
 const n = poses.length;
 const cell = Math.max(wspan, hspan * (W / n) / H);
 const span = cell * n;

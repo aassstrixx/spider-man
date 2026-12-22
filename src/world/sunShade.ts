@@ -1,12 +1,12 @@
-// Long evening shadows for the whole city at the cost of one texture read. The sun
-// never moves, so the height below which each spot of ground is in shade is
-// computed once from the building volumes and stored as a small map.
+// Moon shadows for the whole city at the cost of one texture read. The moon never
+// moves, so the height below which each spot of ground is in shade is computed
+// once from the building volumes and stored as a small map.
 import { DataTexture, LinearFilter, RedFormat, UnsignedByteType, Vector4 } from 'three';
 import type { Box } from './layout';
-import { SUN_DIR } from './palette';
+import { MOON_DIR } from './palette';
 
 /** metres per texel, and the half extents of the mapped area */
-const CELL = 3, HX = 1120, HZ = 880;
+const CELL = 4, HX = 1600, HZ = 1280;
 const W = Math.ceil((HX * 2) / CELL), H = Math.ceil((HZ * 2) / CELL);
 
 const data = new Uint8Array(W * H);
@@ -31,7 +31,7 @@ export function bakeSunShade(boxes: Box[]) {
     for (let j = z0; j < z1; j++) for (let i = x0; i < x1; i++) height[j * W + i] = Math.max(height[j * W + i], top);
   }
   // sweep away from the sun: each row inherits the shadow of the row before it
-  const [sx, sy, sz] = SUN_DIR;
+  const [sx, sy, sz] = MOON_DIR;
   const shade = new Float32Array(W * H);
   const step = 1 / Math.abs(sz);                       // cells travelled per row
   const shift = sx * step, drop = (sy / Math.hypot(sx, sz)) * Math.hypot(shift, 1) * CELL;
@@ -52,7 +52,7 @@ export function bakeSunShade(boxes: Box[]) {
   texture.needsUpdate = true;
 }
 
-/** `sunReach(p)` is 1 where the sun can see the world point p, 0 in shadow */
+/** `sunReach(p)` is 1 where the moon can see the world point p, 0 in shadow */
 export const GLSL_SHADE = `
 #ifndef SUN_SHADE
 #define SUN_SHADE
