@@ -12,7 +12,6 @@ import type { AbilitySystem } from '../abilities/AbilitySystem';
 interface Pending { t: number; fn: () => void }
 interface Shot { mesh: Mesh; vel: Vector3; life: number; damage: number }
 
-const WORDS = ['БАМ!', 'ХРЯСЬ!', 'БУМ!', 'ШМЯК!', 'КРАК!'];
 
 export class CombatSystem implements EnemyWorld {
   enemies: Enemy[] = [];
@@ -171,13 +170,12 @@ export class CombatSystem implements EnemyWorld {
     if (this.counter > 0) { damage *= 2; if (kind === 'light') kind = 'heavy'; this.counter = 0; }
     const wasAlive = e.alive;
     const dealt = e.hit(damage, kind, this.player.pos, this);
-    if (dealt <= 0) { this.fx.word('МИМО', e.centre, '#8ad8ff', 0.7); return false; }
+    if (dealt <= 0) return false;
     this.combo++;
     this.comboClock = 3;
     this.abilities.gain(4);
     this.audio.play(kind === 'light' ? 'punch' : 'hit');
     this.fx.burst(e.centre, kind === 'stun' ? '#ffd257' : '#fff1c9', kind === 'light' ? 10 : 24, 7, 0.14, 6, 0.35);
-    if (this.combo % 3 === 0 || kind !== 'light') this.fx.word(WORDS[(Math.random() * WORDS.length) | 0], e.centre, kind === 'stun' ? '#ffd23f' : '#ff4f87', kind === 'light' ? 0.75 : 1);
     this.camera.impulse(kind === 'light' ? 0.06 : 0.16);
     this.freeze = Math.max(this.freeze, kind === 'light' ? 0.035 : 0.07);
     if (wasAlive && !e.alive) this.defeated(e);
@@ -273,7 +271,6 @@ export class CombatSystem implements EnemyWorld {
     if (threat || incoming) {
       this.slowmo = 0.7;
       this.counter = 1.6;
-      this.fx.word('КОНТРА!', p.chest, '#7dffe0', 0.9);
     }
   }
 
@@ -301,7 +298,6 @@ export class CombatSystem implements EnemyWorld {
       this.freeze = 0.35;
       this.flash = 0.5;
       this.audio.play('hit');
-      this.fx.word('ФИНАЛ!', e.centre, '#ffd23f', 1.4);
       this.fx.burst(e.centre, '#ffd257', 60, 12, 0.2);
     });
     return true;

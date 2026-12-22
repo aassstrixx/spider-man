@@ -22,18 +22,10 @@ export function billboardTexture(i: number): CanvasTexture {
   const g = c.getContext('2d')!;
   const [a, b, bg, fg, sub] = ADS[i % ADS.length];
   g.fillStyle = bg; g.fillRect(0, 0, 512, 256);
-  // halftone sweep and a burst shape for a printed-poster feel
-  g.fillStyle = fg; g.globalAlpha = 0.22;
-  for (let y = 0; y < 256; y += 14) for (let x = (y / 14) % 2 ? 7 : 0; x < 512; x += 14) {
-    g.beginPath(); g.arc(x, y, Math.max(0.5, (x / 512) * 6), 0, Math.PI * 2); g.fill();
-  }
-  g.beginPath();
-  for (let k = 0; k < 24; k++) {
-    const r = k % 2 ? 60 : 140, t = (k / 24) * Math.PI * 2;
-    g.lineTo(400 + Math.cos(t) * r, 70 + Math.sin(t) * r);
-  }
-  g.fill();
-  g.globalAlpha = 1;
+  const shade = g.createLinearGradient(0, 0, 512, 256);
+  shade.addColorStop(0, 'rgba(255,255,255,0.18)');
+  shade.addColorStop(1, 'rgba(0,0,0,0.28)');
+  g.fillStyle = shade; g.fillRect(0, 0, 512, 256);
   g.textBaseline = 'alphabetic';
   g.font = '900 92px system-ui, sans-serif';
   g.lineWidth = 12; g.strokeStyle = bg; g.fillStyle = fg;
@@ -51,4 +43,64 @@ export function billboardTexture(i: number): CanvasTexture {
   t.colorSpace = SRGBColorSpace;
   t.anisotropy = 4;
   return t;
+}
+
+const SHOPS = ['DELI · 24H', 'PIZZA', 'BODEGA LUNA', 'LAUNDROMAT', 'PHARMACY', 'BOOKS', 'BARBER SHOP', 'RECORDS',
+  'BAGELS', 'FLOWERS', 'NOODLE BAR', 'HARDWARE', 'CAFÉ VERDE', 'SNEAKERS', 'BAKERY', 'TATTOO'];
+const SIGN_COLORS: [string, string][] = [['#a8262f', '#ffe9b0'], ['#14413d', '#aef5dc'], ['#1d2450', '#ffd257'], ['#f0e6cf', '#8c2f3c'], ['#2a1c3c', '#ff7fb0'], ['#e59a28', '#2b1a12']];
+const NEON = ['HOTEL', 'JAZZ', 'DINER', 'CINEMA', 'ARCADE', 'RAMEN', 'THEATRE', 'LIQUOR'];
+export const SHOP_COUNT = SHOPS.length;
+export const NEON_COUNT = NEON.length;
+
+function canvasTexture(w: number, h: number, draw: (g: CanvasRenderingContext2D) => void): CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  draw(c.getContext('2d')!);
+  const t = new CanvasTexture(c);
+  t.colorSpace = SRGBColorSpace;
+  t.anisotropy = 4;
+  return t;
+}
+
+/** painted board above a shop window */
+export function shopTexture(i: number): CanvasTexture {
+  return canvasTexture(320, 64, (g) => {
+    const [bg, fg] = SIGN_COLORS[i % SIGN_COLORS.length];
+    g.fillStyle = bg; g.fillRect(0, 0, 320, 64);
+    g.strokeStyle = fg; g.lineWidth = 3; g.strokeRect(5, 5, 310, 54);
+    g.fillStyle = fg;
+    g.font = `800 34px ${i % 2 ? 'Georgia, serif' : 'system-ui, sans-serif'}`;
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText(SHOPS[i % SHOPS.length], 160, 34, 290);
+  });
+}
+
+/** vertical neon sign with stacked letters */
+export function neonTexture(i: number): CanvasTexture {
+  return canvasTexture(96, 384, (g) => {
+    const color = ['#ff5d8f', '#4dffe0', '#ffd257', '#b98cff'][i % 4];
+    g.fillStyle = '#171128'; g.fillRect(0, 0, 96, 384);
+    g.strokeStyle = color; g.lineWidth = 5; g.strokeRect(6, 6, 84, 372);
+    g.fillStyle = color; g.shadowColor = color; g.shadowBlur = 14;
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    const letters = [...NEON[i % NEON.length]];
+    const step = 350 / letters.length;
+    g.font = `900 ${Math.min(52, step)}px system-ui, sans-serif`;
+    letters.forEach((ch, k) => g.fillText(ch, 48, 17 + step * (k + 0.5)));
+  });
+}
+
+export function clockTexture(): CanvasTexture {
+  return canvasTexture(256, 256, (g) => {
+    g.fillStyle = '#f6ecd4'; g.beginPath(); g.arc(128, 128, 124, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = '#2b2233'; g.lineWidth = 10; g.stroke();
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2;
+      g.lineWidth = i % 3 ? 5 : 10;
+      g.beginPath(); g.moveTo(128 + Math.sin(a) * 96, 128 - Math.cos(a) * 96); g.lineTo(128 + Math.sin(a) * 114, 128 - Math.cos(a) * 114); g.stroke();
+    }
+    g.lineCap = 'round';
+    g.lineWidth = 12; g.beginPath(); g.moveTo(128, 128); g.lineTo(78, 100); g.stroke();
+    g.lineWidth = 8; g.beginPath(); g.moveTo(128, 128); g.lineTo(150, 42); g.stroke();
+  });
 }

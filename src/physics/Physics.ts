@@ -27,6 +27,10 @@ export class Physics {
   }
 
   /** static box given by centre and full size; optional rotation about Z (ramps) */
+  addCylinder(x: number, y: number, z: number, radius: number, h: number) {
+    return this.world.createCollider(RAPIER.ColliderDesc.cylinder(h / 2, radius).setTranslation(x, y, z));
+  }
+
   addBox(x: number, y: number, z: number, w: number, h: number, d: number, rotZ = 0) {
     const desc = RAPIER.ColliderDesc.cuboid(w / 2, h / 2, d / 2).setTranslation(x, y, z);
     if (rotZ) desc.setRotation({ x: 0, y: 0, z: Math.sin(rotZ / 2), w: Math.cos(rotZ / 2) });

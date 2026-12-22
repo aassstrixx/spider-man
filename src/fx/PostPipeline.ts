@@ -1,7 +1,6 @@
-// One composite pass gives the game its printed-poster look: ink outlines from
-// depth, hatching in the shadows, paper grain, speed lines and print misalignment.
+// Composite pass: soft bloom, a cinematic colour grade and the few gameplay overlays.
 import {
-  Color, DepthTexture, HalfFloatType, LinearFilter, Mesh, OrthographicCamera, PlaneGeometry, Scene,
+  Color, HalfFloatType, LinearFilter, Mesh, OrthographicCamera, PlaneGeometry, Scene,
   ShaderMaterial, Vector2, WebGLRenderTarget, type PerspectiveCamera, type WebGLRenderer,
 } from 'three';
 import type { Quality } from '../core/Settings';
@@ -17,10 +16,9 @@ export class PostPipeline {
   private quadCam = new OrthographicCamera(-1, 1, 1, -1, 0, 1);
   private bloom = true;
   readonly uniforms = {
-    tColor: { value: null as unknown }, tDepth: { value: null as unknown }, tBloom: { value: null as unknown },
-    uRes: { value: new Vector2(1, 1) }, uNear: { value: 0.1 }, uFar: { value: 2600 }, uTime: { value: 0 },
-    uSpeed: { value: 0 }, uFlash: { value: 0 }, uFlashColor: { value: new Color('#ffffff') }, uBloom: { value: 0.7 },
-    uInk: { value: 1 }, uCamo: { value: 0 }, uCamoCentre: { value: new Vector2(0.5, 0.45) }, uFreeze: { value: 0 }, uDanger: { value: 0 },
+    tColor: { value: null as unknown }, tBloom: { value: null as unknown },
+    uRes: { value: new Vector2(1, 1) }, uTime: { value: 0 }, uFlash: { value: 0 }, uFlashColor: { value: new Color('#ffffff') },
+    uBloom: { value: 0.7 }, uCamo: { value: 0 }, uCamoCentre: { value: new Vector2(0.5, 0.45) }, uDanger: { value: 0 },
   };
   private composite: ShaderMaterial;
   private bright: ShaderMaterial;
@@ -28,13 +26,12 @@ export class PostPipeline {
 
   constructor(private renderer: WebGLRenderer) {
     this.target = new WebGLRenderTarget(2, 2, { type: HalfFloatType, samples: 4 });
-    this.target.depthTexture = new DepthTexture(2, 2);
     const small = () => new WebGLRenderTarget(2, 2, { type: HalfFloatType, minFilter: LinearFilter, magFilter: LinearFilter, depthBuffer: false });
     this.blurA = small();
     this.blurB = small();
     this.bright = new ShaderMaterial({
       uniforms: { tColor: { value: null } }, vertexShader: VERT, depthTest: false,
-      fragmentShader: 'uniform sampler2D tColor; varying vec2 vUv; void main(){ vec3 c = texture2D(tColor, vUv).rgb; float l = max(c.r, max(c.g, c.b)); gl_FragColor = vec4(c * smoothstep(0.82, 1.3, l), 1.0); }',
+      fragmentShader: 'uniform sampler2D tColor; varying vec2 vUv; void main(){ vec3 c = texture2D(tColor, vUv).rgb; float l = max(c.r, max(c.g, c.b)); gl_FragColor = vec4(c * smoothstep(0.8, 1.3, l), 1.0); }',
     });
     this.blur = new ShaderMaterial({
       uniforms: { tColor: { value: null }, uDir: { value: new Vector2() } }, vertexShader: VERT, depthTest: false,
@@ -47,12 +44,10 @@ export class PostPipeline {
     this.composite = new ShaderMaterial({
       uniforms: this.uniforms, vertexShader: VERT, depthTest: false, depthWrite: false,
       fragmentShader: `
-        uniform sampler2D tColor; uniform sampler2D tDepth; uniform sampler2D tBloom; uniform vec2 uRes;
-        uniform float uNear, uFar, uTime, uSpeed, uFlash, uBloom, uInk, uCamo, uFreeze, uDanger;
+        uniform sampler2D tColor; uniform sampler2D tBloom; uniform vec2 uRes;
+        uniform float uTime, uFlash, uBloom, uCamo, uDanger;
         uniform vec3 uFlashColor; uniform vec2 uCamoCentre;
         varying vec2 vUv;
-        float h(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
-        float lin(vec2 uv){ float d = texture2D(tDepth, uv).x; return (uNear * uFar) / (uFar - d * (uFar - uNear)); }
         void main(){
           vec2 uv = vUv;
           vec2 centre = uv - 0.5;
@@ -63,51 +58,16 @@ export class PostPipeline {
             float m = smoothstep(0.2, 0.02, length(q * vec2(1.6, 1.0))) * uCamo;
             uv += vec2(sin(uv.y * 130.0 + uTime * 9.0), cos(uv.x * 90.0 + uTime * 7.0)) * 0.006 * m;
           }
-          // misregistration: colour plates drift apart towards the edges at speed
-          vec2 off = centre * (uSpeed * 0.011 + uFreeze * 0.006) * dot(centre, centre) * 4.0;
-          vec3 col = vec3(texture2D(tColor, uv - off).r, texture2D(tColor, uv).g, texture2D(tColor, uv + off).b);
-
-          // ink outlines from depth discontinuities
-          vec2 px = 1.25 / uRes * max(1.0, uRes.y / 900.0);
-          float d = lin(uv);
-          float l = lin(uv - vec2(px.x, 0.0)), r = lin(uv + vec2(px.x, 0.0)), t = lin(uv + vec2(0.0, px.y)), b = lin(uv - vec2(0.0, px.y));
-          float lap = abs(l + r - 2.0 * d) + abs(t + b - 2.0 * d);
-          float edge = smoothstep(0.035, 0.09, lap / d) * (1.0 - smoothstep(180.0, 520.0, d)) * uInk;
-          col = mix(col, vec3(0.035, 0.02, 0.09), edge * 0.9);
-
-          col += texture2D(tBloom, uv).rgb * uBloom;
-
-          // shadows: diagonal hatching deepening into crossed lines
+          vec3 col = texture2D(tColor, uv).rgb + texture2D(tBloom, uv).rgb * uBloom;
+          // grade: cool violet shadows against warm highlights
           float lum = dot(col, vec3(0.299, 0.587, 0.114));
-          vec2 fc = gl_FragCoord.xy;
-          float near = 1.0 - smoothstep(60.0, 260.0, d);
-          float h1 = step(0.72, fract((fc.x + fc.y) / 7.0));
-          float h2 = step(0.72, fract((fc.x - fc.y) / 7.0));
-          col *= 1.0 - near * (h1 * (1.0 - smoothstep(0.03, 0.11, lum)) * 0.3 + h2 * (1.0 - smoothstep(0.01, 0.04, lum)) * 0.25);
-          // halftone dots in the mid-tones
-          vec2 cell = fract(mat2(0.966, -0.259, 0.259, 0.966) * fc / 6.0) - 0.5;
-          float dotm = 1.0 - smoothstep(0.2, 0.34, length(cell));
-          col *= 1.0 + (dotm - 0.25) * 0.16 * smoothstep(0.08, 0.25, lum) * (1.0 - smoothstep(0.45, 0.7, lum));
-
-          // speed lines
-          if (uSpeed > 0.02) {
-            float ang = atan(centre.y, centre.x * aspect);
-            float seg = floor(ang * 38.0);
-            float flick = h(vec2(seg, floor(uTime * 14.0)));
-            float rad = length(centre * vec2(aspect, 1.0));
-            float line = step(0.9, flick) * step(abs(fract(ang * 38.0) - 0.5), 0.12 * smoothstep(0.35, 0.9, rad));
-            col = mix(col, vec3(1.0, 0.96, 0.9), line * smoothstep(0.42, 0.8, rad) * uSpeed * 0.7);
-          }
-          // paper grain, vignette, hit flash, danger tint, freeze frame
-          col *= 0.965 + 0.07 * h(floor(fc / 1.5) + fract(uTime * 3.0) * 17.0);
+          col = mix(col, col * vec3(0.9, 0.93, 1.16) + vec3(0.004, 0.003, 0.016), 1.0 - smoothstep(0.0, 0.3, lum));
+          col *= mix(vec3(1.0), vec3(1.07, 1.0, 0.92), smoothstep(0.25, 0.8, lum));
+          lum = dot(col, vec3(0.299, 0.587, 0.114));
+          col = max(mix(vec3(lum), col, 1.14), 0.0);
           float vig = smoothstep(1.05, 0.35, length(centre));
-          col *= mix(0.74, 1.0, vig);
+          col *= mix(0.82, 1.0, vig);
           col = mix(col, vec3(0.75, 0.04, 0.16), uDanger * (1.0 - vig) * 0.8);
-          if (uFreeze > 0.0) {
-            float g = dot(col, vec3(0.299, 0.587, 0.114));
-            vec3 poster = mix(vec3(0.09, 0.03, 0.24), vec3(1.0, 0.82, 0.55), floor(sqrt(g) * 4.0 + dotm * 0.6) / 4.0);
-            col = mix(col, poster, uFreeze * 0.75);
-          }
           col = mix(col, uFlashColor, uFlash);
           gl_FragColor = vec4(col, 1.0);
           #include <colorspace_fragment>
@@ -156,11 +116,8 @@ export class PostPipeline {
     }
     const u = this.uniforms;
     u.tColor.value = this.target.texture;
-    u.tDepth.value = this.target.depthTexture;
     u.tBloom.value = this.blurA.texture;
-    u.uBloom.value = this.bloom ? 0.75 : 0;
-    u.uNear.value = camera.near;
-    u.uFar.value = camera.far;
+    u.uBloom.value = this.bloom ? 0.85 : 0;
     this.pass(this.composite, null);
   }
 }

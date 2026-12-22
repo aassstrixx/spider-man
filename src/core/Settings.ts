@@ -1,9 +1,7 @@
 export type Quality = 'low' | 'medium' | 'high';
-export type TimeOfDay = 'auto' | 'dawn' | 'day' | 'sunset' | 'night';
 
 export interface SettingsData {
   quality: Quality;
-  time: TimeOfDay;
   sensitivity: number;
   invertY: boolean;
   music: number;
@@ -19,7 +17,7 @@ export const DEFAULT_BINDINGS: Record<string, string> = {
 
 const KEY = 'broken-dimension.settings.v1';
 const DEFAULTS: SettingsData = {
-  quality: 'medium', time: 'sunset', sensitivity: 1, invertY: false, music: 0.5, sfx: 0.8,
+  quality: 'medium', sensitivity: 1, invertY: false, music: 0.5, sfx: 0.8,
   bindings: { ...DEFAULT_BINDINGS },
 };
 

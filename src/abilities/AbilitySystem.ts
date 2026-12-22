@@ -74,7 +74,6 @@ export class AbilitySystem {
       const end = at.clone().add(new Vector3(Math.cos(a) * 9, Math.random() * 2 - 1, Math.sin(a) * 9));
       this.fx.bolt(() => this.player.chest, () => end, i % 2 ? '#a98bff' : '#ffd257', 0.45, 0.5);
     }
-    this.fx.word('БДЫЩ!', at, '#a98bff', 1.5);
     this.camera.impulse(0.25);
     this.combat.areaHit(this.player.pos, 10, 45, 'stun');
   }

@@ -1,7 +1,7 @@
 import {
-  AdditiveBlending, BufferAttribute, BufferGeometry, CanvasTexture, Color, CylinderGeometry, DoubleSide,
+  AdditiveBlending, BufferAttribute, BufferGeometry, Color, CylinderGeometry, DoubleSide,
   DynamicDrawUsage, Line, LineBasicMaterial, LineSegments, Mesh, MeshBasicMaterial, Points, RingGeometry, Scene,
-  ShaderMaterial, Sprite, SpriteMaterial, SRGBColorSpace, Vector3,
+  ShaderMaterial, Vector3,
 } from 'three';
 import { UP } from '../core/math';
 
@@ -21,8 +21,6 @@ export class EffectsManager {
   private grav = new Float32Array(MAX);
   private head = 0;
   private points: Points;
-  private words: { s: Sprite; t: number; dur: number; scale: number }[] = [];
-  private wordCache = new Map<string, CanvasTexture>();
   private rings: { m: Mesh; t: number; dur: number; radius: number }[] = [];
   private bolts: { line: LineSegments; t: number; from: () => Vector3; to: () => Vector3; jitter: number }[] = [];
   private tetherCore: Mesh;
@@ -74,39 +72,6 @@ export class EffectsManager {
     }
   }
 
-  /** comic-book onomatopoeia */
-  word(text: string, at: Vector3, color = '#ffd23f', scale = 1) {
-    const key = text + color;
-    let tex = this.wordCache.get(key);
-    if (!tex) {
-      const c = document.createElement('canvas');
-      c.width = 512; c.height = 256;
-      const x = c.getContext('2d')!;
-      x.translate(256, 128);
-      x.fillStyle = '#fff6dd'; x.strokeStyle = '#17112e'; x.lineWidth = 10;
-      x.beginPath();
-      for (let i = 0; i < 26; i++) {
-        const r = i % 2 ? 0.66 : 0.95 + ((i * 37) % 10) / 60, a = (i / 26) * Math.PI * 2;
-        x.lineTo(Math.cos(a) * 240 * r, Math.sin(a) * 118 * r);
-      }
-      x.closePath(); x.fill(); x.stroke();
-      x.rotate(-0.09);
-      x.font = 'italic 900 86px system-ui, sans-serif';
-      x.textAlign = 'center'; x.textBaseline = 'middle';
-      const squeeze = Math.min(1, 360 / x.measureText(text).width);
-      x.scale(squeeze, 1);
-      x.lineWidth = 18; x.strokeText(text, 0, 4);
-      x.fillStyle = color; x.fillText(text, 0, 4);
-      tex = new CanvasTexture(c);
-      tex.colorSpace = SRGBColorSpace;
-      this.wordCache.set(key, tex);
-    }
-    const s = new Sprite(new SpriteMaterial({ map: tex, depthTest: false, transparent: true }));
-    s.position.copy(at).add(new Vector3((Math.random() - 0.5) * 0.8, 0.6, (Math.random() - 0.5) * 0.8));
-    s.renderOrder = 10;
-    this.scene.add(s);
-    this.words.push({ s, t: 0, dur: 0.6, scale: 1.7 * scale });
-  }
 
   ring(at: Vector3, color: string, radius: number, dur = 0.45) {
     const m = new Mesh(new RingGeometry(0.85, 1, 40).rotateX(-Math.PI / 2), new MeshBasicMaterial({ color, transparent: true, side: DoubleSide, depthWrite: false }));
@@ -192,15 +157,6 @@ export class EffectsManager {
     }
     for (const n of ['position', 'color', 'size']) this.points.geometry.attributes[n].needsUpdate = true;
 
-    this.words = this.words.filter((w) => {
-      w.t += dt;
-      const u = w.t / w.dur;
-      const pop = u < 0.18 ? u / 0.18 * 1.15 : u < 0.3 ? 1.15 - (u - 0.18) : 1;
-      w.s.scale.set(2 * w.scale * pop, w.scale * pop, 1);
-      w.s.material.opacity = u > 0.75 ? 1 - (u - 0.75) * 4 : 1;
-      if (u >= 1) { this.scene.remove(w.s); w.s.material.dispose(); return false; }
-      return true;
-    });
     this.rings = this.rings.filter((r) => {
       r.t += dt;
       const u = r.t / r.dur;

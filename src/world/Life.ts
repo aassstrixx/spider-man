@@ -1,25 +1,10 @@
 import {
-  BoxGeometry, BufferAttribute, BufferGeometry, Color, CylinderGeometry, InstancedMesh, Matrix4, MeshToonMaterial,
-  Quaternion, Scene, SphereGeometry, Vector3,
+  CapsuleGeometry, Color, InstancedMesh, Matrix4, MeshToonMaterial, Quaternion, Scene, SphereGeometry, Vector3,
 } from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { toonGradient } from '../fx/toon';
 import { HALF_X, HALF_Z, PITCH, RIVER_HALF, STREET } from './layout';
 import { rng } from '../core/math';
-
-/** vertex shade: 1 = takes the instance colour, other values are fixed tones */
-function shaded(parts: [BufferGeometry, string][]): BufferGeometry {
-  return mergeGeometries(parts.map(([g, hex]) => {
-    const n = g.toNonIndexed();
-    n.deleteAttribute('uv');
-    const c = new Color(hex);
-    const col = new Float32Array(n.attributes.position.count * 3);
-    for (let i = 0; i < col.length; i += 3) col.set([c.r, c.g, c.b], i);
-    n.setAttribute('color', new BufferAttribute(col, 3));
-    return n;
-  }))!;
-}
-const box = (w: number, h: number, d: number, x = 0, y = 0, z = 0) => new BoxGeometry(w, h, d).translate(x, y, z);
+import { box, cyl, paint, sedanBody, wheels } from './vehicles';
 
 interface Mover { line: number; axis: 'x' | 'z'; dir: 1 | -1; t: number; speed: number; lane: number; phase: number }
 
@@ -38,23 +23,18 @@ export class Life {
 
   constructor(scene: Scene) {
     const mat = new MeshToonMaterial({ vertexColors: true, gradientMap: toonGradient() });
-    const car = shaded([
-      [box(2, 0.62, 4.3, 0, 0.72, 0), '#ffffff'], [box(1.84, 0.56, 2.2, 0, 1.3, -0.25), '#ffffff'],
-      [box(1.87, 0.4, 2.0, 0, 1.3, -0.25), '#223354'], [box(1.7, 0.42, 2.24, 0, 1.3, -0.25), '#223354'],
-      [box(0.45, 0.18, 0.06, 0.65, 0.78, 2.16), '#fff6c8'], [box(0.45, 0.18, 0.06, -0.65, 0.78, 2.16), '#fff6c8'],
-      [box(0.45, 0.16, 0.06, 0.65, 0.8, -2.16), '#ff3148'], [box(0.45, 0.16, 0.06, -0.65, 0.8, -2.16), '#ff3148'],
-      [box(0.9, 0.2, 0.3, 0, 1.68, -0.25), '#fff2b0'],
+    const car = paint([...sedanBody(), [box(0.9, 0.2, 0.3, 0, 1.78, -0.3), '#fff2b0']]);
+    const person = paint([
+      [new CapsuleGeometry(0.22, 0.4, 4, 10).scale(1, 1, 0.72).translate(0, 1.18, 0), '#ffffff'],
+      [new SphereGeometry(0.155, 12, 10).translate(0, 1.7, 0), '#c98f6e'],
+      [new SphereGeometry(0.17, 12, 8, 0, Math.PI * 2, 0, Math.PI / 1.7).rotateX(-0.25).translate(0, 1.72, -0.012), '#2b2030'],
+      [cyl(0.065, 0.075, 0.1, 0, 1.55, 0, 8), '#c98f6e'],
+      [new CapsuleGeometry(0.065, 0.5, 3, 8).rotateZ(0.12).translate(0.3, 1.1, 0), '#ffffff'],
+      [new CapsuleGeometry(0.065, 0.5, 3, 8).rotateZ(-0.12).translate(-0.3, 1.1, 0), '#ffffff'],
     ]);
-    const wheelParts: [BufferGeometry, string][] = [];
-    for (const x of [-0.95, 0.95]) for (const z of [-1.35, 1.35]) wheelParts.push([new CylinderGeometry(0.4, 0.4, 0.3, 10).rotateZ(Math.PI / 2).translate(x, 0.4, z), '#15131f']);
-    const person = shaded([
-      [box(0.46, 0.66, 0.28, 0, 1.16, 0), '#ffffff'], [new SphereGeometry(0.17, 8, 6).translate(0, 1.68, 0), '#c98f6e'],
-      [new SphereGeometry(0.18, 8, 4, 0, Math.PI * 2, 0, Math.PI / 2).translate(0, 1.71, -0.01), '#2b2030'],
-      [box(0.12, 0.62, 0.14, 0.31, 1.16, 0), '#ffffff'], [box(0.12, 0.62, 0.14, -0.31, 1.16, 0), '#ffffff'],
-    ]);
-    const leg = shaded([[box(0.16, 0.84, 0.18, 0, -0.42, 0), '#2d2a48']]);
+    const leg = paint([[new CapsuleGeometry(0.085, 0.64, 3, 8).translate(0, -0.4, 0), '#2d2a48'], [box(0.17, 0.1, 0.3, 0, -0.81, 0.06), '#17141f']]);
     this.cars = new InstancedMesh(car, mat, 90);
-    this.wheels = new InstancedMesh(shaded(wheelParts), mat, 90);
+    this.wheels = new InstancedMesh(paint(wheels(1.4, -1.4)), mat, 90);
     this.people = new InstancedMesh(person, mat, 140);
     this.legs = new InstancedMesh(leg, mat, 280);
     for (const m of [this.cars, this.wheels, this.people, this.legs]) { m.frustumCulled = false; scene.add(m); }

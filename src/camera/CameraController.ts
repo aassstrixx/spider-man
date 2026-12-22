@@ -13,6 +13,7 @@ export class CameraController {
   yaw = 0;
   pitch = 0.12;
   private dist = 6;
+  private lift = 0;
   private focus = new Vector3();
   private idle = 0;
   private shake = 0;
@@ -108,8 +109,12 @@ export class CameraController {
     if (this.combat) want = 8;
     this.dist += (want - this.dist) * damp(3, dt);
 
-    const cp = Math.cos(this.pitch);
-    const dir = new Vector3(Math.sin(this.yaw) * cp, -Math.sin(this.pitch), Math.cos(this.yaw) * cp);
+    const direction = (pitch: number) => new Vector3(Math.sin(this.yaw) * Math.cos(pitch), -Math.sin(pitch), Math.cos(this.yaw) * Math.cos(pitch));
+    let lift = 0;
+    const probeFrom = player.pos.clone().add(new Vector3(0, 1.8, 0));
+    while (lift < 1.0 && this.physics.raycast(probeFrom, direction(this.pitch + lift).negate(), 3)) lift += 0.25;
+    this.lift += (lift - this.lift) * damp(6, dt);
+    const dir = direction(Math.min(1.35, this.pitch + this.lift));
     const right = new Vector3(-Math.cos(this.yaw), 0, Math.sin(this.yaw));
     const pivot = this.focus.clone().addScaledVector(right, mode === 'ground' && !this.combat ? 0.55 : 0.2);
     pivot.y += 0.25 - this.dip;

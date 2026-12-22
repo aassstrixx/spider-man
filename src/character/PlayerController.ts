@@ -70,7 +70,7 @@ export class PlayerController {
     this.mode = 'ground';
     this.anchor = null;
     this.action = null;
-    this.perched = true;
+    this.perched = false;
     this.visualQ.setFromAxisAngle(UP, yaw);
   }
 

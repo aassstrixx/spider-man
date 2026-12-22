@@ -1,180 +1,160 @@
 import {
-  BoxGeometry, BufferGeometry, Color, ConeGeometry, CylinderGeometry, DynamicDrawUsage, Group, IcosahedronGeometry,
+  BoxGeometry, BufferGeometry, CanvasTexture, Color, CylinderGeometry, DoubleSide, FrontSide, Group,
   InstancedBufferAttribute, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, MeshToonMaterial, PlaneGeometry,
-  Quaternion, SphereGeometry, Vector3, type Material, type Scene,
+  Quaternion, SphereGeometry, Vector3, type Material, type Scene, type Side,
 } from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Physics } from '../physics/Physics';
+import { rng } from '../core/math';
 import { toonGradient } from '../fx/toon';
 import { facadeMaterial, groundMaterial, waterMaterial, worldUniforms } from './materials';
-import { billboardTexture, AD_COUNT } from './textures';
+import { billboardTexture, shopTexture, neonTexture, clockTexture, AD_COUNT, SHOP_COUNT, NEON_COUNT } from './textures';
+import { propStyles, signPlane } from './props';
+import { box, cyl, paint } from './vehicles';
 import {
   BRIDGE_Y, BRIDGE_Z, HALF_X, HALF_Z, PITCH, RAIL_X, RAIL_Y, RIVER_HALF, STREET, generateCity,
-  type City, type Prop, type Sector,
+  type Box, type City, type Prop, type PropKind, type Sector,
 } from './layout';
 
-/** merge coloured primitives into one vertex-coloured geometry */
-function paint(parts: [BufferGeometry, string][]): BufferGeometry {
-  const geos = parts.map(([g, hex]) => {
-    const n = g.index ? g.toNonIndexed() : g;
-    const c = new Color(hex);
-    const col = new Float32Array(n.attributes.position.count * 3);
-    for (let i = 0; i < col.length; i += 3) col.set([c.r, c.g, c.b], i);
-    n.setAttribute('color', new InstancedBufferAttribute(col, 3).clone());
-    n.deleteAttribute('uv');
-    return n;
-  });
-  return mergeGeometries(geos)!;
-}
-const box = (w: number, h: number, d: number, x = 0, y = 0, z = 0) => new BoxGeometry(w, h, d).translate(x, y, z);
-const cyl = (rt: number, rb: number, h: number, x = 0, y = 0, z = 0, seg = 10) => new CylinderGeometry(rt, rb, h, seg).translate(x, y, z);
+interface SectorView { sector: Sector; base: InstancedMesh[]; detail: Group | null }
 
-function propGeometries(): Record<string, BufferGeometry> {
-  const legs: [BufferGeometry, string][] = [];
-  for (const x of [-1.6, 1.6]) for (const z of [-1.6, 1.6]) legs.push([box(0.22, 3, 0.22, x, 1.5, z), '#2b2530']);
-  const escape: [BufferGeometry, string][] = [];
-  // fire escape is authored 1 unit tall and stretched to the building height
-  for (let i = 1; i <= 5; i++) {
-    const y = i / 6;
-    escape.push([box(4.6, 0.006, 1.2, 0, y, 0.6), '#262130'], [box(4.6, 0.003, 0.06, 0, y + 0.05, 1.18), '#262130']);
-    for (let k = -2; k <= 2; k++) escape.push([box(0.05, 0.05, 0.05, k * 1.12, y + 0.025, 1.18), '#262130']);
-    escape.push([new BoxGeometry(0.5, 0.19, 0.08).applyMatrix4(new Matrix4().makeShear(0, 0, 14 * (i % 2 ? 1 : -1), 0, 0, 0)).translate(0, y - 0.083, 0.75), '#3a3344']);
-  }
-  return {
-    water: paint([...legs, [cyl(2.3, 2.3, 4.2, 0, 5.1, 0, 14), '#8a5a3c'], [cyl(2.34, 2.34, 0.18, 0, 4.2, 0, 14), '#2b2530'],
-      [cyl(2.34, 2.34, 0.18, 0, 6.2, 0, 14), '#2b2530'], [new ConeGeometry(2.55, 1.5, 14).translate(0, 7.95, 0), '#3f4a52']]),
-    ac: paint([[box(2, 1.1, 1.6, 0, 0.55, 0), '#aeb4bd'], [cyl(0.55, 0.55, 0.12, 0, 1.16, 0), '#3a3f4c'], [box(1.7, 0.5, 0.05, 0, 0.55, 0.81), '#6b7280']]),
-    vent: paint([[cyl(0.25, 0.25, 1.2, 0, 0.6, 0), '#8d95a3'], [cyl(0.45, 0.45, 0.3, 0, 1.35, 0), '#c9ced6'], [box(1.8, 0.5, 0.7, 1.4, 0.25, 0.3), '#848b99']]),
-    antenna: paint([[cyl(0.06, 0.28, 16, 0, 8, 0, 5), '#c9ced6'], [box(2.6, 0.08, 0.08, 0, 9, 0), '#c9ced6'], [box(1.6, 0.08, 0.08, 0, 12, 0), '#c9ced6'], [new SphereGeometry(0.28, 8, 6).translate(0, 16.1, 0), '#ff3d5a']]),
-    escape: paint(escape),
-    awning: paint([[box(1, 0.12, 1.5, 0, 0, 0.75), '#ffffff'], [box(1, 0.35, 0.06, 0, -0.18, 1.5), '#e8e4da']]),
-    lamp: paint([[cyl(0.08, 0.13, 6.4, 0, 3.2, 0, 6), '#2b2740'], [box(0.1, 0.1, 1.6, 0, 6.35, 0.75), '#2b2740'], [box(0.45, 0.18, 0.7, 0, 6.25, 1.5), '#3b3658']]),
-    tree: paint([[cyl(0.18, 0.28, 2.6, 0, 1.3, 0, 6), '#4d342c'], [new IcosahedronGeometry(2.1, 0).translate(0, 4, 0), '#2e7d5b'],
-      [new IcosahedronGeometry(1.5, 0).translate(1.1, 3.2, 0.5), '#3c9468'], [new IcosahedronGeometry(1.4, 0).translate(-1, 3.5, -0.6), '#256b56']]),
-    signal: paint([[cyl(0.09, 0.11, 5, 0, 2.5, 0, 6), '#2b2740'], [box(0.4, 1.1, 0.35, 0, 5.3, 0), '#1c1a2c'], [new SphereGeometry(0.12, 8, 6).translate(0, 5.65, 0.18), '#ff4a4a'], [new SphereGeometry(0.12, 8, 6).translate(0, 5.0, 0.18), '#4dffa0']]),
-    subway: paint([[box(4.2, 1, 0.12, 0, 0.5, -1), '#1f6b4a'], [box(0.12, 1, 2, -2.1, 0.5, 0), '#1f6b4a'], [box(0.12, 1, 2, 2.1, 0.5, 0), '#1f6b4a'],
-      [box(3.8, 0.06, 1.8, 0, 0.04, 0), '#0c0b14'], [cyl(0.07, 0.07, 2.6, 2.1, 1.3, 1, 6), '#2b2740'], [new SphereGeometry(0.32, 10, 8).translate(2.1, 2.8, 1), '#4dffa0']]),
-    container: paint([[box(8, 2.6, 2.8, 0, 1.3, 0), '#ffffff'], ...[-3, -2, -1, 0, 1, 2, 3].map((x) => [box(0.18, 2.3, 2.86, x, 1.3, 0), '#d5d0c8'] as [BufferGeometry, string])]),
-    cornice: paint([[box(1, 1, 1, 0, 0, 0), '#ffffff']]),
-  };
-}
-
-interface SectorView { sector: Sector; base: InstancedMesh; detail: Group | null }
+type TexturedKind = 'billboard' | 'sign' | 'vsign' | 'clock';
+const TEXTURED = new Set<string>(['billboard', 'sign', 'vsign', 'clock']);
 
 /** Owns the city: physics colliders, streamed sector visuals and landmarks. */
 export class WorldManager {
   readonly city: City;
   private views: SectorView[] = [];
-  private geos = propGeometries();
+  private styles = propStyles();
   private facade = facadeMaterial();
   private propMat = new MeshToonMaterial({ vertexColors: true, gradientMap: toonGradient() });
-  private adMats: MeshBasicMaterial[] = [];
+  private textured: Record<TexturedKind, MeshBasicMaterial[]>;
   private glowMat = new MeshBasicMaterial({ color: '#ffd58a', toneMapped: false });
+  private crownMat = new MeshBasicMaterial({ vertexColors: true, toneMapped: false });
   private unit = new BoxGeometry(1, 1, 1);
+  private tube = new CylinderGeometry(0.5, 0.5, 1, 24);
+  private plane = signPlane();
   detailRadius = 260;
   readonly train = new Group();
   private trainT = 0;
 
   constructor(private scene: Scene, private physics: Physics) {
     this.city = generateCity();
-    for (let i = 0; i < AD_COUNT; i++) this.adMats.push(new MeshBasicMaterial({ map: billboardTexture(i), color: '#d8d8d8' }));
+    const flat = (map: CanvasTexture, color = '#d8d8d8', side: Side = FrontSide) => new MeshBasicMaterial({ map, color, side });
+    this.textured = {
+      billboard: Array.from({ length: AD_COUNT }, (_, i) => flat(billboardTexture(i))),
+      sign: Array.from({ length: SHOP_COUNT }, (_, i) => flat(shopTexture(i), '#d0d0d0')),
+      vsign: Array.from({ length: NEON_COUNT }, (_, i) => flat(neonTexture(i), '#ffffff', DoubleSide)),
+      clock: [flat(clockTexture(), '#ffffff')],
+    };
     for (const s of this.city.sectors) this.buildSector(s);
+    this.buildSkyline();
     this.buildTerrain();
     this.buildBridge();
     this.buildRail();
     physics.step();
   }
 
-  private buildSector(sector: Sector) {
-    const n = sector.boxes.length;
-    const geo = this.unit.clone();
-    const size = new Float32Array(n * 3), info = new Float32Array(n * 2);
-    const base = new InstancedMesh(geo, this.facade, Math.max(1, n));
-    base.count = n;
+  private instanceBoxes(boxes: Box[], geometry: BufferGeometry, round: boolean, solid = true): InstancedMesh {
+    const n = boxes.length;
+    const geo = geometry.clone();
+    const size = new Float32Array(n * 3), info = new Float32Array(n * 3);
+    const mesh = new InstancedMesh(geo, this.facade, n);
     const m = new Matrix4(), c = new Color();
-    sector.boxes.forEach((b, i) => {
+    boxes.forEach((b, i) => {
       m.makeScale(b.w, b.h, b.d).setPosition(b.x, b.y0 + b.h / 2, b.z);
-      base.setMatrixAt(i, m);
-      base.setColorAt(i, c.set(b.color));
+      mesh.setMatrixAt(i, m);
+      mesh.setColorAt(i, c.set(b.color));
       size.set([b.w, b.h, b.d], i * 3);
-      info.set([b.style, b.seed], i * 2);
-      this.physics.addBox(b.x, b.y0 + b.h / 2, b.z, b.w, b.h, b.d);
+      info.set([b.style, b.seed, round ? 1 : 0], i * 3);
+      if (!solid) return;
+      if (round) this.physics.addCylinder(b.x, b.y0 + b.h / 2, b.z, b.w / 2, b.h);
+      else this.physics.addBox(b.x, b.y0 + b.h / 2, b.z, b.w, b.h, b.d);
     });
     geo.setAttribute('aSize', new InstancedBufferAttribute(size, 3));
-    geo.setAttribute('aInfo', new InstancedBufferAttribute(info, 2));
-    base.computeBoundingSphere();
-    base.receiveShadow = true;
-    base.castShadow = true;
-    this.scene.add(base);
+    geo.setAttribute('aInfo', new InstancedBufferAttribute(info, 3));
+    mesh.computeBoundingSphere();
+    mesh.receiveShadow = mesh.castShadow = true;
+    this.scene.add(mesh);
+    return mesh;
+  }
+
+  private buildSector(sector: Sector) {
+    const base: InstancedMesh[] = [];
+    const square = sector.boxes.filter((b) => !b.round), round = sector.boxes.filter((b) => b.round);
+    if (square.length) base.push(this.instanceBoxes(square, this.unit, false));
+    if (round.length) base.push(this.instanceBoxes(round, this.tube, true));
     for (const p of sector.props) {
-      if (p.kind === 'water') { this.physics.addBox(p.x, p.y + 5.3, p.z, 4.2, 4.6, 4.2); }
-      else if (p.kind === 'ac') {
-        const rot = Math.abs(Math.sin(p.rot)) > 0.5;
-        const w = 2 * p.sx, d = 1.6 * p.sz;
-        this.physics.addBox(p.x, p.y + 0.55 * p.sy, p.z, rot ? d : w, 1.1 * p.sy, rot ? w : d);
-      } else if (p.kind === 'container') this.physics.addBox(p.x, p.y + 1.3, p.z, 8, 2.6, 2.8);
+      const solid = this.styles[p.kind]?.solid;
+      if (!solid) continue;
+      const [w, h, d, y] = solid;
+      const turned = Math.abs(Math.sin(p.rot)) > 0.7;
+      // wall props sit in front of their wall
+      const out = p.kind === 'stoop' ? 1.2 : 0;
+      this.physics.addBox(p.x + Math.sin(p.rot) * out, p.y + y * p.sy, p.z + Math.cos(p.rot) * out,
+        (turned ? d * p.sz : w * p.sx), h * p.sy, (turned ? w * p.sx : d * p.sz));
     }
     this.views.push({ sector, base, detail: null });
   }
 
-  private buildDetail(sector: Sector): Group {
+  /** instance a list of props, one mesh per look */
+  private buildProps(props: Prop[]): Group {
     const g = new Group();
     const groups = new Map<string, Prop[]>();
-    for (const p of sector.props) {
-      const key = p.kind === 'billboard' ? `billboard:${p.variant}` : p.kind;
+    for (const p of props) {
+      const key = TEXTURED.has(p.kind) ? `${p.kind}:${p.variant}` : p.kind === 'tree' && p.variant ? `tree${p.variant}` : p.kind;
       let list = groups.get(key);
       if (!list) groups.set(key, (list = []));
       list.push(p);
     }
     const m = new Matrix4(), q = new Quaternion(), pos = new Vector3(), scale = new Vector3(), up = new Vector3(0, 1, 0), c = new Color();
-    const inst = (geo: BufferGeometry, mat: Material, list: Prop[], fn: (p: Prop, i: number, mesh: InstancedMesh) => void) => {
+    const inst = (geo: BufferGeometry, mat: Material, list: Prop[], fn?: (p: Prop) => void) => {
       const mesh = new InstancedMesh(geo, mat, list.length);
-      list.forEach((p, i) => fn(p, i, mesh));
+      list.forEach((p, i) => {
+        q.setFromAxisAngle(up, p.rot);
+        m.compose(pos.set(p.x, p.y, p.z), q, scale.set(p.sx, p.sy, p.sz));
+        fn?.(p);
+        mesh.setMatrixAt(i, m);
+        if (list[0].color && !TEXTURED.has(p.kind)) mesh.setColorAt(i, c.set(p.color ?? '#ffffff'));
+      });
       mesh.computeBoundingSphere();
       g.add(mesh);
       return mesh;
     };
-    const place = (p: Prop, i: number, mesh: InstancedMesh, sx = p.sx, sy = p.sy, sz = p.sz, dy = 0) => {
-      q.setFromAxisAngle(up, p.rot);
-      m.compose(pos.set(p.x, p.y + dy, p.z), q, scale.set(sx, sy, sz));
-      mesh.setMatrixAt(i, m);
-    };
-    const corniceTint = ['#3d5a78', '#e3c9a0', '#c9c1b5', '#5d6470'];
-    const awnings = ['#ff4f87', '#14c4b4', '#ffb224', '#7d5cff'];
-    const containers = ['#c2493d', '#2f7d8c', '#d9962b', '#5a7a3a'];
     for (const [key, list] of groups) {
-      if (key.startsWith('billboard')) {
-        const v = list[0].variant;
-        inst(new PlaneGeometry(1, 1), this.adMats[v], list, (p, i, mesh) => place(p, i, mesh));
-        inst(this.unit, this.propMat.clone(), list, (p, i, mesh) => {
-          (mesh.material as MeshToonMaterial).vertexColors = false;
-          (mesh.material as MeshToonMaterial).color.set('#1c1a2c');
-          q.setFromAxisAngle(up, p.rot);
-          m.compose(pos.set(p.x - Math.sin(p.rot) * 0.2, p.y, p.z - Math.cos(p.rot) * 0.2), q, scale.set(p.sx + 0.4, p.sy + 0.4, 0.3));
-          mesh.setMatrixAt(i, m);
+      const kind = list[0].kind;
+      if (TEXTURED.has(kind)) {
+        // vertical neon signs stick out from the wall at right angles
+        const side = kind === 'vsign';
+        inst(this.plane, this.textured[kind as TexturedKind][list[0].variant % this.textured[kind as TexturedKind].length], list, (p) => {
+          if (side) m.compose(pos, q.setFromAxisAngle(up, p.rot + Math.PI / 2), scale);
         });
+        if (kind === 'billboard') {
+          inst(this.unit, this.frameMat, list, (p) => m.compose(pos.set(p.x - Math.sin(p.rot) * 0.2, p.y, p.z - Math.cos(p.rot) * 0.2), q, scale.set(p.sx + 0.4, p.sy + 0.4, 0.3)));
+        }
         continue;
       }
-      const geo = this.geos[key];
-      if (!geo) continue;
-      const mesh = inst(geo, this.propMat, list, (p, i, msh) => {
-        if (key === 'cornice') place(p, i, msh, p.sx, p.sy, p.sz, -p.sy / 2 + 0.12);
-        else if (key === 'water' || key === 'vent') place(p, i, msh, 1, 1, 1);
-        else place(p, i, msh);
-        if (key === 'cornice') msh.setColorAt(i, c.set(corniceTint[p.variant]));
-        if (key === 'awning') msh.setColorAt(i, c.set(awnings[p.variant]));
-        if (key === 'container') msh.setColorAt(i, c.set(containers[p.variant]));
-      });
-      mesh.castShadow = key === 'water' || key === 'tree' || key === 'ac' || key === 'container';
-      if (key === 'lamp') {
-        inst(new SphereGeometry(0.22, 8, 6), this.glowMat, list, (p, i, msh) => {
-          m.makeTranslation(p.x + Math.sin(p.rot) * 1.5, 6.1, p.z + Math.cos(p.rot) * 1.5);
-          msh.setMatrixAt(i, m);
-        });
+      const style = this.styles[key as PropKind];
+      if (!style) continue;
+      const mesh = inst(style.geometry, style.glow ? this.crownMat : this.propMat, list);
+      mesh.castShadow = !!style.shadow;
+      mesh.receiveShadow = !style.glow;
+      if (kind === 'lamp') {
+        inst(this.bulb, this.glowMat, list, (p) => m.makeTranslation(p.x + Math.sin(p.rot) * 1.5, 6.12, p.z + Math.cos(p.rot) * 1.5));
       }
     }
     this.scene.add(g);
     return g;
+  }
+  private frameMat = new MeshToonMaterial({ color: '#1c1a2c', gradientMap: toonGradient() });
+  private bulb = new SphereGeometry(0.2, 8, 6);
+
+  /** crowns, cornices and water towers are visible from across the river */
+  private buildSkyline() {
+    this.buildProps(this.city.sectors.flatMap((s) => s.props.filter((p) => this.styles[p.kind]?.far)));
+  }
+
+  private buildDetail(sector: Sector): Group {
+    return this.buildProps(sector.props.filter((p) => !this.styles[p.kind]?.far));
   }
 
   private buildTerrain() {
@@ -194,17 +174,19 @@ export class WorldManager {
     water.position.y = -3;
     this.scene.add(water);
     // distant skyline ring so the horizon never ends abruptly
-    const far = new InstancedMesh(this.unit, new MeshToonMaterial({ color: '#4b4a7c', gradientMap: toonGradient() }), 220);
-    const m = new Matrix4();
-    for (let i = 0; i < far.count; i++) {
-      const a = (i / far.count) * Math.PI * 2, rx = HALF_X + 130 + ((i * 53) % 190), rz = HALF_Z + 130 + ((i * 97) % 210);
+    const r = rng(31), far: Box[] = [];
+    const tints = ['#8d86b8', '#a08ca8', '#7f93bd', '#b09a9a', '#8a7fa6'];
+    for (let i = 0; i < 260; i++) {
+      const a = (i / 260) * Math.PI * 2, rx = HALF_X + 110 + r() * 230, rz = HALF_Z + 110 + r() * 250;
       const x = Math.cos(a) * rx * 1.12, z = Math.sin(a) * rz * 1.15;
-      if (Math.abs(x) < RIVER_HALF + 30) { far.setMatrixAt(i, m.makeScale(0, 0, 0)); continue; }
-      const h = 30 + ((i * 131) % 97) * (Math.cos(a) > 0 ? 1.7 : 0.6);
-      far.setMatrixAt(i, m.makeScale(24 + (i % 5) * 7, h, 24 + (i % 3) * 9).setPosition(x, h / 2 - 2, z));
+      if (Math.abs(x) < RIVER_HALF + 30) continue;
+      const h = 26 + r() * r() * (x > 0 ? 200 : 75), w = 20 + r() * 30, style = [0, 3, 4, 6, 9][(r() * 5) | 0];
+      const color = tints[(r() * tints.length) | 0];
+      far.push({ x, z, y0: -2, w, h, d: w, style, color, seed: r() });
+      if (h > 70) far.push({ x, z, y0: h - 2, w: w * 0.6, h: h * 0.25, d: w * 0.6, style, color, seed: r() });
     }
-    far.computeBoundingSphere();
-    this.scene.add(far);
+    const ring = this.instanceBoxes(far, this.unit, false, false);
+    ring.castShadow = ring.receiveShadow = false;
   }
 
   private solid(w: number, h: number, d: number, x: number, y: number, z: number, color: string, rotZ = 0) {
@@ -287,7 +269,7 @@ export class WorldManager {
       if (d < this.detailRadius && !v.detail && built < 1) { v.detail = this.buildDetail(v.sector); built++; }
       else if (v.detail && d > this.detailRadius + 80) { this.disposeDetail(v); continue; }
       if (v.detail) v.detail.visible = d < this.detailRadius + 40;
-      v.base.castShadow = d < 200;
+      for (const mesh of v.base) mesh.castShadow = d < 220;
     }
   }
 
@@ -318,5 +300,3 @@ export class WorldManager {
     return best ?? (radius < 600 ? this.roofNear(x, z, radius * 2) : new Vector3(x, 0, z));
   }
 }
-
-export { DynamicDrawUsage };
