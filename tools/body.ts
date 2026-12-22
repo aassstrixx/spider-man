@@ -8,6 +8,26 @@ const add = (a: Vec3, x: number, y: number, z: number): Vec3 => [a[0] + x, a[1] 
 const lerp3 = (a: Vec3, b: Vec3, t: number): Vec3 => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 const side = (p: Vec3, s: number): Vec3 => [p[0] * s, p[1], p[2]];
 
+/** extra muscle masses for the athletic hero build */
+export function musclePrims(): Prim[] {
+  const out: Prim[] = [];
+  for (const s of [1, -1]) {
+    const sfx = s > 0 ? 'L' : 'R';
+    const sho = side(bonePos('upperArmL'), s), elb = side(bonePos('foreArmL'), s);
+    const hip = side(bonePos('thighL'), s), knee = side(bonePos('shinL'), s), ank = side(bonePos('footL'), s);
+    out.push(
+      ellipsoid('chest', [0.068 * s, 1.335, 0.072], [0.07, 0.048, 0.036], 0.014), // pectoral
+      ellipsoid('chest', [0.098 * s, 1.25, -0.03], [0.062, 0.1, 0.06], 0.03), // lats
+      ellipsoid(`upperArm${sfx}`, add(sho, 0.004 * s, -0.03, 0.002), [0.052, 0.068, 0.056], 0.012), // deltoid
+      ellipsoid(`upperArm${sfx}`, add(lerp3(sho, elb, 0.55), 0, 0, 0.016), [0.037, 0.058, 0.037], 0.012), // biceps
+      ellipsoid(`thigh${sfx}`, add(lerp3(hip, knee, 0.45), 0.004 * s, 0, 0.024), [0.052, 0.125, 0.052], 0.018), // quadriceps
+      ellipsoid(`shin${sfx}`, add(lerp3(knee, ank, 0.28), 0, 0, -0.028), [0.038, 0.085, 0.038], 0.014), // calf
+    );
+    for (let i = 0; i < 3; i++) out.push(ellipsoid(i < 2 ? 'spine' : 'hips', [0.031 * s, 1.185 - i * 0.063, 0.081 - i * 0.002], [0.029, 0.027, 0.022], 0.009)); // abdominals
+  }
+  return out;
+}
+
 export function bodyPrims(b: Build): Prim[] {
   const g = b.girth, sh = b.shoulders, lg = b.legs;
   const out: Prim[] = [
@@ -123,8 +143,7 @@ function toSurface(mesh: RawMesh, prims: Prim[], sigma: number): Surface {
   return { verts, tris: mesh.indices.slice() };
 }
 
-export function makeBody(b: Build, quality = 1): Surface {
-  const prims = bodyPrims(b);
+export function makeBody(b: Build, quality = 1, prims: Prim[] = bodyPrims(b)): Surface {
   const body = toSurface(sculpt(prims, 0.0095 / quality, 3, 0.0135 / quality), prims, 0.016);
   for (const s of [1, -1]) {
     const hp = handPrims(s, b.girth);

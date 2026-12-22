@@ -1,6 +1,6 @@
 // Original character designs: palettes, costume colour zones and accessories.
 import { HAND_END_L, bonePos, type Vec3 } from '../src/character/rig';
-import { bodyPrims, makeBody, merge, splitByField, rigid, decal, side, type Build, type Surface } from './body';
+import { bodyPrims, musclePrims, makeBody, merge, splitByField, rigid, decal, side, type Build, type Surface } from './body';
 import { cone, ellipsoid } from './sdf';
 
 export interface Part { surface: Surface; color: (tri: number, c: Vec3) => string; glow?: boolean }
@@ -33,7 +33,7 @@ export interface Palette {
 }
 
 export const HERO: Palette = {
-  suit: '#2a2f8f', jacket: '#14c4b4', accent: '#ffb224', dark: '#161a45', emblem: '#fff0c2', glow: '#7dffe0', lens: '#ffd257',
+  suit: '#1b1f4e', jacket: '#0f9c97', accent: '#f0a01c', dark: '#0d0e24', emblem: '#fff0c2', glow: '#7dffe0', lens: '#ffd257',
 };
 export const ECHO: Palette = {
   suit: '#d9d3c4', jacket: '#4a2f78', accent: '#9bd43a', dark: '#171221', emblem: '#4a2f78', glow: '#c6ff3d', lens: '#c6ff3d',
@@ -49,8 +49,8 @@ const emblemAt = (w: number, y: number): [number, number][] => SWIFT.map(([x, v]
 
 export function heroParts(pal: Palette, variant: 'hero' | 'echo'): Part[] {
   const build: Build = { girth: 1.02, shoulders: 1.1, legs: 1.02 };
-  const prims = bodyPrims(build);
-  const body = makeBody(build);
+  const prims = [...bodyPrims(build), ...musclePrims()];
+  const body = makeBody(build, 1, prims);
 
   const torso = (p: Vec3) => Math.abs(p[0]) < 0.2 && p[1] > 0.98 && p[1] < 1.5;
   /** swept-wing chevron: rises from the sternum towards both shoulders */
