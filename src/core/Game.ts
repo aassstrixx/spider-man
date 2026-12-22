@@ -1,5 +1,5 @@
 // Wires the systems together and runs the fixed-step loop.
-import { PCFShadowMap, Scene, Vector3, WebGLRenderer } from 'three';
+import { PCFShadowMap, Scene, Vector2, Vector3, WebGLRenderer } from 'three';
 import { Settings, type Quality } from './Settings';
 import { Input } from './Input';
 import { Physics } from '../physics/Physics';
@@ -7,18 +7,19 @@ import { WorldManager } from '../world/WorldManager';
 import { Environment } from '../world/Environment';
 import { Life } from '../world/Life';
 import { districtAt, DISTRICT_NAMES, RIVER_HALF } from '../world/layout';
-import { Character, loadCharacters } from '../character/CharacterModel';
+import { Character, loadCharacters, comic } from '../character/CharacterModel';
 import { PlayerController } from '../character/PlayerController';
 import { CameraController } from '../camera/CameraController';
 import { CombatSystem } from '../combat/CombatSystem';
 import { AbilitySystem } from '../abilities/AbilitySystem';
 import { MissionManager } from '../missions/MissionManager';
 import { buildMissions } from '../missions/definitions';
+import { COURSES, CourseManager } from '../missions/courses';
 import { EffectsManager } from '../fx/EffectsManager';
 import { PostPipeline } from '../fx/PostPipeline';
 import { AudioManager } from '../audio/AudioManager';
 import { UI } from '../ui/UI';
-import { damp } from './math';
+import { damp, smoothstep } from './math';
 
 const STEP = 1 / 60;
 
@@ -40,6 +41,7 @@ export class Game {
   combat!: CombatSystem;
   abilities!: AbilitySystem;
   missions!: MissionManager;
+  courses!: CourseManager;
   state: 'loading' | 'title' | 'playing' | 'paused' = 'loading';
   private last = 0;
   private acc = 0;
@@ -61,6 +63,9 @@ export class Game {
       resume: () => this.resume(),
       restart: () => this.restart(),
       click: () => this.audio.play('ui'),
+      course: (id) => this.startCourse(id),
+      freeRoam: () => { this.courses.stop(); this.missions.abort(); this.combat.clear(); this.resume(); },
+      courses: () => COURSES.map((c) => ({ id: c.id, name: c.name, best: this.courses?.best(c.id) ?? null })),
     });
   }
 
@@ -68,30 +73,35 @@ export class Game {
     await loadCharacters((p) => this.ui.progress(p * 0.7));
     await this.physics.init();
     this.ui.progress(0.8);
+    this.audio.prepare();
     this.world = new WorldManager(this.scene, this.physics);
     this.env = new Environment(this.scene);
     this.life = new Life(this.scene);
     this.fx = new EffectsManager(this.scene);
+    this.fx.setQuality(this.settings.data.quality);
     this.post = new PostPipeline(this.renderer);
     this.camera = new CameraController(this.input, this.settings, this.physics);
 
     const hero = new Character('hero');
     this.scene.add(hero.root);
     this.player = new PlayerController(hero, this.physics, this.input, {
-      tether: () => { this.audio.play('tether'); this.hookIn = 0.09; },
-      release: () => this.audio.play('release'),
+      tether: (point) => { this.audio.play('tether', 0, this.panOf(point) * 0.4); this.hookIn = 0.09; this.hookAt.copy(point); },
+      release: () => { this.audio.play('release'); this.camera.kick(3); },
       jump: () => this.audio.play('jump'),
       land: (impact) => this.landed(impact),
       zip: () => this.audio.play('zip'),
       trick: () => { this.audio.play('trick'); this.abilities.gain(6); },
       splash: (at) => { this.audio.play('splash'); this.fx.burst(at.setY(-2.5), '#bfe6ff', 60, 12, 0.4); this.ui.notify('Вода! Возврат на твёрдую поверхность'); },
-      boost: () => this.audio.play('sling'),
+      boost: () => { this.audio.play('sling'); this.camera.kick(9); this.camera.impulse(0.12); },
     });
     this.combat = new CombatSystem(this.physics, this.scene, this.input, this.player, this.fx, this.audio, this.camera);
     this.abilities = new AbilitySystem(this.input, this.player, this.combat, this.fx, this.audio, this.camera, (t) => this.ui.notify(t));
     this.combat.abilities = this.abilities;
     this.combat.onPlayerDown = () => { this.downTimer = 2.4; };
     this.missions = new MissionManager(buildMissions(this.world), this.scene, this.physics, this.player, this.camera, this.combat, this.input, this.fx, this.audio, this.ui);
+
+    this.courses = new CourseManager(this.scene, this.player, this.camera, this.fx, this.audio, () => this.missions.abort());
+    this.ui.setMap(this.world.city.sectors.flatMap((sector) => sector.boxes).filter((b) => b.y0 === 0));
 
     const s = this.world.city.start;
     this.player.teleport(new Vector3(s.x, s.y, s.z), s.yaw);
@@ -124,6 +134,12 @@ export class Game {
     const s = this.settings.data;
     this.audio.setVolumes(s.sfx, s.music);
     this.applyQuality(s.quality);
+    const print = s.comic === 'off' ? 0 : s.comic === 'light' ? 0.55 : 1;
+    this.post.uniforms.uComic.value = print;
+    // characters draw their own lines and dots; the screen-wide pass adds a hairline
+    // around them, so their own line is drawn thinner to match
+    comic.ink.value = print * 0.62;
+    comic.dots.value = print * 0.6;
   }
 
   private quality: Quality | null = null;
@@ -132,6 +148,7 @@ export class Game {
     this.quality = q;
     this.env.setQuality(q);
     this.post.setQuality(q);
+    this.fx.setQuality(q);
     this.life.setDensity(q === 'low' ? 0.35 : q === 'medium' ? 0.7 : 1);
     this.world.detailRadius = q === 'low' ? 150 : q === 'medium' ? 240 : 340;
     this.renderer.shadowMap.enabled = q !== 'low';
@@ -157,6 +174,7 @@ export class Game {
     this.state = 'playing';
     this.input.lock();
     const s = this.world.city.start;
+    this.courses.stop();
     this.missions.abort();
     this.abilities.reset();
     this.combat.hp = 100;
@@ -171,6 +189,17 @@ export class Game {
     else {
       this.ui.banner('Свободный город', 'Фиолетовые метки — дополнительные задания');
     }
+  }
+
+  /** from the title or the pause menu: drop whatever else is going on and fly a course */
+  startCourse(id: string) {
+    if (this.state === 'title') this.begin(false);
+    else this.resume();
+    this.combat.hp = 100;
+    this.abilities.reset();
+    this.downTimer = 0;
+    this.ui.fade(false);
+    this.courses.start(id);
   }
 
   pause() {
@@ -198,6 +227,7 @@ export class Game {
     this.resume();
     this.combat.hp = 100;
     this.abilities.reset();
+    if (this.courses.active) return this.courses.restart();
     this.player.teleport(this.missions.active ? this.missions.respawn.clone() : new Vector3().copy(this.world.city.start as unknown as Vector3), this.player.yaw);
     this.camera.snap(this.player);
     this.missions.restartStep();
@@ -207,6 +237,12 @@ export class Game {
     if (impact > 30) {
       this.audio.play('heavyland');
       this.camera.impulse(0.25, 0.5);
+      this.fx.slam(this.player.pos.clone(), Math.min(1, (impact - 30) / 35 + 0.35));
+      this.jolt(0.5);
+    } else if (impact > 17) {
+      this.fx.slam(this.player.pos.clone(), 0.1);
+      this.audio.play('land');
+      this.camera.impulse(0.08, 0.3);
     } else if (impact > 5) {
       this.audio.play('land');
       this.camera.impulse(0.02, Math.min(0.35, impact * 0.012));
@@ -215,6 +251,7 @@ export class Game {
 
   /** time until the fired line reaches the wall */
   private hookIn = 0;
+  private hookAt = new Vector3();
 
   /** one fixed simulation step */
   step(dt: number) {
@@ -235,8 +272,16 @@ export class Game {
 
     p.update(h);
     this.abilities.update(h);
+    const held = this.combat.freeze;
     this.combat.update(h);
+    // a blow heavy enough to stop time for a moment also jars the printing plates
+    if (this.combat.freeze > Math.max(held, 0.05)) this.jolt(0.3);
     this.missions.update(h);
+    if (this.courses.active) {
+      if (this.missions.active) this.courses.stop();
+      else if (input.hit('restart')) this.courses.restart();
+    }
+    this.courses.update(h);
     this.camera.combat = this.combat.engaged;
     this.camera.update(dt, p);
 
@@ -259,24 +304,36 @@ export class Game {
     this.world.update(h, p.pos);
     this.env.update(p.pos, cam.position);
     this.life.update(h, p.pos);
-    this.fx.tether(p.mode === 'swing' && p.anchor ? p.model.worldPos(`hand${p.tetherHand}`) : p.mode === 'zip' ? p.model.worldPos('handR') : null,
-      p.mode === 'swing' && p.anchor ? p.anchor.point : p.mode === 'zip' ? p.zipTarget : null);
+    this.silk();
     if (p.mode === 'glide') {
       this.fx.glider((['L', 'R'] as const).map((s) => ({ wrist: p.model.worldPos(`hand${s}`), shoulder: p.model.worldPos(`upperArm${s}`), hip: p.model.worldPos(`thigh${s}`) })));
     } else this.fx.glider(null);
+    const airborne = p.mode === 'air' || p.mode === 'swing' || p.mode === 'glide' || p.mode === 'zip';
+    this.fx.speed(h, p.vel, airborne);
     this.fx.update(h, cam.position);
 
     const u = this.post.uniforms;
+    u.uStreak.value += ((airborne ? smoothstep(28, 62, p.speed) : 0) - u.uStreak.value) * damp(5, dt);
+    if (u.uStreak.value > 0.01) {
+      // the streaks pour out of the point ahead, or the middle of the view when heading away from it
+      const ahead = cam.position.clone().addScaledVector(p.vel, 100 / Math.max(p.speed, 1)).project(cam);
+      const inView = ahead.z < 1 && Math.abs(ahead.x) < 0.7 && Math.abs(ahead.y) < 0.7;
+      u.uStreakCentre.value.lerp(new Vector2(inView ? ahead.x * 0.5 + 0.5 : 0.5, inView ? ahead.y * 0.5 + 0.5 : 0.5), damp(6, dt));
+    }
     u.uTime.value += dt;
+    u.uJolt.value *= Math.exp(-12 * dt);
     this.combat.flash = Math.max(0, this.combat.flash - dt * 2.5);
-    u.uFlash.value = this.combat.flash * 0.5;
+    u.uFlash.value = Math.max(this.combat.flash * 0.5, this.courses.glow * 0.16);
     u.uDanger.value = Math.max(this.combat.hurtPulse, this.combat.hp < 30 ? 0.5 : 0);
     u.uCamo.value = this.abilities.camoAmount;
     const screen = p.chest.project(cam);
     u.uCamoCentre.value.set(screen.x * 0.5 + 0.5, screen.y * 0.5 + 0.5);
 
     this.audio.intensity += ((this.combat.engaged ? 1 : 0) - this.audio.intensity) * damp(1.5, dt);
-    if (this.hookIn > 0 && (this.hookIn -= dt) <= 0) this.audio.play('hook');
+    if (this.hookIn > 0 && (this.hookIn -= dt) <= 0) {
+      this.audio.play('hook', 0, this.panOf(this.hookAt) * 0.8);
+      this.fx.burst(this.hookAt, '#f6f0ff', 12, 4.5, 0.11, 9, 0.35);
+    }
     const motion = p.mode === 'swing' ? 'swing' : p.mode === 'glide' ? 'glide' : p.mode === 'zip' ? 'zip'
       : p.mode === 'air' ? (input.held('dive') ? 'dive' : 'air') : 'ground';
     this.audio.update(dt, p.speed, motion, p.vel.y);
@@ -285,13 +342,41 @@ export class Game {
     this.ui.update(dt, {
       hp: this.combat.hp, energy: this.abilities.energy, camo: this.abilities.camo,
       district: Math.abs(p.pos.x) < RIVER_HALF ? 'Мост через реку' : DISTRICT_NAMES[districtAt(p.pos.x, p.pos.z)],
-      yaw: this.camera.yaw, position: p.pos, markers: this.missions.markers,
+      yaw: this.camera.yaw, position: p.pos, markers: this.courses.active ? [] : this.missions.markers,
+      heroYaw: p.yaw, course: this.courses.state,
       tether: p.mode === 'swing' ? 'on' : p.canTether ? 'ready' : 'none',
-      prompt: this.combat.finishTarget() && p.mode === 'ground' ? 'E — добивание' : this.missions.prompt,
+      prompt: this.courses.active ? '' : this.combat.finishTarget() && p.mode === 'ground' ? 'E — добивание' : this.missions.prompt,
       combo: this.combat.combo, boss: boss ? { name: boss.name, frac: boss.hp / boss.max } : null,
       cinematic: this.missions.inCinematic, speed: p.speed,
     }, cam);
     input.endStep();
+  }
+
+  private jolt(amount: number) {
+    if (this.settings.data.comic !== 'off') this.post.uniforms.uJolt.value = amount;
+  }
+
+  /** how far to the right of the view a point lies, -1..1 */
+  private panOf(point: Vector3) {
+    const v = point.clone().sub(this.camera.camera.position).normalize();
+    return v.dot(new Vector3(1, 0, 0).applyQuaternion(this.camera.camera.quaternion));
+  }
+
+  /** keep the silk lines between the wrists and whatever they are stuck to */
+  private silk() {
+    const p = this.player;
+    if (p.mode === 'swing' && p.anchor) {
+      const hand = p.tetherHand === 'L' ? 0 : 1;
+      const slack = Math.min(1, Math.max(0, (p.anchor.length - p.chest.distanceTo(p.anchor.point) - 0.3) / 3));
+      this.fx.tether(hand, p.model.worldPos(`hand${p.tetherHand}`), p.anchor.point, p.anchor.normal, slack);
+      this.fx.tether(hand === 0 ? 1 : 0, null, null);
+    } else if (p.mode === 'zip') {
+      this.fx.tether(1, p.model.worldPos('handR'), p.zipTarget, p.zipFace);
+      this.fx.tether(0, p.model.worldPos('handL'), p.zipTarget, p.zipFace);
+    } else {
+      this.fx.tether(0, null, null);
+      this.fx.tether(1, null, null);
+    }
   }
 
   render() { this.post.render(this.scene, this.camera.camera); }

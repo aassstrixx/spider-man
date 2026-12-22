@@ -1,20 +1,26 @@
 import { Vector3, type PerspectiveCamera } from 'three';
-import type { Settings, Quality } from '../core/Settings';
+import type { Settings, Quality, Comic } from '../core/Settings';
 import { DEFAULT_BINDINGS } from '../core/Settings';
 import type { Input } from '../core/Input';
 import type { Line } from '../missions/types';
 import type { Marker, MissionUI } from '../missions/MissionManager';
 import { angleDiff } from '../core/math';
+import { formatTime, type CourseState } from '../missions/courses';
+import { Minimap, type MapBuilding } from './Minimap';
 
 export interface HudState {
   hp: number; energy: number; camo: boolean; district: string; yaw: number; position: Vector3; markers: Marker[];
   tether: 'none' | 'ready' | 'on'; prompt: string; combo: number; boss: { name: string; frac: number } | null; cinematic: boolean; speed: number;
+  heroYaw: number; course: CourseState | null;
 }
-export interface MenuActions { play(): void; resume(): void; restart(): void; story(): void; click(): void }
+export interface MenuActions {
+  play(): void; resume(): void; restart(): void; story(): void; click(): void;
+  course(id: string): void; freeRoam(): void; courses(): { id: string; name: string; best: number | null }[];
+}
 
 const ACTION_NAMES: Record<string, string> = {
   forward: 'Вперёд', back: 'Назад', left: 'Влево', right: 'Вправо', sprint: 'Ускорение', jump: 'Прыжок / крыло', tether: 'Трос (держать)',
-  zip: 'Рывок к точке', dive: 'Пикирование', interact: 'Действие / добивание', power: 'Разряд', camo: 'Маскировка', attack: 'Удар', dodge: 'Уклонение', trick: 'Трюк', pause: 'Пауза',
+  zip: 'Рывок к точке', dive: 'Пикирование', interact: 'Действие / добивание', power: 'Разряд', camo: 'Маскировка', attack: 'Удар', dodge: 'Уклонение', trick: 'Трюк', restart: 'Трасса заново', pause: 'Пауза',
 };
 
 export const keyName = (code: string) =>
@@ -51,6 +57,12 @@ export class UI implements MissionUI {
   private toastTimer = 0;
   private objectiveKey = '';
   private subKey = '';
+  private minimap: Minimap;
+  private courseEl: HTMLElement;
+  private courseInfo: HTMLElement;
+  private arrowEl: HTMLElement;
+  private countEl: HTMLElement;
+  private courseKey = '';
 
   constructor(private settings: Settings, private input: Input, private actions: MenuActions) {
     this.root.id = 'ui';
@@ -69,6 +81,11 @@ export class UI implements MissionUI {
     this.hints = el('div', 'hints', this.hud);
     this.comboEl = el('div', 'combo hidden', this.hud);
     this.bossEl = el('div', 'boss hidden', this.hud);
+    this.minimap = new Minimap(this.hud);
+    this.courseEl = el('div', 'course hidden', this.hud);
+    this.courseInfo = el('div', 'course-info', this.courseEl);
+    this.arrowEl = el('div', 'course-arrow', this.courseEl, '<i></i><b></b>');
+    this.countEl = el('div', 'countdown hidden', this.hud);
     this.sub = el('div', 'subtitle hidden', this.root);
     this.toast = el('div', 'toast hidden', this.root);
     el('div', 'skip', this.root, 'Пробел — пропустить');
@@ -99,6 +116,9 @@ export class UI implements MissionUI {
     const free = el('button', 'btn alt', t, 'Свободный город');
     free.id = 'btn-free';
     free.onclick = () => this.actions.play();
+    const timed = el('button', 'btn alt', t, 'Трассы на время');
+    timed.id = 'btn-course';
+    timed.onclick = () => this.actions.course(this.actions.courses()[0].id);
     el('p', '', t, '<br>Мышь — камера · ЛКМ — трос · ПКМ — рывок · Esc — меню и настройки');
   }
 
@@ -106,6 +126,9 @@ export class UI implements MissionUI {
     const t = this.title.firstElementChild as HTMLElement;
     el('p', '', t, `Не удалось запустить игру: ${message}`);
   }
+
+  /** the buildings the minimap is drawn from */
+  setMap(buildings: MapBuilding[]) { this.minimap.build(buildings); }
 
   showGame() {
     this.title.classList.add('hidden');
@@ -120,7 +143,7 @@ export class UI implements MissionUI {
       `${k('tether')} трос · ${k('zip')} рывок · ${k('jump')} прыжок / крыло`,
       `${k('dive')} пике, на земле — рогатка · ${k('trick')} трюк`,
       `${k('attack')} удар · ${k('dodge')} уклонение · ${k('power')} разряд`,
-      `${k('camo')} маскировка · ${k('interact')} действие · ${k('pause')} меню`,
+      `${k('camo')} маскировка · ${k('interact')} действие · ${k('pause')} меню и трассы`,
     ].join('<br>');
   }
 
@@ -142,6 +165,14 @@ export class UI implements MissionUI {
     button('Продолжить', () => this.actions.resume()).id = 'btn-resume';
     button('С контрольной точки', () => this.actions.restart(), true);
     button('Сюжет заново', () => this.actions.story(), true);
+    button('Свободный полёт', () => this.actions.freeRoam(), true);
+    const tracks = el('div', 'tracks', panel);
+    el('small', '', tracks, 'ТРАССЫ НА ВРЕМЯ');
+    for (const c of this.actions.courses()) {
+      const b = el('button', 'key', tracks, `${c.name} · ${c.best === null ? '—' : formatTime(c.best)}`);
+      b.dataset.course = c.id;
+      b.onclick = () => { this.actions.click(); this.actions.course(c.id); };
+    }
     const cols = el('div', 'cols', panel);
     const left = el('div', '', cols), right = el('div', '', cols);
     const row = (parent: HTMLElement, label: string, control: HTMLElement) => {
@@ -162,6 +193,7 @@ export class UI implements MissionUI {
       return r;
     };
     row(left, 'Качество графики', select<Quality>(s.quality, [['low', 'Низкое'], ['medium', 'Среднее'], ['high', 'Высокое']], (v) => this.settings.set('quality', v)));
+    row(left, 'Комикс-стиль', select<Comic>(s.comic, [['full', 'Полный'], ['light', 'Мягкий'], ['off', 'Выключен']], (v) => this.settings.set('comic', v)));
     row(left, 'Чувствительность мыши', range(s.sensitivity, 0.2, 2.5, (v) => this.settings.set('sensitivity', v)));
     row(left, 'Инверсия по вертикали', select(s.invertY ? '1' : '0', [['0', 'Нет'], ['1', 'Да']], (v) => this.settings.set('invertY', v === '1')));
     row(left, 'Музыка', range(s.music, 0, 1, (v) => this.settings.set('music', v)));
@@ -223,6 +255,33 @@ export class UI implements MissionUI {
 
   fade(on: boolean) { this.fadeEl.style.opacity = on ? '1' : '0'; }
 
+  private course(s: HudState, camera: PerspectiveCamera) {
+    const c = s.course;
+    this.courseEl.classList.toggle('hidden', !c);
+    this.countEl.classList.toggle('hidden', !c || (c.countdown <= 0 && c.time > 0.8) || c.finished);
+    if (!c) return;
+    this.countEl.textContent = c.countdown > 0 ? String(Math.ceil(c.countdown / 0.8)) : 'ПОЛЁТ';
+    const restart = keyName(this.settings.data.bindings.restart);
+    const key = `${c.name}|${c.index}|${c.finished}`;
+    if (key !== this.courseKey) {
+      this.courseKey = key;
+      this.courseInfo.innerHTML = `<small>${c.name}</small><strong></strong><span></span>`;
+    }
+    this.courseInfo.children[1].textContent = formatTime(c.time);
+    this.courseInfo.children[2].textContent = c.finished
+      ? `${c.record ? 'Новый рекорд!' : `Лучшее ${formatTime(c.best!)}`} · ${restart} — ещё раз`
+      : `Кольцо ${c.index + 1} из ${c.total}${c.best === null ? '' : ` · лучшее ${formatTime(c.best)}`} · ${restart} — заново`;
+
+    // the arrow turns towards the next ring relative to where the camera looks
+    this.arrowEl.style.visibility = c.finished ? 'hidden' : 'visible';
+    const off = angleDiff(s.yaw, Math.atan2(c.target.x - s.position.x, c.target.z - s.position.z));
+    (this.arrowEl.firstElementChild as HTMLElement).style.transform = `rotate(${off}rad)`;
+    const rise = c.target.y - s.position.y;
+    const behind = c.target.clone().applyMatrix4(camera.matrixWorldInverse).z > 0;
+    (this.arrowEl.lastElementChild as HTMLElement).textContent =
+      `${Math.round(c.target.distanceTo(s.position))} м${rise > 8 ? ' · выше' : rise < -8 ? ' · ниже' : ''}${behind ? ' · сзади' : ''}`;
+  }
+
   update(dt: number, s: HudState, camera: PerspectiveCamera) {
     if (this.toastTimer > 0 && (this.toastTimer -= dt) <= 0) this.toast.classList.add('hidden');
     this.root.classList.toggle('cinebars', s.cinematic);
@@ -247,6 +306,8 @@ export class UI implements MissionUI {
     for (const [bearing, label] of [[Math.PI, 'С'], [Math.PI / 2, 'В'], [0, 'Ю'], [-Math.PI / 2, 'З']] as const) place(bearing, label);
     for (const m of s.markers) if (m.kind !== 'side') place(Math.atan2(m.pos.x - s.position.x, m.pos.z - s.position.z), '◆', m.kind);
     this.compass.innerHTML = html;
+    this.course(s, camera);
+    this.minimap.draw(dt, s.position, s.yaw, s.heroYaw, s.course && !s.course.finished ? [{ pos: s.course.target, kind: 'ring', label: '' }] : s.markers);
 
     // world markers, clamped to the screen edge when off-screen
     const w = innerWidth, h = innerHeight, v = new Vector3();

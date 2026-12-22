@@ -1,13 +1,15 @@
 import {
-  AdditiveBlending, BufferAttribute, BufferGeometry, Color, CylinderGeometry, DoubleSide,
+  AdditiveBlending, BufferAttribute, BufferGeometry, Color, DoubleSide,
   DynamicDrawUsage, LineBasicMaterial, LineSegments, Mesh, MeshBasicMaterial, Points, RingGeometry, Scene,
   ShaderMaterial, Vector3,
 } from 'three';
-import { UP } from '../core/math';
+import type { Quality } from '../core/Settings';
+import { SpeedFX } from './SpeedFX';
+import { WebStrands } from './WebStrand';
 
 const MAX = 900;
 
-/** Particles, lightning, shockwaves, the tether cable and the wing fabric. */
+/** Particles, lightning, shockwaves, the silk lines, speed in the air and the wing fabric. */
 export class EffectsManager {
   private pos = new Float32Array(MAX * 3);
   private col = new Float32Array(MAX * 3);
@@ -21,9 +23,9 @@ export class EffectsManager {
   private points: Points;
   private rings: { m: Mesh; t: number; dur: number; radius: number }[] = [];
   private bolts: { line: LineSegments; t: number; from: () => Vector3; to: () => Vector3; jitter: number }[] = [];
-  private tetherCore: Mesh;
-  private tetherT = 0;
   private wings: Mesh;
+  private strands: WebStrands;
+  private speedFx: SpeedFX;
 
   constructor(private scene: Scene) {
     const g = new BufferGeometry();
@@ -38,11 +40,8 @@ export class EffectsManager {
     this.points.frustumCulled = false;
     scene.add(this.points);
 
-    const cable = new CylinderGeometry(1, 1, 1, 6, 1, true).translate(0, 0.5, 0);
-    this.tetherCore = new Mesh(cable, new MeshBasicMaterial({ color: '#c8ccdd' }));
-    this.tetherCore.visible = false;
-    this.tetherCore.frustumCulled = false;
-    scene.add(this.tetherCore);
+    this.strands = new WebStrands(scene);
+    this.speedFx = new SpeedFX(scene);
 
     const wg = new BufferGeometry().setAttribute('position', new BufferAttribute(new Float32Array(4 * 3 * 3), 3));
     this.wings = new Mesh(wg, new MeshBasicMaterial({ color: '#171428', side: DoubleSide }));
@@ -81,17 +80,23 @@ export class EffectsManager {
     this.bolts.push({ line, t: dur, from, to, jitter });
   }
 
-  tether(from: Vector3 | null, to: Vector3 | null) {
-    const cable = this.tetherCore;
-    cable.visible = !!from && !!to;
-    if (!from || !to) { this.tetherT = 0; return; }
-    const d = to.clone().sub(from);
-    const len = d.length() * Math.min(1, this.tetherT / 0.09);
-    d.normalize();
-    cable.position.copy(from);
-    cable.quaternion.setFromUnitVectors(UP, d);
-    cable.scale.set(0.016, len, 0.016);
+  /** the silk line from one wrist (0 left, 1 right); pass nulls to let go of it */
+  tether(hand: 0 | 1, from: Vector3 | null, to: Vector3 | null, normal: Vector3 | null = null, slack = 0) {
+    this.strands.set(hand, from, to, normal, slack);
   }
+
+  /** speed streaks and glints around a fast, airborne hero */
+  speed(dt: number, velocity: Vector3, airborne: boolean) {
+    this.speedFx.update(dt, velocity, airborne);
+  }
+
+  /** dust and a ground ring where something heavy came down */
+  slam(at: Vector3, strength: number) {
+    this.speedFx.dust(at, strength);
+    this.ring(at.clone().setY(at.y + 0.12), '#ffcf9a', 2.2 + strength * 4, 0.45);
+  }
+
+  setQuality(q: Quality) { this.speedFx.setQuality(q); }
 
   /** membrane between wrists and hips while gliding */
   glider(points: { wrist: Vector3; shoulder: Vector3; hip: Vector3 }[] | null) {
@@ -107,7 +112,7 @@ export class EffectsManager {
   }
 
   update(dt: number, camera: Vector3) {
-    this.tetherT += dt;
+    this.strands.update(dt);
     for (let k = 0; k < MAX; k++) {
       if (this.life[k] <= 0) { this.size[k] = 0; continue; }
       this.life[k] -= dt;

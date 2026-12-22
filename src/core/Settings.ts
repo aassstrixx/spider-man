@@ -1,7 +1,10 @@
 export type Quality = 'low' | 'medium' | 'high';
+export type Comic = 'off' | 'light' | 'full';
 
 export interface SettingsData {
   quality: Quality;
+  /** how strongly the picture is inked and printed */
+  comic: Comic;
   sensitivity: number;
   invertY: boolean;
   music: number;
@@ -12,12 +15,12 @@ export interface SettingsData {
 export const DEFAULT_BINDINGS: Record<string, string> = {
   forward: 'KeyW', back: 'KeyS', left: 'KeyA', right: 'KeyD',
   sprint: 'ShiftLeft', jump: 'Space', tether: 'Mouse0', zip: 'Mouse2', dive: 'ControlLeft',
-  interact: 'KeyE', power: 'KeyQ', camo: 'KeyC', attack: 'KeyF', dodge: 'KeyV', trick: 'KeyR', pause: 'Escape',
+  interact: 'KeyE', power: 'KeyQ', camo: 'KeyC', attack: 'KeyF', dodge: 'KeyV', trick: 'KeyR', restart: 'KeyT', pause: 'Escape',
 };
 
 const KEY = 'broken-dimension.settings.v1';
 const DEFAULTS: SettingsData = {
-  quality: 'medium', sensitivity: 1, invertY: false, music: 0.5, sfx: 0.8,
+  quality: 'medium', comic: 'full', sensitivity: 1, invertY: false, music: 0.5, sfx: 0.8,
   bindings: { ...DEFAULT_BINDINGS },
 };
 

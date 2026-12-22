@@ -2,8 +2,8 @@
 // and physics are built from it.
 import { rng } from '../core/math';
 import {
-  Builder, brickTower, clockTower, construction, crownTower, deco, glassTower, office, prewar,
-  type Lot, type Side,
+  Builder, bays, brickTower, chamfer, clockTower, construction, crownTower, deco, finned, glassTower, office, prewar,
+  taper, twin, ziggurat, type Lot, type Side,
 } from './architecture';
 
 export const PITCH = 80;
@@ -21,12 +21,14 @@ export type District = 'brooklyn' | 'midtown' | 'neon' | 'docks' | 'park';
 /** massing volume; `style` selects the facade pattern in the shader */
 export interface Box {
   x: number; z: number; y0: number; w: number; h: number; d: number;
-  style: number; color: string; seed: number; round?: boolean;
+  style: number; color: string; seed: number;
+  /** 0 square, 1 round, 2 eight-sided */
+  shape?: number;
 }
 export type PropKind =
   | 'cornice' | 'dentil' | 'pier' | 'stoop' | 'escape' | 'balcony' | 'acwin' | 'awning' | 'sign' | 'vsign' | 'billboard' | 'clock'
   | 'water' | 'ac' | 'vent' | 'antenna' | 'chimney' | 'bulkhead' | 'skylight' | 'dish' | 'planter'
-  | 'spire' | 'crown' | 'gable' | 'sawtooth' | 'pyramid' | 'wedge' | 'frame' | 'crane' | 'tank'
+  | 'spire' | 'crown' | 'halo' | 'strip' | 'gable' | 'sawtooth' | 'pyramid' | 'wedge' | 'frame' | 'crane' | 'tank'
   | 'lamp' | 'signal' | 'tree' | 'subway' | 'container' | 'hydrant' | 'trash' | 'mailbox' | 'bench' | 'cart' | 'busstop' | 'car' | 'van' | 'pond';
 export interface Prop {
   kind: PropKind;
@@ -134,16 +136,37 @@ function sidesOf(x: number, z: number, w: number, d: number, cx: number, cz: num
 
 /** height range of the high-rises in each district */
 const HEIGHTS: Record<District, [number, number]> = {
-  brooklyn: [62, 128], docks: [58, 112], midtown: [105, 205], neon: [78, 165], park: [0, 0],
+  brooklyn: [52, 142], docks: [50, 124], midtown: [84, 224], neon: [62, 188], park: [0, 0],
 };
 
-/** every block is high-rise: usually four towers, sometimes two slabs or one giant */
+type Archetype = (b: Builder, lot: Lot, h: number) => void;
+const decoMaybeCrowned: Archetype = (b, lot, h) => deco(b, lot, h, b.r() < 0.65);
+/** how often each silhouette appears, per half of the city */
+const OUTER: [number, Archetype][] = [
+  [0.3, brickTower], [0.16, prewar], [0.14, bays], [0.12, decoMaybeCrowned], [0.1, ziggurat],
+  [0.06, office], [0.06, glassTower], [0.06, chamfer],
+];
+const CORE: [number, Archetype][] = [
+  [0.22, glassTower], [0.11, finned], [0.11, chamfer], [0.09, taper], [0.14, decoMaybeCrowned],
+  [0.09, ziggurat], [0.08, prewar], [0.06, office], [0.05, bays], [0.05, brickTower],
+];
+
+/** every block is high-rise: usually four towers, often six slender ones, sometimes two slabs or one giant */
 function towerBlock(b: Builder, cx: number, cz: number, district: District) {
   const half = EDGE - 1.4, [lo, hi] = HEIGHTS[district];
   const k = b.r(), alongX = b.r() < 0.5;
+  const core = district === 'midtown' || district === 'neon';
   const plots: { u: number; v: number; w: number; d: number }[] = [];
-  if (k < 0.08) plots.push({ u: 0, v: 0, w: half * 1.7, d: half * 1.7 });
-  else if (k < 0.24) for (const i of [-1, 1]) {
+  const giant = k < 0.1;
+  if (giant) plots.push({ u: 0, v: 0, w: half * 1.7, d: half * 1.7 });
+  else if (k > (core ? 0.72 : 0.84)) {
+    // a thicket of needles: three slender towers on each side of the block
+    const pitch = (half * 2) / 3;
+    for (const i of [-1, 0, 1]) for (const j of [-1, 1]) {
+      const thin = pitch - b.range(1.4, 3.4), deep = half - b.range(1, 4);
+      plots.push(alongX ? { u: i * pitch, v: (j * half) / 2, w: thin, d: deep } : { u: (j * half) / 2, v: i * pitch, w: deep, d: thin });
+    }
+  } else if (k < 0.2) for (const i of [-1, 1]) {
     plots.push(alongX ? { u: 0, v: (i * half) / 2, w: half * 1.8, d: half - 1.6 } : { u: (i * half) / 2, v: 0, w: half - 1.6, d: half * 1.8 });
   } else for (const i of [-1, 1]) for (const j of [-1, 1]) {
     plots.push({ u: (i * half) / 2, v: (j * half) / 2, w: half - b.range(0.8, 3), d: half - b.range(0.8, 3) });
@@ -151,33 +174,32 @@ function towerBlock(b: Builder, cx: number, cz: number, district: District) {
   for (const plot of plots) {
     const x = cx + plot.u, z = cz + plot.v;
     const lot: Lot = { x, z, w: plot.w, d: plot.d, sides: sidesOf(x, z, plot.w, plot.d, cx, cz) };
-    const h = b.range(lo, hi), t = b.r();
-    if (district === 'brooklyn' || district === 'docks') {
-      if (t < 0.45) brickTower(b, lot, h);
-      else if (t < 0.65) prewar(b, lot, h);
-      else if (t < 0.8) deco(b, lot, h, b.r() < 0.6);
-      else if (t < 0.9) office(b, lot, h);
-      else glassTower(b, lot, h);
-    } else {
-      if (t < 0.42) glassTower(b, lot, h);
-      else if (t < 0.68) deco(b, lot, h, b.r() < 0.7);
-      else if (t < 0.8) prewar(b, lot, h);
-      else if (t < 0.9) office(b, lot, h);
-      else brickTower(b, lot, h);
+    // mostly middling, some far above their neighbours: the skyline is never level
+    const h = b.r() < 0.07 ? hi * b.range(1.05, 1.28) : lo + (hi - lo) * Math.pow(b.r(), 1.35);
+    let t = b.r();
+    if (giant && t < 0.6) twin(b, lot, h + 20);
+    else {
+      t = b.r();
+      const table = district === 'brooklyn' || district === 'docks' ? OUTER : CORE;
+      let chosen = table[table.length - 1][1];
+      for (const [p, make] of table) { if (t < p) { chosen = make; break; } t -= p; }
+      chosen(b, lot, h);
     }
-    if (district === 'neon') neonDressing(b, lot);
+    dressing(b, lot, district);
   }
   if (district === 'docks' && b.r() < 0.3) b.prop('crane', cx + 33, 0, cz + 20, { rot: b.quarter() });
 }
 
-function neonDressing(b: Builder, lot: Lot) {
+/** signs on the walls: a crush of them in the neon quarter, a few elsewhere */
+function dressing(b: Builder, lot: Lot, district: District) {
+  const busy = district === 'neon';
   for (const s of lot.sides) {
     const len = b.wallLength(lot, s);
-    if (b.r() < 0.8) {
+    if (b.r() < (busy ? 0.8 : 0.08)) {
       const w = Math.min(len * 0.8, 6 + b.r() * 8), h = w * (b.r() < 0.5 ? 0.5 : 1.3);
       b.onWall('billboard', lot, s, b.range(-0.1, 0.1) * len, b.range(9, 34), { sx: w, sy: h, variant: (b.r() * 10) | 0 }, 0.7);
     }
-    for (let i = 0; i < 2; i++) if (b.r() < 0.6) b.onWall('vsign', lot, s, b.range(-len / 2 + 1, len / 2 - 1), b.range(7, 20), { sx: 1.6, sy: 7, variant: (b.r() * 8) | 0 }, 1.1);
+    for (let i = 0; i < 2; i++) if (b.r() < (busy ? 0.65 : 0.09)) b.onWall('vsign', lot, s, b.range(-len / 2 + 1, len / 2 - 1), b.range(7, 20), { sx: 1.6, sy: 7, variant: (b.r() * 8) | 0 }, 1.1);
   }
 }
 
@@ -186,7 +208,7 @@ function park(b: Builder, cx: number, cz: number) {
   for (let i = 0; i < 42; i++) {
     const x = cx + b.range(-28, 28), z = cz + b.range(-28, 28);
     if (Math.hypot((x - cx) / 14, (z - cz) / 11) < 1) continue;
-    b.prop('tree', x, 0, z, { sy: b.range(0.8, 1.7), sx: b.range(0.9, 1.3), sz: 1.1, variant: (b.r() * 3) | 0, color: b.pick(['#3f8f5a', '#6aa84f', '#d08a3a', '#b5533e', '#e0b24a']) });
+    b.prop('tree', x, 0, z, { sy: b.range(0.8, 1.7), sx: b.range(0.9, 1.3), sz: 1.1, variant: (b.r() * 3) | 0, color: b.pick(['#23a06c', '#5cb04a', '#f0903a', '#d8455e', '#f0c24a']) });
   }
   for (let i = 0; i < 8; i++) b.prop('bench', cx + (i % 2 ? 17 : -17), 0, cz - 18 + ((i / 2) | 0) * 12, { rot: i % 2 ? -Math.PI / 2 : Math.PI / 2 });
 }
@@ -194,10 +216,10 @@ function park(b: Builder, cx: number, cz: number) {
 /** a big building whose roof stays clear in the middle */
 function arenaBlock(b: Builder, cx: number, cz: number, h: number) {
   const lot: Lot = { x: cx, z: cz, w: 52, d: 52, sides: [{ nx: 0, nz: 1 }, { nx: 0, nz: -1 }, { nx: 1, nz: 0 }, { nx: -1, nz: 0 }] };
-  b.box(cx, cz, 0, lot.w, h, lot.d, h > 40 ? 3 : 2, h > 40 ? '#c9b08a' : '#a34a38');
-  b.cornice(cx, h, cz, lot.w, lot.d, '#e8dcc4', 0.9, 0.7);
-  b.dentils(lot, h - 1.25, '#e8dcc4');
-  b.cornice(cx, 4.6, cz, lot.w, lot.d, '#e8dcc4', 0.45, 0.3);
+  b.box(cx, cz, 0, lot.w, h, lot.d, h > 40 ? 3 : 2, b.pick(h > 80 ? b.walls.stone : b.walls.brick));
+  b.cornice(cx, h, cz, lot.w, lot.d, b.walls.trim[0], 0.9, 0.7);
+  b.dentils(lot, h - 1.25, b.walls.trim[0]);
+  b.cornice(cx, 4.6, cz, lot.w, lot.d, b.walls.trim[0], 0.45, 0.3);
   b.shopfront(lot, 0.8);
   b.prop('water', cx - 22, h, cz - 22);
   b.prop('water', cx + 22, h, cz + 22, { sx: 0.85, sy: 0.9, sz: 0.85 });
@@ -211,7 +233,7 @@ function arenaBlock(b: Builder, cx: number, cz: number, h: number) {
 function startBlock(b: Builder, cx: number, cz: number) {
   const H = 134;
   const tall = { x: cx + 14, z: cz, w: 30, d: 30, sides: [{ nx: 1, nz: 0 }, { nx: 0, nz: 1 }, { nx: 0, nz: -1 }] as Side[] };
-  b.box(tall.x, tall.z, 0, tall.w, H, tall.d, 2, '#b04a34');
+  b.box(tall.x, tall.z, 0, tall.w, H, tall.d, 2, '#c4472f');
   b.cornice(tall.x, H, tall.z, tall.w, tall.d, '#e8dcc4', 1.1, 0.8);
   b.dentils(tall, H - 1.5, '#e8dcc4');
   for (let y = 8; y < H - 12; y += 32) b.cornice(tall.x, y, tall.z, tall.w, tall.d, '#e8dcc4', 0.5, 0.35);
@@ -249,17 +271,17 @@ function streetFurniture(b: Builder, cx: number, cz: number, district: District)
       if (b.r() > 0.3) continue;
       const p = kerb(side, u, 4.4);
       const taxi = b.r() < 0.35;
-      b.prop(!taxi && b.r() < 0.18 ? 'van' : 'car', p.x, 0, p.z, { rot: p.rot + Math.PI / 2, color: taxi ? '#ffc61a' : b.pick(['#d8d5cc', '#2f3b56', '#c2404e', '#3f74c4', '#2f9a85', '#8a8f9c', '#1d1c26']) });
+      b.prop(!taxi && b.r() < 0.18 ? 'van' : 'car', p.x, 0, p.z, { rot: p.rot + Math.PI / 2, color: taxi ? '#ffc61a' : b.pick(['#e4dcf0', '#27306a', '#d0305a', '#2a6ce0', '#10a08a', '#7a78a8', '#181430']) });
     }
     if (b.r() < 0.6) { const p = kerb(side, b.range(-26, 26), 2.3); b.prop('hydrant', p.x, 0, p.z, { rot: p.rot, color: b.pick(['#e0413f', '#e8b52a']) }); }
     if (b.r() < 0.55) { const p = kerb(side, b.range(-26, 26), 0.7); b.prop('trash', p.x, 0, p.z, { rot: b.range(0, 6) }); }
     if (b.r() < 0.3) { const p = kerb(side, b.range(-26, 26), 1.6); b.prop(b.pick(['mailbox', 'bench'] as const), p.x, 0, p.z, { rot: p.rot }); }
-    if (b.r() < (district === 'brooklyn' ? 0.06 : 0.2)) { const p = kerb(side, b.range(-24, 24), 1.7); b.prop('cart', p.x, 0, p.z, { rot: p.rot + Math.PI / 2, color: b.pick(['#ff5a5f', '#ffc61a', '#19b3a6']) }); }
+    if (b.r() < (district === 'brooklyn' ? 0.06 : 0.2)) { const p = kerb(side, b.range(-24, 24), 1.7); b.prop('cart', p.x, 0, p.z, { rot: p.rot + Math.PI / 2, color: b.pick(['#ff3d7a', '#ffb31a', '#12c4b0']) }); }
     if (b.r() < 0.1) { const p = kerb(side, b.range(-22, 22), 1.8); b.prop('busstop', p.x, 0, p.z, { rot: p.rot }); }
     if (district === 'brooklyn') for (let u = -22; u <= 22; u += 11) {
       if (b.r() > 0.55) continue;
       const p = kerb(side, u + b.range(-2, 2), 1.5);
-      b.prop('tree', p.x, 0, p.z, { rot: b.range(0, 6), sx: 0.6, sy: b.range(0.6, 0.85), sz: 0.6, variant: (b.r() * 3) | 0, color: b.pick(['#4f9a5c', '#6aa84f', '#d09a3c', '#c0683c']) });
+      b.prop('tree', p.x, 0, p.z, { rot: b.range(0, 6), sx: 0.6, sy: b.range(0.6, 0.85), sz: 0.6, variant: (b.r() * 3) | 0, color: b.pick(['#1f9a72', '#58a84a', '#f09a34', '#d84a62']) });
     }
   }
   if (b.r() < 0.09) b.prop('subway', cx - 26, 0, cz - s + 0.6);

@@ -3,7 +3,7 @@ import type { Input } from '../core/Input';
 import type { Settings } from '../core/Settings';
 import type { Physics } from '../physics/Physics';
 import type { PlayerController } from '../character/PlayerController';
-import { angleDiff, clamp, damp } from '../core/math';
+import { angleDiff, clamp, damp, smoothstep } from '../core/math';
 
 interface Shot { from: Vector3; to: Vector3; look: () => Vector3; t: number; dur: number; fov: number }
 
@@ -20,6 +20,10 @@ export class CameraController {
   private idle = 0;
   private shake = 0;
   private dip = 0;
+  private punch = 0;
+  private fall = 0;
+  private reach = 6;
+  private time = 0;
   private shots: Shot[] = [];
   private onShotsDone: (() => void) | null = null;
   combat = false;
@@ -31,6 +35,7 @@ export class CameraController {
 
   snap(player: PlayerController) {
     this.yaw = player.yaw;
+    this.fall = this.punch = 0;
     this.focus.copy(player.pos).y += 1.5;
   }
 
@@ -38,6 +43,9 @@ export class CameraController {
     this.shake = Math.max(this.shake, shake);
     this.dip = Math.max(this.dip, dip);
   }
+
+  /** a brief widening of the view, as if thrown forward */
+  kick(degrees: number) { this.punch = Math.max(this.punch, degrees); }
 
   play(shots: Omit<Shot, 't'>[], done?: () => void) {
     this.shots = shots.map((s) => ({ ...s, t: 0 }));
@@ -62,6 +70,8 @@ export class CameraController {
 
   update(dt: number, player: PlayerController) {
     this.idle += dt;
+    this.time += dt;
+    this.punch *= Math.exp(-4 * dt);
     this.shake *= Math.exp(-6 * dt);
     this.dip *= Math.exp(-7 * dt);
     const cam = this.camera;
@@ -100,6 +110,11 @@ export class CameraController {
       this.yaw += angleDiff(Math.atan2(-n.x, -n.z), this.yaw) * damp(1.6, dt);
     }
 
+    // a long fall: the view opens up and tips forward to look past the hero at the street
+    const falling = (mode === 'air' || mode === 'glide') && !this.combat ? smoothstep(20, 48, -player.vel.y) : 0;
+    this.fall += (falling - this.fall) * damp(falling > this.fall ? 2.5 : 5, dt);
+    if (this.idle > 0.35 && this.fall > 0.05) this.pitch += (0.95 - this.pitch) * this.fall * damp(1.8, dt);
+
     const head = player.pos.clone().add(new Vector3(0, mode === 'ceiling' ? 0.6 : 1.55, 0));
     if (this.focus.distanceTo(head) > 12) this.focus.copy(head);
     this.focus.lerp(head, damp(14, dt));
@@ -108,6 +123,7 @@ export class CameraController {
     let want = 5.2 + clamp((speed - 8) * 0.11, 0, 5.2);
     if (mode === 'swing') want += 1.4;
     if (mode === 'glide') want += 1;
+    want += this.fall * 2.2;
     if (this.combat) want = 8;
     this.dist += (want - this.dist) * damp(3, dt);
 
@@ -119,7 +135,7 @@ export class CameraController {
     const dir = direction(Math.min(1.35, this.pitch + this.lift));
     const right = new Vector3(-Math.cos(this.yaw), 0, Math.sin(this.yaw));
     const pivot = this.focus.clone().addScaledVector(right, mode === 'ground' && !this.combat ? 0.55 : 0.2);
-    pivot.y += (mode === 'swing' ? -0.35 : 0.25) - this.dip;
+    pivot.y += (mode === 'swing' ? -0.35 : 0.25) - this.dip - this.fall * 0.7;
 
     // keep the lens out of buildings
     const back = dir.clone().negate();
@@ -130,17 +146,27 @@ export class CameraController {
       const side = this.physics.raycast(pivot.clone().addScaledVector(off, 0.3), back, dist + 0.2);
       if (side) dist = Math.max(0.6, Math.min(dist, side.distance - 0.25));
     }
-    cam.position.copy(pivot).addScaledVector(back, dist);
+    // pull in at once when something is in the way, drift back out gently
+    this.reach = dist < this.reach ? dist : this.reach + (dist - this.reach) * damp(4.5, dt);
+    cam.position.copy(pivot).addScaledVector(back, this.reach);
     if (cam.position.y < -1.5) cam.position.y = -1.5;
     if (this.shake > 0.001) cam.position.add(new Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(this.shake));
+    // the air buffets the lens near top speed
+    const rough = smoothstep(46, 70, speed) * 0.045;
+    if (rough > 0) {
+      const t = this.time;
+      cam.position.x += Math.sin(t * 41) * Math.sin(t * 13.7) * rough;
+      cam.position.y += Math.sin(t * 33) * Math.sin(t * 17.3) * rough;
+      cam.position.z += Math.sin(t * 37) * Math.sin(t * 11.1) * rough;
+    }
     cam.lookAt(cam.position.clone().add(dir));
     const heading = Math.atan2(player.vel.x, player.vel.z);
     const turning = speed > 16 && mode !== 'ground' ? angleDiff(heading, this.heading) / Math.max(dt, 1e-3) : 0;
     this.heading = heading;
     this.roll += (clamp(turning * 0.09, -0.14, 0.14) - this.roll) * damp(3, dt);
     cam.rotateZ(this.roll);
-    const fov = 64 + clamp((speed - 12) * 0.55, 0, 24);
-    cam.fov += (fov - cam.fov) * damp(4, dt);
+    const fov = 64 + clamp((speed - 12) * 0.55, 0, 24) + this.fall * 5 + this.punch;
+    cam.fov += (fov - cam.fov) * damp(6, dt);
     cam.updateProjectionMatrix();
   }
 }

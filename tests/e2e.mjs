@@ -206,7 +206,7 @@ await run(0.05, ['KeyC']);
 await run(1);
 const camo = await page.evaluate(() => ({ camo: window.__game.abilities.camo, amount: window.__game.abilities.camoAmount }));
 check('camouflage engages', camo.camo && camo.amount > 0.8, camo);
-await shot('14-camo-night');
+await shot('14-camo');
 await page.evaluate(() => window.__game.pause());
 await shot('15-pause');
 check('pause menu opens', await page.isVisible('#btn-resume'));
@@ -232,7 +232,7 @@ await page.evaluate(() => {
   const g = window.__game, V = g.player.pos.constructor;
   g.begin(false);
   // any tall street wall with a clear approach
-  const boxes = g.world.city.sectors.flatMap((c) => c.boxes).filter((b) => !b.round && b.y0 === 0 && b.h > 30 && b.x > 80);
+  const boxes = g.world.city.sectors.flatMap((c) => c.boxes).filter((b) => !b.shape && b.y0 === 0 && b.h > 30 && b.x > 80);
   let spot = null;
   for (const b of boxes) {
     for (const [nx, nz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
@@ -279,6 +279,100 @@ const rescue = await page.evaluate(() => {
   return { done: g.missions.completed.has('rescue') };
 });
 check('rescue mission can be completed', rescue.done === true, rescue);
+
+// timed courses: every ring is in open air, can be flown in order, and the best time is kept
+const free = await page.evaluate(async () => {
+  const g = window.__game, V = g.player.pos.constructor;
+  g.begin(false);
+  g.step(1 / 60);
+  const ids = ['canyon', 'river', 'neon'], bad = [];
+  for (const id of ids) {
+    g.startCourse(id);
+    const n = g.courses.state.total;
+    for (let i = 0; i < n; i++) {
+      const at = g.courses.state.target.clone();
+      for (const [x, y, z] of [[0, 0, 0], [3, 0, 0], [-3, 0, 0], [0, 3, 0], [0, -3, 0], [0, 0, 3], [0, 0, -3]]) {
+        if (g.physics.inside(at.clone().add(new V(x, y, z)))) { bad.push(`${id}:${i}`); break; }
+      }
+      // skip the countdown, then carry the hero through the ring
+      for (let k = 0; k < 160 && g.courses.state.countdown > 0; k++) g.step(1 / 60);
+      g.player.pos.copy(at).y -= 1.3;
+      g.player.vel.set(0, 0, 0);
+      g.player.mode = 'air';
+      g.step(1 / 60);
+    }
+    if (!g.courses.state.finished) bad.push(`${id}: not finished`);
+  }
+  return { bad, saved: JSON.parse(localStorage.getItem('broken-dimension.times.v1') ?? '{}') };
+});
+check('course rings hang in open air and can all be flown', free.bad.length === 0, free.bad);
+check('best course times are saved', ['canyon', 'river', 'neon'].every((id) => free.saved[id] > 0), free.saved);
+await page.evaluate(() => window.__game.startCourse('canyon'));
+await run(0.5);
+const held = await state();
+await run(2.5, ['KeyW']);
+const gone = await state();
+check('countdown holds the hero, then launches', held.speed < 0.1 && gone.speed > 5, { held: held.speed, gone: gone.speed });
+await shot('18-course');
+await run(0.05, ['KeyT']);
+const again = await page.evaluate(() => ({ time: window.__game.courses.state.time, index: window.__game.courses.state.index, countdown: window.__game.courses.state.countdown }));
+check('the course restarts at once', again.time === 0 && again.index === 0 && again.countdown > 0, again);
+check('minimap and course panel are shown', await page.isVisible('.minimap') && await page.isVisible('.course'));
+await page.evaluate(() => window.__game.courses.stop());
+
+// traversal: chains of swings carry momentum down a street without sticking or entering walls
+const chain = await page.evaluate(() => {
+  const g = window.__game, p = g.player, V = p.pos.constructor;
+  g.begin(false);
+  g.step(1 / 60);
+  p.teleport(new V(160, 55, -420), 0);
+  p.mode = 'air';
+  p.vel.set(0, 0, 18);
+  g.camera.snap(p);
+  let inside = 0, still = 0, stuck = 0, swings = 0, prevMode = p.mode, top = 0, web = 0;
+  const prev = p.pos.clone();
+  g.input.simulate('KeyW', true);
+  for (let i = 0; i < 12 * 60; i++) {
+    g.camera.yaw = 0;
+    g.camera.pitch = 0.12;
+    g.input.simulate('Mouse0', i % 80 < 62);
+    g.step(1 / 60);
+    if (g.physics.inside(p.chest)) inside++;
+    still = p.mode === 'swing' || p.mode === 'air' ? (p.pos.distanceTo(prev) < 0.04 ? still + 1 : 0) : 0;
+    if (still > 20) stuck++;
+    if (p.mode === 'swing' && prevMode !== 'swing') swings++;
+    if (p.mode === 'swing' && i % 60 === 0) { g.render(); web++; }
+    top = Math.max(top, p.speed);
+    prevMode = p.mode;
+    prev.copy(p.pos);
+  }
+  g.input.simulate('Mouse0', false);
+  g.input.simulate('KeyW', false);
+  return { dist: Math.round(p.pos.z + 420), inside, stuck, swings, top: Math.round(top), web };
+});
+check('chained swings travel far and stay out of walls', chain.dist > 180 && chain.inside === 0 && chain.stuck === 0 && chain.swings > 3 && chain.top > 35, chain);
+
+// a long fall ends in a hard landing with a ring and dust, and no words on screen
+const fall = await page.evaluate(() => {
+  const g = window.__game, p = g.player, V = p.pos.constructor;
+  p.teleport(new V(160, 80, -240), 0);
+  p.mode = 'air';
+  p.vel.set(0, -45, 0);
+  g.camera.snap(p);
+  for (let i = 0; i < 180 && p.mode !== 'ground'; i++) g.step(1 / 60);
+  g.step(1 / 60);
+  g.render();
+  return { mode: p.mode, words: document.querySelectorAll('.pow').length, text: /БУМ|БАЦ|ГРОХ/.test(document.body.innerText) };
+});
+check('hard landing shows no impact words', fall.mode === 'ground' && fall.words === 0 && !fall.text, fall);
+
+// the comic treatment can be turned down or off
+const comic = await page.evaluate(() => ['off', 'light', 'full'].map((v) => {
+  window.__game.settings.set('comic', v);
+  window.__game.render();
+  return window.__game.post.uniforms.uComic.value;
+}));
+check('comic treatment follows the setting', comic[0] === 0 && comic[1] > 0 && comic[1] < comic[2], comic);
 
 // settings: rebind a key in the pause menu and keep it after a reload
 await page.evaluate(() => window.__game.pause());

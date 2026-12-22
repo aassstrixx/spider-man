@@ -1,12 +1,14 @@
 import {
   BoxGeometry, BufferGeometry, CanvasTexture, Color, CylinderGeometry, DoubleSide, FrontSide, Group,
   InstancedBufferAttribute, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, MeshToonMaterial, PlaneGeometry,
-  Quaternion, SphereGeometry, Vector3, type Material, type Scene, type Side,
+  Quaternion, Vector3, type Material, type Scene, type Side,
 } from 'three';
 import type { Physics } from '../physics/Physics';
 import { rng } from '../core/math';
-import { toonGradient } from '../fx/toon';
-import { facadeMaterial, groundMaterial, waterMaterial, worldUniforms } from './materials';
+import { facadeMaterial, groundMaterial, partMaterial, waterMaterial, worldGradient, worldUniforms } from './materials';
+import { beacons, bulbs, lampCones, steam } from './scenery';
+import { bakeSunShade } from './sunShade';
+import { MOOD } from './palette';
 import { billboardTexture, shopTexture, neonTexture, clockTexture, AD_COUNT, SHOP_COUNT, NEON_COUNT } from './textures';
 import { propStyles, signPlane } from './props';
 import { box, cyl, paint } from './vehicles';
@@ -26,12 +28,13 @@ export class WorldManager {
   private views: SectorView[] = [];
   private styles = propStyles();
   private facade = facadeMaterial();
-  private propMat = new MeshToonMaterial({ vertexColors: true, gradientMap: toonGradient() });
+  private propMat = partMaterial();
   private textured: Record<TexturedKind, MeshBasicMaterial[]>;
-  private glowMat = new MeshBasicMaterial({ color: '#ffd58a', toneMapped: false });
-  private crownMat = new MeshBasicMaterial({ vertexColors: true, toneMapped: false });
+  private crownMat = new MeshBasicMaterial({ vertexColors: true, color: new Color(1.7, 1.7, 1.7), toneMapped: false });
   private unit = new BoxGeometry(1, 1, 1);
   private tube = new CylinderGeometry(0.5, 0.5, 1, 24);
+  /** flat-faced prism whose sides line up with the streets */
+  private prism = new CylinderGeometry(0.5, 0.5, 1, 8).rotateY(Math.PI / 8).toNonIndexed();
   private plane = signPlane();
   detailRadius = 260;
   readonly train = new Group();
@@ -39,22 +42,26 @@ export class WorldManager {
 
   constructor(private scene: Scene, private physics: Physics) {
     this.city = generateCity();
-    const flat = (map: CanvasTexture, color = '#d8d8d8', side: Side = FrontSide) => new MeshBasicMaterial({ map, color, side });
+    this.prism.computeVertexNormals();
+    // lit signs are a little brighter than white so that the bloom picks them up
+    const flat = (map: CanvasTexture, power = 1.1, side: Side = FrontSide) => new MeshBasicMaterial({ map, color: new Color(power, power, power), side });
     this.textured = {
       billboard: Array.from({ length: AD_COUNT }, (_, i) => flat(billboardTexture(i))),
-      sign: Array.from({ length: SHOP_COUNT }, (_, i) => flat(shopTexture(i), '#d0d0d0')),
-      vsign: Array.from({ length: NEON_COUNT }, (_, i) => flat(neonTexture(i), '#ffffff', DoubleSide)),
-      clock: [flat(clockTexture(), '#ffffff')],
+      sign: Array.from({ length: SHOP_COUNT }, (_, i) => flat(shopTexture(i), 1.35)),
+      vsign: Array.from({ length: NEON_COUNT }, (_, i) => flat(neonTexture(i), 1.9, DoubleSide)),
+      clock: [flat(clockTexture(), 1.25)],
     };
+    bakeSunShade(this.city.sectors.flatMap((s) => s.boxes));
     for (const s of this.city.sectors) this.buildSector(s);
     this.buildSkyline();
     this.buildTerrain();
     this.buildBridge();
     this.buildRail();
+    this.buildScenery();
     physics.step();
   }
 
-  private instanceBoxes(boxes: Box[], geometry: BufferGeometry, round: boolean, solid = true): InstancedMesh {
+  private instanceBoxes(boxes: Box[], geometry: BufferGeometry, shape: number, solid = true): InstancedMesh {
     const n = boxes.length;
     const geo = geometry.clone();
     const size = new Float32Array(n * 3), info = new Float32Array(n * 3);
@@ -65,9 +72,9 @@ export class WorldManager {
       mesh.setMatrixAt(i, m);
       mesh.setColorAt(i, c.set(b.color));
       size.set([b.w, b.h, b.d], i * 3);
-      info.set([b.style, b.seed, round ? 1 : 0], i * 3);
+      info.set([b.style, b.seed, shape], i * 3);
       if (!solid) return;
-      if (round) this.physics.addCylinder(b.x, b.y0 + b.h / 2, b.z, b.w / 2, b.h);
+      if (shape) this.physics.addCylinder(b.x, b.y0 + b.h / 2, b.z, (b.w / 2) * (shape === 2 ? 0.96 : 1), b.h);
       else this.physics.addBox(b.x, b.y0 + b.h / 2, b.z, b.w, b.h, b.d);
     });
     geo.setAttribute('aSize', new InstancedBufferAttribute(size, 3));
@@ -80,9 +87,10 @@ export class WorldManager {
 
   private buildSector(sector: Sector) {
     const base: InstancedMesh[] = [];
-    const square = sector.boxes.filter((b) => !b.round), round = sector.boxes.filter((b) => b.round);
-    if (square.length) base.push(this.instanceBoxes(square, this.unit, false));
-    if (round.length) base.push(this.instanceBoxes(round, this.tube, true));
+    [this.unit, this.tube, this.prism].forEach((geometry, shape) => {
+      const boxes = sector.boxes.filter((b) => (b.shape ?? 0) === shape);
+      if (boxes.length) base.push(this.instanceBoxes(boxes, geometry, shape));
+    });
     for (const p of sector.props) {
       const solid = this.styles[p.kind]?.solid;
       if (!solid) continue;
@@ -94,6 +102,24 @@ export class WorldManager {
         (turned ? d * p.sz : w * p.sx), h * p.sy, (turned ? w * p.sx : d * p.sz));
     }
     this.views.push({ sector, base, detail: null });
+  }
+
+  /** everything that is drawn once for the whole city */
+  private buildScenery() {
+    const props = this.city.sectors.flatMap((s) => s.props);
+    this.scene.add(lampCones(props.filter((p) => p.kind === 'lamp').map((p) => ({ x: p.x + Math.sin(p.rot) * 1.5, y: 6.2, z: p.z + Math.cos(p.rot) * 1.5 }))));
+    const tall = this.city.sectors.flatMap((s) => s.boxes).filter((b) => b.y0 + b.h > 112);
+    // one beacon per tower: only on the box nothing else stands on
+    const tops = tall.filter((b) => !tall.some((o) => o !== b && o.y0 + o.h > b.y0 + b.h + 1 && Math.abs(o.x - b.x) < 6 && Math.abs(o.z - b.z) < 6));
+    this.scene.add(beacons(tops.map((b) => ({ x: b.x + b.w * 0.3, y: b.y0 + b.h + 1.6, z: b.z + b.d * 0.3 }))));
+    const r = rng(77);
+    this.scene.add(steam(Array.from({ length: 90 }, () => {
+      const bank = r() < 0.5 ? -1 : 1, along = r() < 0.5;
+      const line = along ? RIVER_HALF + PITCH * (1 + ((r() * 7) | 0)) : 0;
+      return along
+        ? { x: bank * line + (r() < 0.5 ? -2.4 : 2.4), z: (r() - 0.5) * HALF_Z * 1.9 }
+        : { x: bank * (RIVER_HALF + 10 + r() * 560), z: -HALF_Z + PITCH * (1 + ((r() * 11) | 0)) + (r() < 0.5 ? -2.4 : 2.4) };
+    })));
   }
 
   /** instance a list of props, one mesh per look */
@@ -138,15 +164,11 @@ export class WorldManager {
       const mesh = inst(style.geometry, style.glow ? this.crownMat : this.propMat, list);
       mesh.castShadow = !!style.shadow;
       mesh.receiveShadow = !style.glow;
-      if (kind === 'lamp') {
-        inst(this.bulb, this.glowMat, list, (p) => m.makeTranslation(p.x + Math.sin(p.rot) * 1.5, 6.12, p.z + Math.cos(p.rot) * 1.5));
-      }
     }
     this.scene.add(g);
     return g;
   }
-  private frameMat = new MeshToonMaterial({ color: '#1c1a2c', gradientMap: toonGradient() });
-  private bulb = new SphereGeometry(0.2, 8, 6);
+  private frameMat = new MeshToonMaterial({ color: '#3a2448', gradientMap: worldGradient() });
 
   /** crowns, cornices and water towers are visible from across the river */
   private buildSkyline() {
@@ -166,31 +188,41 @@ export class WorldManager {
       ground.receiveShadow = true;
       this.scene.add(ground);
       this.physics.addBox(ground.position.x, -2, 0, w, 4, d);
-      const quay = new Mesh(box(3, 5, d), new MeshToonMaterial({ color: '#4a4458', gradientMap: toonGradient() }));
+      const quay = new Mesh(box(3, 5, d), new MeshToonMaterial({ color: '#6a3a52', gradientMap: worldGradient() }));
       quay.position.set(ground.position.x - s * (w / 2), -2.4, 0);
       this.scene.add(quay);
     }
-    const water = new Mesh(new PlaneGeometry(RIVER_HALF * 2 + 40, d, 1, 1).rotateX(-Math.PI / 2), waterMaterial());
+    const quayLights: Vector3[] = [], quayColors: string[] = [];
+    for (const s of [-1, 1]) for (let z = -HALF_Z; z <= HALF_Z; z += 13) {
+      quayLights.push(new Vector3(s * (RIVER_HALF - 5.7), -0.35, z));
+      quayColors.push(s < 0 ? MOOD.brooklyn.street : MOOD.midtown.accent);
+    }
+    this.scene.add(bulbs(quayLights, 0.22, '#ffffff', 3, quayColors));
+    const water = new Mesh(new PlaneGeometry(RIVER_HALF * 2 + 40, d, 1, 1).rotateX(-Math.PI / 2), waterMaterial(RIVER_HALF, HALF_Z, PITCH));
     water.position.y = -3;
     this.scene.add(water);
     // distant skyline ring so the horizon never ends abruptly
     const r = rng(31), far: Box[] = [];
-    const tints = ['#8d86b8', '#a08ca8', '#7f93bd', '#b09a9a', '#8a7fa6'];
-    for (let i = 0; i < 360; i++) {
-      const a = (i / 360) * Math.PI * 2, rx = HALF_X + 110 + r() * 230, rz = HALF_Z + 110 + r() * 250;
-      const x = Math.cos(a) * rx * 1.12, z = Math.sin(a) * rz * 1.15;
-      if (Math.abs(x) < RIVER_HALF + 30) continue;
-      const h = (x > 0 ? 95 : 60) + r() * r() * (x > 0 ? 170 : 90), w = 20 + r() * 30, style = [0, 3, 4, 6, 9][(r() * 5) | 0];
+    const tints = ['#7a62a8', '#a8507a', '#4a7a94', '#c07452', '#6a62a0', '#d29a68'];
+    const tower = (x: number, z: number, base: number, reach: number) => {
+      const h = base + r() * r() * r() * reach, w = 14 + r() * 26, style = [0, 3, 4, 6, 9, 13, 15][(r() * 7) | 0];
       const color = tints[(r() * tints.length) | 0];
-      far.push({ x, z, y0: -2, w, h, d: w, style, color, seed: r() });
-      if (h > 70) far.push({ x, z, y0: h - 2, w: w * 0.6, h: h * 0.25, d: w * 0.6, style, color, seed: r() });
+      far.push({ x, z, y0: -2, w, h, d: w * (0.7 + r() * 0.6), style, color, seed: r() });
+      if (h > 90) far.push({ x, z, y0: h - 2, w: w * 0.55, h: h * (0.12 + r() * 0.22), d: w * 0.5, style, color, seed: r() });
+    };
+    // staggered rows out to the haze, leaving the river open
+    for (let gx = -HALF_X - 620; gx <= HALF_X + 620; gx += 58) for (let gz = -HALF_Z - 640; gz <= HALF_Z + 640; gz += 62) {
+      const x = gx + (r() - 0.5) * 30, z = gz + (r() - 0.5) * 34;
+      const out = Math.max(Math.abs(x) - HALF_X - 30, Math.abs(z) - HALF_Z - 30);
+      if (out < 0 || Math.abs(x) < RIVER_HALF + 30 || r() < 0.16 + out / 1100) continue;
+      tower(x, z, x > 0 ? 66 : 46, x > 0 ? 220 : 150);
     }
-    const ring = this.instanceBoxes(far, this.unit, false, false);
+    const ring = this.instanceBoxes(far, this.unit, 0, false);
     ring.castShadow = ring.receiveShadow = false;
   }
 
   private solid(w: number, h: number, d: number, x: number, y: number, z: number, color: string, rotZ = 0) {
-    const mesh = new Mesh(box(w, h, d), new MeshToonMaterial({ color, gradientMap: toonGradient() }));
+    const mesh = new Mesh(box(w, h, d), new MeshToonMaterial({ color, gradientMap: worldGradient() }));
     mesh.position.set(x, y, z);
     mesh.rotation.z = rotZ;
     mesh.castShadow = mesh.receiveShadow = true;
@@ -201,10 +233,11 @@ export class WorldManager {
 
   private buildBridge() {
     const z = BRIDGE_Z, y = BRIDGE_Y, span = RIVER_HALF + 6;
-    this.solid(span * 2, 1.4, 14, 0, y - 0.7, z, '#7b4b58');
+    this.solid(span * 2, 1.4, 14, 0, y - 0.7, z, '#8a2f56');
     const ramp = 70, angle = Math.atan2(y, ramp), len = Math.hypot(ramp, y);
-    for (const s of [-1, 1]) this.solid(len + 0.4, 1, 12, s * (span + ramp / 2), y / 2 - 0.5, z, '#6a4452', -s * angle);
-    const cable = new MeshToonMaterial({ color: '#e8d3b0', gradientMap: toonGradient() });
+    for (const s of [-1, 1]) this.solid(len + 0.4, 1, 12, s * (span + ramp / 2), y / 2 - 0.5, z, '#6a2850', -s * angle);
+    const cable = new MeshToonMaterial({ color: '#e8d3b0', gradientMap: worldGradient() });
+    const lights: Vector3[] = [];
     const rod = (a: Vector3, b: Vector3, r: number) => {
       const dir = b.clone().sub(a);
       const mesh = new Mesh(cyl(r, r, dir.length(), 0, 0, 0, 5), cable);
@@ -214,38 +247,43 @@ export class WorldManager {
     };
     for (const s of [-1, 1]) {
       const tx = s * 44;
-      for (const dz of [-8.5, 8.5]) this.solid(5, 82, 3, tx, 38, z + dz, '#b06a58');
-      for (const h of [44, 62, 77]) this.solid(4, 3, 14, tx, h, z, '#b06a58');
+      for (const dz of [-8.5, 8.5]) this.solid(5, 82, 3, tx, 38, z + dz, '#d0503c');
+      for (const h of [44, 62, 77]) this.solid(4, 3, 14, tx, h, z, '#d0503c');
     }
     for (const dz of [-8.5, 8.5]) {
       const pts: Vector3[] = [];
       const curve = (x: number) => (Math.abs(x) <= 44 ? y + 6 + (x / 44) ** 2 * 56 : y + 1 + ((span + 40 - Math.abs(x)) / (span + 40 - 44)) * 61);
       for (let i = -22; i <= 22; i++) { const x = (i / 22) * (span + 36); pts.push(new Vector3(x, curve(x), z + dz)); }
       for (let i = 0; i < pts.length - 1; i++) {
+        for (let k = 0; k < 3; k++) lights.push(pts[i].clone().lerp(pts[i + 1], k / 3).add(new Vector3(0, 0.45, 0)));
         rod(pts[i], pts[i + 1], 0.35);
         if (Math.abs(pts[i].x) < span) rod(pts[i], new Vector3(pts[i].x, y, z + dz), 0.08);
       }
+      for (let x = -span; x <= span; x += 6) lights.push(new Vector3(x, y + 0.15, z + dz * 0.82));
     }
+    this.scene.add(bulbs(lights, 0.24, '#ffbf6a', 3.2));
   }
 
   private buildRail() {
     const zLen = HALF_Z * 2 - 40;
-    this.solid(10, 1, zLen, RAIL_X, RAIL_Y - 0.5, 0, '#4d5a63');
+    this.solid(10, 1, zLen, RAIL_X, RAIL_Y - 0.5, 0, '#2f3a68');
     for (let z = -zLen / 2 + 10; z < zLen / 2; z += 20) {
-      for (const dx of [-4.2, 4.2]) this.solid(0.7, RAIL_Y - 1, 0.7, RAIL_X + dx, (RAIL_Y - 1) / 2, z, '#3b4650');
+      for (const dx of [-4.2, 4.2]) this.solid(0.7, RAIL_Y - 1, 0.7, RAIL_X + dx, (RAIL_Y - 1) / 2, z, '#232a54');
     }
     for (const dx of [-1.6, -0.6, 0.6, 1.6]) {
-      const rail = new Mesh(box(0.12, 0.16, zLen), new MeshBasicMaterial({ color: '#c9ced6' }));
+      const rail = new Mesh(box(0.12, 0.16, zLen), new MeshBasicMaterial({ color: '#4a5a94' }));
       rail.position.set(RAIL_X + dx, RAIL_Y + 0.08, 0);
       this.scene.add(rail);
     }
     // station platforms
     for (const z of [-200, 120]) {
-      this.solid(4, 1.2, 46, RAIL_X - 7, RAIL_Y - 0.4, z, '#8d8496');
-      this.solid(4.6, 0.3, 46, RAIL_X - 7, RAIL_Y + 4.4, z, '#1f6b4a');
+      this.solid(4, 1.2, 46, RAIL_X - 7, RAIL_Y - 0.4, z, '#7a5a8a');
+      this.solid(4.6, 0.3, 46, RAIL_X - 7, RAIL_Y + 4.4, z, '#12806a');
       for (let k = -18; k <= 18; k += 9) this.solid(0.25, 4.1, 0.25, RAIL_X - 8.4, RAIL_Y + 2.2, z + k, '#2b2740');
     }
-    const car = paint([[box(3.2, 3, 15, 0, 1.9, 0), '#c9ced6'], [box(3.26, 0.9, 13.6, 0, 2.45, 0), '#1c2b4a'], [box(3.3, 0.22, 15.02, 0, 1.15, 0), '#ff4f87'], [box(2.9, 0.3, 14.4, 0, 3.55, 0), '#6b7280']]);
+    const car = paint([[box(3.2, 3, 15, 0, 1.9, 0), '#8a96c8'], [box(3.26, 0.9, 13.6, 0, 2.45, 0), '#16204a'],
+      ...Array.from({ length: 9 }, (_, k) => [box(3.3, 0.72, 1.05, 0, 2.45, -6 + k * 1.5), '#ffd890', 1.5] as [BufferGeometry, string, number]),
+      [box(3.3, 0.22, 15.02, 0, 1.15, 0), '#ff2f7d', 0.5], [box(2.9, 0.3, 14.4, 0, 3.55, 0), '#4a4c78']]);
     for (let i = 0; i < 4; i++) {
       const mesh = new Mesh(car, this.propMat);
       mesh.position.z = i * 16;

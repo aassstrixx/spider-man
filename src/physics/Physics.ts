@@ -65,6 +65,13 @@ export class Physics {
     };
   }
 
+  /** true when the point lies inside solid geometry */
+  inside(p: Vector3): boolean {
+    let found = false;
+    this.world.intersectionsWithPoint(p, (c) => { if (this.bodies.has(c.handle)) return true; found = true; return false; });
+    return found;
+  }
+
   /** Collide-and-slide a character capsule. `feet` is updated in place. */
   move(collider: RAPIER.Collider, feet: Vector3, delta: Vector3, centre = CENTRE) {
     collider.setTranslation({ x: feet.x, y: feet.y + centre, z: feet.z });

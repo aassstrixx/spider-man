@@ -46,6 +46,11 @@ export class PlayerController {
   private swingArm: 'L' | 'R' = 'R';
   private tetherWanted = false;
   private retry = 0;
+  /** the press that asked for a line has not been answered yet */
+  private fresh = false;
+  private lastSide = 1;
+  /** time spent pushing against something without getting anywhere */
+  private jam = 0;
   private safe = new Vector3();
   private trickAnim = 0;
   /** true when a tether could be attached right now */
@@ -81,6 +86,8 @@ export class PlayerController {
   get speed() { return this.vel.length(); }
   get chest() { return this.pos.clone().add(new Vector3(0, 1.3, 0)); }
   get tetherHand() { return this.swingArm; }
+  /** surface direction where the zip line bites, if it bites a surface */
+  get zipFace() { return this.zipKind === 'strike' ? null : this.zipNormal; }
 
   startAction(name: string, dur: number, lock = true, drift = new Vector3()) {
     this.action = { name, t: 0, dur, lock, drift };
@@ -107,9 +114,9 @@ export class PlayerController {
     return h.normalize();
   }
 
-  private search(): Hit | null {
+  private search(probe = false): Hit | null {
     const aim = this.aimDir.y > 0.12 ? this.aimDir : null;
-    return findAnchor(this.physics, this.chest, this.heading(), aim);
+    return findAnchor(this.physics, this.chest, this.heading(), aim, { probe, side: -this.lastSide });
   }
 
   private tryAttach(): boolean {
@@ -121,7 +128,10 @@ export class PlayerController {
     this.anchor = makeAnchor(this.physics, hit, mass);
     attachImpulse(this.vel, mass, this.anchor, this.heading());
     this.swingArm = this.swingArm === 'R' ? 'L' : 'R';
+    const h = this.heading();
+    this.lastSide = Math.sign((hit.point.x - mass.x) * h.z - (hit.point.z - mass.z) * h.x) || -this.lastSide;
     this.mode = 'swing';
+    this.jam = 0;
     this.action = null;
     this.events.tether(hit.point);
     return true;
@@ -156,6 +166,8 @@ export class PlayerController {
   zip(): boolean {
     const hit = this.physics.raycast(this.aimOrigin, this.aimDir, 100);
     if (!hit || hit.point.distanceTo(this.chest) < 3) return false;
+    // nothing to hold on to beyond the edge of the city
+    if (Math.abs(hit.point.x) > HALF_X + 38 || Math.abs(hit.point.z) > HALF_Z + 38) return false;
     const target = hit.point.clone();
     this.zipNormal.copy(hit.normal);
     this.zipKind = 'ground';
@@ -201,14 +213,14 @@ export class PlayerController {
     const input = this.input;
     const locked = !!this.action?.lock;
 
-    if (input.hit('tether') && !locked) { this.tetherWanted = true; this.retry = 0; }
+    if (input.hit('tether') && !locked) { this.tetherWanted = true; this.fresh = true; this.retry = 0; }
     if (!input.held('tether')) { this.tetherWanted = false; if (this.mode === 'swing') this.release(true); }
     if (this.tetherWanted && this.mode !== 'swing' && this.mode !== 'zip') {
       this.retry -= dt;
-      if (this.retry <= 0) {
+      // a press is answered at once; a held line waits for the rise to slow before catching again
+      if (this.retry <= 0 && (this.fresh || this.mode !== 'air' || this.vel.y < 9)) {
         this.retry = 0.07;
-        // wait until just past the top of a jump before re-attaching
-        this.tryAttach();
+        if (this.tryAttach()) this.fresh = false;
       }
     }
     if (input.hit('zip') && !locked) this.zip();
@@ -217,7 +229,7 @@ export class PlayerController {
     this.probeClock -= dt;
     if (this.probeClock <= 0) {
       this.probeClock = 0.15;
-      this.canTether = this.mode === 'swing' || !!this.search();
+      this.canTether = this.mode === 'swing' || !!this.search(true);
     }
 
     switch (this.mode) {
@@ -253,7 +265,9 @@ export class PlayerController {
     const sprint = this.input.held('sprint');
     const target = wish.clone().multiplyScalar(sprint ? 15.5 : 7);
     if (this.action?.drift.lengthSq()) target.copy(this.action.drift);
-    const k = damp(this.action?.drift.lengthSq() ? 30 : wish.lengthSq() ? 9 : 13, dt);
+    // speed carried in from a swing or a roll bleeds off gradually instead of stopping dead
+    const carried = Math.hypot(this.vel.x, this.vel.z) > target.length() + 1 && wish.dot(this.vel) > 0;
+    const k = damp(this.action?.drift.lengthSq() ? 30 : carried ? 1.8 : wish.lengthSq() ? 9 : 13, dt);
     this.vel.x += (target.x - this.vel.x) * k;
     this.vel.z += (target.z - this.vel.z) * k;
     this.vel.y = -4;
@@ -282,7 +296,7 @@ export class PlayerController {
       }
     }
 
-    if (this.input.hit('jump') && !locked) {
+    if (this.input.hit('jump') && (!locked || this.action?.name === 'roll')) {
       this.jump(sprint ? 14 : 12);
       return;
     }
@@ -366,8 +380,12 @@ export class PlayerController {
       this.vel.x = flat.x;
       this.vel.z = flat.z;
     }
-    const drag = (diving ? 0.0011 : 0.0042) * this.vel.length() * dt;
-    this.vel.multiplyScalar(1 - drag);
+    // momentum along the ground plane survives much longer than the fall itself
+    const air = this.vel.length() * dt;
+    const along = 1 - (diving ? 0.001 : 0.0022) * air;
+    this.vel.x *= along;
+    this.vel.z *= along;
+    this.vel.y *= 1 - (diving ? 0.0011 : 0.0042) * air;
     if (this.vel.y < -75) this.vel.y = -75;
     if (this.action?.drift.lengthSq()) this.vel.lerp(this.action.drift, damp(20, dt));
     this.face(this.vel.x * this.vel.x + this.vel.z * this.vel.z > 4 ? this.vel : wish, dt, 7);
@@ -382,6 +400,14 @@ export class PlayerController {
     const heading = new Vector3(this.vel.x, 0, this.vel.z).normalize();
     const res = this.integrate(dt);
     if (res.grounded && vy <= 0.5) { this.touchDown(fall, hspeed); return; }
+    // wedged on a ledge or corner: shrug free
+    this.jam = res.moved.lengthSq() < (dt * 1.5) ** 2 && res.normals.length ? this.jam + dt : 0;
+    if (this.jam > 0.35) {
+      this.jam = 0;
+      for (const n of res.normals) this.vel.addScaledVector(n, 5);
+      this.vel.y = Math.max(this.vel.y, 7);
+      this.pos.y += 0.25;
+    }
     if (this.wallCooldown <= 0 && !locked) {
       for (const n of res.normals) {
         if (n.y < -0.8 && this.input.held('sprint') && vy > 1) { this.mode = 'ceiling'; this.vel.set(0, 0, 0); return; }
@@ -390,7 +416,9 @@ export class PlayerController {
         if (pushing && this.confirmWall(n)) {
           const run = this.input.held('sprint') && vy > -20;
           this.enterWall(n, run ? 'wallrun' : 'wall');
-          this.vel.set(0, run ? Math.max(12, hspeed * 0.55) : 0, 0);
+          // a run keeps whatever speed was carried along the face
+          if (run) this.vel.set(this.vel.x * 0.85, Math.max(12, hspeed * 0.55), this.vel.z * 0.85);
+          else this.vel.set(0, 0, 0);
           return;
         }
       }
@@ -401,7 +429,7 @@ export class PlayerController {
     this.mode = 'ground';
     this.vel.y = 0;
     this.events.land(fall);
-    if (fall > 17 && hspeed > 6) this.startAction('roll', 0.55, true, new Vector3(this.vel.x, 0, this.vel.z).setLength(Math.min(hspeed, 17)));
+    if (fall > 17 && hspeed > 6) this.startAction('roll', 0.55, true, new Vector3(this.vel.x, 0, this.vel.z).setLength(Math.min(hspeed, 21)));
     else if (fall > 16) { this.startAction('land', 0.4, true); this.vel.set(0, 0, 0); }
     else if (fall > 6) this.startAction('land', 0.22, false);
   }
@@ -413,34 +441,88 @@ export class PlayerController {
     if (this.input.held('dive')) this.vel.y -= 14 * dt;
     if (this.input.hit('jump')) { this.release(false); this.vel.y += 6; this.trick(); return; }
     const mass = this.chest;
+    this.wrapLine(mass, a);
     // reel in when the arc is about to scrape the street
     if (this.vel.y < 0 && this.physics.raycast(this.pos.clone().add(new Vector3(0, 0.5, 0)), new Vector3(0, -1, 0), 5)) {
       a.target = Math.max(7, Math.min(a.target, a.length - 6));
     }
+    const pace = this.vel.length();
     const delta = swingStep(dt, mass, this.vel, a, wish, forward);
+    const from = this.pos.clone();
     const res = this.physics.move(this.collider, this.pos, delta);
+    let wall: Vector3 | null = null, impact = 0;
     for (const n of res.normals) {
       const into = this.vel.dot(n);
       if (into < 0) this.vel.addScaledVector(n, -into);
-      // kick off facades instead of sticking to them
-      if (Math.abs(n.y) < 0.4 && into < -6) this.vel.addScaledVector(n, 4);
+      if (Math.abs(n.y) < 0.4) { wall = n; impact = Math.min(impact, into); }
+    }
+    if (wall) {
+      // graze the facade: keep most of the pace and push off instead of stopping dead
+      if (this.vel.length() > 4 && this.vel.length() < pace * 0.85) this.vel.setLength(pace * 0.85);
+      if (impact < -6) this.vel.addScaledVector(wall, 3.5);
+      // sprinting into it turns the swing into a run along the wall
+      if (this.input.held('sprint') && this.wallCooldown <= 0 && Math.hypot(this.vel.x, this.vel.z) > 11 && this.confirmWall(wall)) {
+        this.enterWall(wall, 'wallrun');
+        this.vel.y = Math.max(this.vel.y, 9);
+        this.retry = 0.6;
+        this.events.release(this.speed);
+        return;
+      }
+    }
+    // pinned against something: let go and hop clear
+    const pinned = delta.lengthSq() > 0.002 && this.pos.distanceToSquared(from) < delta.lengthSq() * 0.09;
+    // or left dangling with no way on
+    const dangling = forward && this.vel.lengthSq() < 16 && a.length <= a.target + 0.1;
+    this.jam = pinned || dangling ? this.jam + dt : 0;
+    if (this.jam > (pinned ? 0.25 : 0.6)) {
+      this.jam = 0;
+      this.release(false);
+      if (wall) this.vel.addScaledVector(wall, 7);
+      else this.vel.addScaledVector(this.heading(), 9);
+      this.vel.y += 7;
+      this.retry = 0.35;
+      return;
     }
     this.face(this.vel, dt, 9);
     if (res.grounded && this.vel.y <= 0.5) {
-      this.anchor = null;
-      this.mode = 'ground';
-      this.tetherWanted = false;
-      return;
+      // fast enough and hooked high: skim the street and swing on up
+      if (Math.hypot(this.vel.x, this.vel.z) > 13 && a.point.y - this.pos.y > 10) {
+        this.vel.y = 7;
+        this.pos.y += 0.15;
+        a.target = Math.max(7, Math.min(a.target, this.chest.distanceTo(a.point) - 5));
+      } else {
+        this.anchor = null;
+        this.mode = 'ground';
+        this.tetherWanted = false;
+        return;
+      }
     }
-    // rope goes slack above the anchor: let go, and hook again while the button stays down
-    if (this.chest.y > a.point.y + 4) { this.release(false); this.retry = 0.28; }
+    // the swing is spent once the line trails far behind, or goes slack above the anchor
+    const rope = a.point.clone().sub(this.chest);
+    const spent = rope.x * this.vel.x + rope.z * this.vel.z < 0 && this.vel.y > 3 && rope.y < rope.length() * 0.42;
+    if (spent || rope.y < -4) { this.release(false); this.retry = 0.12; }
+  }
+
+  /** if a corner comes between hero and anchor, the line catches on it and swings from there */
+  private wrapLine(mass: Vector3, a: Anchor) {
+    const d = a.point.clone().sub(mass);
+    const len = d.length();
+    if (len < 8) return;
+    const hit = this.physics.raycast(mass, d.divideScalar(len), len - 1.5);
+    if (!hit || hit.distance < 6) return;
+    a.point.copy(hit.point);
+    a.normal.copy(hit.normal);
+    a.length = hit.distance;
+    a.target = Math.min(a.target, a.length);
   }
 
   private updateZip(dt: number) {
     this.zipTime += dt;
     const goal = this.zipTarget;
-    const d = goal.clone().sub(this.pos);
-    if (this.zipKind === 'perch') d.y += 1.6 * clamp((d.length() - 2) / 8, 0, 1);
+    // a rooftop edge is taken from outside and above, so the body never drags up the wall
+    const aim = goal.clone();
+    if (this.zipKind === 'perch' && this.pos.y < goal.y + 0.3) aim.addScaledVector(this.zipNormal, 1.2).y += 1.4;
+    const d = aim.sub(this.pos);
     const dist = goal.distanceTo(this.pos);
     const want = d.normalize().multiplyScalar(Math.min(58, 22 + this.zipTime * 130));
     this.vel.lerp(want, damp(16, dt));
@@ -532,6 +614,8 @@ export class PlayerController {
     if (this.input.held('back')) iy -= 1;
     const speed = sprint ? 16 : 6;
     const target = right.clone().multiplyScalar(ix * speed).addScaledVector(UP, iy * speed);
+    // without steering, a run carries on the way it was going
+    if (ix === 0 && this.mode === 'wallrun') target.addScaledVector(right, this.vel.dot(right) * 0.85);
     this.vel.lerp(target, damp(this.mode === 'wallrun' ? 3 : 10, dt));
     this.mode = this.vel.length() > 9 ? 'wallrun' : 'wall';
 
@@ -554,6 +638,7 @@ export class PlayerController {
     const chest = this.physics.raycast(this.pos.clone().add(new Vector3(0, 1.3, 0)), into, 1.1);
     const feet = this.physics.raycast(this.pos.clone().add(new Vector3(0, 0.25, 0)), into, 1.1);
     if (!chest && !feet) {
+      if (this.turnCorner(n, right)) return;
       if (this.vel.y > 0.5) {
         // over the lip: hop onto the roof
         this.launch(n.clone().multiplyScalar(-6).setY(Math.min(17, 8 + this.vel.y * 0.45)));
@@ -567,6 +652,26 @@ export class PlayerController {
     if (Math.abs(hit.normal.y) < 0.3) n.set(hit.normal.x, 0, hit.normal.z).normalize();
     if (res.grounded && this.vel.y < 0) { this.mode = 'ground'; this.vel.set(0, 0, 0); }
     if (res.normals.some((c) => c.y < -0.8)) this.vel.y = Math.min(0, this.vel.y);
+  }
+
+  /** running sideways off a wall: look round the corner for the next face */
+  private turnCorner(n: Vector3, right: Vector3): boolean {
+    const side = this.vel.dot(right);
+    if (Math.abs(side) < 3) return false;
+    const lateral = right.clone().multiplyScalar(Math.sign(side));
+    const from = this.pos.clone().addScaledVector(lateral, 0.8).addScaledVector(n, -1.2);
+    from.y += 1;
+    const hit = this.physics.raycast(from, lateral.clone().negate(), 2.5);
+    if (!hit || Math.abs(hit.normal.y) > 0.3 || hit.normal.dot(lateral) < 0.6) return false;
+    const old = n.clone();
+    const next = new Vector3(hit.normal.x, 0, hit.normal.z).normalize();
+    const to = new Vector3(hit.point.x, this.pos.y, hit.point.z).addScaledVector(next, 0.5);
+    // never step into something standing against that face
+    if ([0.3, 1, 1.7].some((h) => this.physics.inside(to.clone().setY(to.y + h)))) return false;
+    n.copy(next);
+    this.pos.copy(to);
+    this.vel.copy(old.multiplyScalar(-Math.abs(side))).setY(this.vel.y);
+    return true;
   }
 
   private updateCeiling(dt: number) {
