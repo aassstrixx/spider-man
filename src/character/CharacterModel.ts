@@ -96,7 +96,9 @@ export class Character {
             outgoingLight += uRim * step(0.7, rim) * 0.22;
             // hard comic gloss on the coated panels
             float gloss = dot(reflect(-normalize(vec3(0.45, 0.75, 0.55)), normal), normalize(vViewPosition));
-            outgoingLight += vec3(0.55, 0.62, 0.85) * step(0.95, gloss) * ${glossy ? '0.11' : '0.0'};`}
+            float gloss2 = dot(reflect(-normalize(vec3(-0.75, 0.2, 0.45)), normal), normalize(vViewPosition));
+            // latex: a soft sheen plus two hard highlights
+            ${glossy ? 'outgoingLight += vec3(0.42, 0.5, 0.75) * (smoothstep(0.55, 1.0, gloss) * 0.09 + step(0.945, gloss) * 0.2 + step(0.97, gloss2) * 0.14) + uRim * pow(rim, 3.0) * 0.16;' : ''}`}
             outgoingLight = mix(outgoingLight, vec3(1.0, 0.96, 0.85), uFlash);
             if (uCamo > 0.001) {
               float band = sin(vRest.y * 70.0 - uTime * 7.0 + sin(vRest.x * 30.0 + uTime * 2.0) * 2.0);

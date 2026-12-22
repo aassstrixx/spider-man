@@ -2,7 +2,7 @@
 import { BONES, BONE_INDEX, HAND_END_L, bonePos, type Vec3 } from '../src/character/rig';
 import { cone, ellipsoid, surfaceNets, smooth, cluster, fieldDist, type Prim, type RawMesh } from './sdf';
 
-export interface Build { girth: number; shoulders: number; legs: number }
+export interface Build { girth: number; shoulders: number; legs: number; /** cap on the upper-thigh radius */ hip?: number }
 
 const add = (a: Vec3, x: number, y: number, z: number): Vec3 => [a[0] + x, a[1] + y, a[2] + z];
 const lerp3 = (a: Vec3, b: Vec3, t: number): Vec3 => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
@@ -28,7 +28,15 @@ export function musclePrims(): Prim[] {
   return out;
 }
 
-export function bodyPrims(b: Build): Prim[] {
+export function facePrims(): Prim[] {
+  return [
+    cone('head', [0, 1.668, 0.098], [0, 1.644, 0.116], 0.011, 0.014, 0.012), // nose
+    ellipsoid('head', [0.094, 1.652, -0.006], [0.014, 0.03, 0.02], 0.008),
+    ellipsoid('head', [-0.094, 1.652, -0.006], [0.014, 0.03, 0.02], 0.008),
+  ];
+}
+
+export function bodyPrims(b: Build, features = true): Prim[] {
   const g = b.girth, sh = b.shoulders, lg = b.legs;
   const out: Prim[] = [
     // pelvis / abdomen / ribcage
@@ -44,9 +52,7 @@ export function bodyPrims(b: Build): Prim[] {
     ellipsoid('head', [0, 1.665, 0.004], [0.092, 0.112, 0.103], 0.02),
     ellipsoid('head', [0, 1.618, 0.03], [0.068, 0.058, 0.072], 0.035), // jaw
     ellipsoid('head', [0, 1.586, 0.072], [0.028, 0.022, 0.026], 0.025), // chin
-    cone('head', [0, 1.668, 0.098], [0, 1.644, 0.116], 0.011, 0.014, 0.012), // nose
-    ellipsoid('head', [0.094, 1.652, -0.006], [0.014, 0.03, 0.02], 0.008),
-    ellipsoid('head', [-0.094, 1.652, -0.006], [0.014, 0.03, 0.02], 0.008),
+    ...(features ? facePrims() : []),
   ];
   for (const s of [1, -1]) {
     const sfx = s > 0 ? 'L' : 'R';
@@ -61,7 +67,7 @@ export function bodyPrims(b: Build): Prim[] {
     );
     const hip = side(bonePos('thighL'), s), knee = side(bonePos('shinL'), s), ank = side(bonePos('footL'), s);
     out.push(
-      cone(`thigh${sfx}`, add(hip, 0, 0.02, -0.004), lerp3(hip, knee, 0.45), 0.083 * lg, 0.069 * lg, 0.03),
+      cone(`thigh${sfx}`, add(hip, 0, 0.02, -0.004), lerp3(hip, knee, 0.45), Math.min(0.083 * lg, b.hip ?? 1), 0.069 * lg, 0.03),
       cone(`thigh${sfx}`, lerp3(hip, knee, 0.45), knee, 0.069 * lg, 0.047 * lg, 0.015),
       ellipsoid(`hips`, [0.062 * s, 0.925, -0.052], [0.072 * g, 0.075, 0.062 * g], 0.04), // glutes
       cone(`shin${sfx}`, knee, add(lerp3(knee, ank, 0.28), 0, 0, -0.012), 0.047 * lg, 0.055 * lg, 0.015),
