@@ -384,12 +384,12 @@ export class Game {
     const p = this.player;
     if (p.mode === 'swing' && p.anchor) {
       const hand = p.tetherHand === 'L' ? 0 : 1;
-      const slack = Math.min(1, Math.max(0, (p.slack - 0.3) / 3));
-      this.fx.tether(hand, p.model.worldPos(`hand${p.tetherHand}`), p.anchor.point, p.anchor.normal, slack);
+      // the real state of the rope: spare length when the body is not on it, stretch when it is
+      this.fx.tether(hand, p.grip(p.tetherHand), p.anchor.point, p.anchor.normal, Math.max(0, p.slack), Math.max(0, -p.slack));
       this.fx.tether(hand === 0 ? 1 : 0, null, null);
     } else if (p.mode === 'zip') {
-      this.fx.tether(1, p.model.worldPos('handR'), p.zipPoint, p.zipFace);
-      this.fx.tether(0, p.model.worldPos('handL'), p.zipPoint, p.zipFace);
+      this.fx.tether(1, p.grip('R'), p.zipPoint, p.zipFace);
+      this.fx.tether(0, p.grip('L'), p.zipPoint, p.zipFace);
     } else {
       this.fx.tether(0, null, null);
       this.fx.tether(1, null, null);

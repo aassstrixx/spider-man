@@ -418,6 +418,11 @@ export function buildClips(): AnimationClip[] {
   // skimming the street: everything pulled up out of the way
   sway('line_skim', 1, H({ hips: [-0.15, 0.18, -0.06], spine: [0.3, 0, 0], chest: [0.16, -0.18, 0], head: [-0.05, 0.1, 0], aL: [0.9, -0.15, -0.4], fL: [0.8, 0.3, -0.2], tL: [0.2, 0.05, 0.98], sL: [0.02, -0.8, -0.6], tR: [0.14, -0.3, 0.95], sR: [0.02, -0.45, -0.89], pL: 0.7, pR: 0.9, gL: 0.2, oL: 0.8 }), 0.5);
 
+  // two more shapes of a full swing: just caught, the body still trailing behind
+  // the hand; and at the foot of the arc, drawn out long from fist to toes
+  sway('hang_catch', 1.6, H({ hips: [0.42, -0.14, 0.04], spine: [-0.16, 0, 0], chest: [-0.18, -0.12, 0], neck: [-0.05, 0, 0], head: [-0.16, 0.08, 0], aL: [0.7, 0.3, -0.65], fL: [0.45, 0.55, -0.7], tL: [0.12, -0.9, -0.42], sL: [0.02, -0.55, -0.84], tR: [0.09, -0.97, -0.22], sR: [0.02, -0.72, -0.69], pL: 1, pR: 1.05, gL: 0.1, oL: 0.9 }), 0.4);
+  sway('hang_long', 1.5, H({ hips: [0.24, 0.06, -0.06], spine: [-0.2, 0, 0], chest: [-0.2, -0.16, 0.05], neck: [-0.12, 0, 0], head: [-0.2, 0.1, 0], aL: [0.62, -0.68, -0.4], fL: [0.5, -0.82, -0.28], tL: [0.05, -0.97, -0.24], sL: [0.01, -0.88, -0.47], tR: [0.07, -0.99, -0.12], sR: [0.02, -0.96, -0.28], pL: 1.15, pR: 1.15, gL: 0.18, oL: 0.6 }), 0.3);
+
   // ---- catching the line
   keys('catch_a', 0.34, [
     [0, H({ hips: [0.5, -0.2, 0], spine: [-0.2, 0, 0], head: [-0.2, 0, 0], aL: [0.5, 0.8, 0.3], fL: [0.2, 0.96, 0.2], tL: [0.1, -0.95, -0.3], sL: [0.02, -0.7, -0.71], tR: [0.1, -0.9, -0.42], sR: [0.02, -0.6, -0.8], pL: 1, pR: 1 })],

@@ -6,9 +6,9 @@ import {
   AdditiveBlending, DoubleSide, InstancedMesh, Matrix4, Mesh, PlaneGeometry, Quaternion, ShaderMaterial, Vector3, type Material, type Scene,
 } from 'three';
 import { rng } from '../core/math';
-import { BANK_IN, HALF_X, HALF_Z, LAND_Z, OUT_N, OUT_X, PITCH, RIVER_HALF, playEdge, southLimit, type Box } from './layout';
+import { BANK_IN, BOUNDARY, FAR_QUAY, HALF_X, HALF_Z, LAND_Z, OUT_N, OUT_X, PITCH, RIVER_HALF, overWater, playEdge, type Box } from './layout';
 import { worldUniforms } from './materials';
-import { box, paint } from './vehicles';
+import { box, cyl, paint } from './vehicles';
 
 const TINTS = ['#8e4a3c', '#a86a48', '#c89a6a', '#d8c4a0', '#6a7488', '#7a96a8', '#9a7a8a', '#a89c90', '#5a6a86', '#c8b090'];
 const STYLES = [1, 2, 3, 4, 6, 7, 9, 13, 15, 0, 14, 12, 5];
@@ -49,14 +49,10 @@ export function farCity(): Box[][] {
 
 /** the line one cannot cross: barriers on the ground, and a veil that shows itself near the hero */
 export function boundary(scene: Scene, propMat: Material) {
-  const sides: [number, number, number, number][] = [
-    [-HALF_X - 3, -HALF_Z - 3, HALF_X + 3, -HALF_Z - 3],
-    [-HALF_X - 3, -HALF_Z - 3, -HALF_X - 3, southLimit(-HALF_X)],
-    [HALF_X + 3, -HALF_Z - 3, HALF_X + 3, southLimit(HALF_X)],
-  ];
-  // the south line follows the promenade and swings out round the island's point
-  const south: [number, number][] = [[-HALF_X - 3, southLimit(-HALF_X)], [30, southLimit(30)], [90, southLimit(90)], [760, southLimit(760)], [820, southLimit(820)], [HALF_X + 3, southLimit(HALF_X)]];
-  for (let i = 0; i < south.length - 1; i++) sides.push([south[i][0], south[i][1] + 3, south[i + 1][0], south[i + 1][1] + 3]);
+  const sides = BOUNDARY.map(([x, z], i) => {
+    const [x1, z1] = BOUNDARY[(i + 1) % BOUNDARY.length];
+    return [x, z, x1, z1] as [number, number, number, number];
+  });
 
   const uniforms = { uTime: worldUniforms.uTime, uHero: { value: new Vector3() } };
   const material = new ShaderMaterial({
@@ -75,7 +71,7 @@ export function boundary(scene: Scene, propMat: Material) {
         gl_FragColor = vec4(vec3(1.0, 0.9, 0.78) * (dot_ * 0.13 + band * 0.05) * near * near, 1.0);
       }`,
   });
-  const posts: { x: number; z: number; rot: number }[] = [];
+  const posts: { x: number; z: number; rot: number }[] = [], buoys: { x: number; z: number }[] = [];
   for (const [x0, z0, x1, z1] of sides) {
     const len = Math.hypot(x1 - x0, z1 - z0), turn = Math.atan2(-(z1 - z0), x1 - x0);
     const veil = new Mesh(new PlaneGeometry(len, 420), material);
@@ -83,9 +79,12 @@ export function boundary(scene: Scene, propMat: Material) {
     veil.rotation.y = turn;
     veil.renderOrder = 6;
     scene.add(veil);
+    // concrete and lamps where the line runs on land, buoys where it crosses water
     for (let u = 3; u < len; u += 7) {
       const x = x0 + ((x1 - x0) * u) / len, z = z0 + ((z1 - z0) * u) / len;
-      if (Math.abs(x) > BANK_IN && z < LAND_Z - 1) posts.push({ x, z, rot: turn });
+      const quay = Math.abs(z - FAR_QUAY) < 1 || (Math.abs(Math.abs(x) - BANK_IN) < 1 && z < -HALF_Z);
+      if (!quay && !overWater(x, z)) posts.push({ x, z, rot: turn });
+      else if (!quay && (u / 7) % 4 < 1) buoys.push({ x, z });
     }
   }
   const barrier = paint([[box(3.6, 0.85, 0.5, 0, 0.42, 0), '#a8a49c'], [box(3.6, 0.2, 0.62, 0, 0.1, 0), '#8a867e'],
@@ -96,6 +95,11 @@ export function boundary(scene: Scene, propMat: Material) {
   posts.forEach((b, i) => rail.setMatrixAt(i, m.compose(p.set(b.x, 0, b.z), q.setFromAxisAngle(up, b.rot), one)));
   rail.computeBoundingSphere();
   scene.add(rail);
+  const buoy = paint([[cyl(1.3, 1.6, 1.1, 0, -2.6, 0, 10), '#e87a1c'], [cyl(0.9, 1.1, 0.5, 0, -1.8, 0, 10), '#f4ecdc'], [cyl(0.14, 0.2, 2.4, 0, -0.4, 0, 6), '#2a2e38'], [box(0.45, 0.45, 0.45, 0, 1, 0), '#ffb040', 2.6]]);
+  const floats = new InstancedMesh(buoy, propMat, buoys.length);
+  buoys.forEach((b, i) => floats.setMatrixAt(i, m.compose(p.set(b.x, 0, b.z), q.identity(), one)));
+  floats.computeBoundingSphere();
+  scene.add(floats);
   return {
     update(focus: Vector3) {
       uniforms.uHero.value.copy(focus);

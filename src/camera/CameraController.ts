@@ -24,6 +24,8 @@ export class CameraController {
   private fall = 0;
   private reach = 6;
   private time = 0;
+  private side = 0.8;
+  private height = 0;
   private shots: Shot[] = [];
   private onShotsDone: (() => void) | null = null;
   combat = false;
@@ -113,19 +115,36 @@ export class CameraController {
     // a long fall: the view opens up and tips forward to look past the hero at the street
     const falling = (mode === 'air' || mode === 'glide') && !this.combat ? smoothstep(20, 48, -player.vel.y) : 0;
     this.fall += (falling - this.fall) * damp(falling > this.fall ? 2.5 : 5, dt);
-    if (this.idle > 0.35 && this.fall > 0.05) this.pitch += (0.95 - this.pitch) * this.fall * damp(1.8, dt);
+    if (this.idle > 0.35 && this.fall > 0.05) this.pitch += (0.76 - this.pitch) * this.fall * damp(1.8, dt);
 
     const head = player.pos.clone().add(new Vector3(0, mode === 'ceiling' ? 0.6 : 1.55, 0));
     if (this.focus.distanceTo(head) > 12) this.focus.copy(head);
-    this.focus.lerp(head, damp(14, dt));
-    this.focus.addScaledVector(player.vel, dt * 0.55);
+    // along the ground the view follows closely; up and down the arcs of a swing, more softly
+    const k = damp(14, dt), kv = damp(mode === 'swing' || mode === 'air' ? 11 : 14, dt);
+    this.focus.x += (head.x - this.focus.x) * k;
+    this.focus.z += (head.z - this.focus.z) * k;
+    this.focus.y += (head.y - this.focus.y) * kv;
+    this.focus.x += player.vel.x * dt * 0.6;
+    this.focus.z += player.vel.z * dt * 0.6;
+    // (in a long fall it keeps up with him, or he would shrink away down the frame)
+    this.focus.y += player.vel.y * dt * (0.45 + this.fall * 0.4);
 
-    let want = 3.9 + clamp((speed - 8) * 0.09, 0, 4.4);
-    if (mode === 'swing') want += 1.1;
-    if (mode === 'glide') want += 1;
-    want += this.fall * 2.2;
-    if (this.combat) want = 8;
+    // close over the shoulder; speed widens the lens far more than it pulls the camera back
+    let want = 2.7 + clamp((speed - 9) * 0.015, 0, 0.4);
+    if (mode === 'swing') want -= 0.1;
+    if (mode === 'ground') want = Math.min(want, 2.85);
+    if (mode === 'glide') want += 0.5;
+    if (mode === 'wall' || mode === 'wallrun' || mode === 'ceiling') want = 3.1;
+    want -= this.fall * 0.45;
+    if (this.combat) want = 4.6;
     this.dist += (want - this.dist) * damp(3, dt);
+    // which shoulder: standing, the right one; in a turn he drifts to the far side of the frame
+    const spin = speed > 12 && mode !== 'ground' ? angleDiff(Math.atan2(player.vel.x, player.vel.z), this.heading) / Math.max(dt, 1e-3) : 0;
+    const side = this.combat ? 0.35 : mode === 'ground' ? 0.8 : clamp(0.55 - spin * 0.5, -0.9, 0.9);
+    this.side += (side - this.side) * damp(mode === 'ground' ? 6 : 2.2, dt);
+    // at the foot of an arc, bearing hard, the view sinks and opens
+    const up = mode === 'swing' ? -0.35 * player.load : mode === 'ground' ? 0.22 : 0.3;
+    this.height += (up - this.height) * damp(4, dt);
 
     const direction = (pitch: number) => new Vector3(Math.sin(this.yaw) * Math.cos(pitch), -Math.sin(pitch), Math.cos(this.yaw) * Math.cos(pitch));
     let lift = 0;
@@ -134,12 +153,17 @@ export class CameraController {
     this.lift += (lift - this.lift) * damp(6, dt);
     const dir = direction(Math.min(1.35, this.pitch + this.lift));
     const right = new Vector3(-Math.cos(this.yaw), 0, Math.sin(this.yaw));
-    const pivot = this.focus.clone().addScaledVector(right, mode === 'ground' && !this.combat ? 0.55 : 0.2);
-    pivot.y += (mode === 'swing' ? -0.35 : 0.25) - this.dip - this.fall * 0.7;
+    // the shoulder offset never pushes the lens into a wall beside him
+    let off = this.side;
+    const reachSide = this.physics.raycast(this.focus, right.clone().multiplyScalar(Math.sign(off) || 1), Math.abs(off) + 0.35);
+    if (reachSide) off = Math.sign(off) * Math.max(0, reachSide.distance - 0.35);
+    const pivot = this.focus.clone().addScaledVector(right, off);
+    pivot.y += this.height - this.dip - this.fall * 0.3;
 
     // keep the lens out of buildings
     const back = dir.clone().negate();
-    let dist = this.dist;
+    // a blow or a hard landing brings the view in for a moment
+    let dist = this.dist - Math.min(0.8, this.dip * 1.4 + this.shake * 0.6);
     const hit = this.physics.raycast(pivot, back, dist + 0.4);
     if (hit) dist = Math.max(0.6, hit.distance - 0.35);
     for (const off of [right, right.clone().negate()]) {
@@ -149,6 +173,8 @@ export class CameraController {
     // pull in at once when something is in the way, drift back out gently
     this.reach = dist < this.reach ? dist : this.reach + (dist - this.reach) * damp(4.5, dt);
     cam.position.copy(pivot).addScaledVector(back, this.reach);
+    // squeezed against something: rise over the shoulders instead of passing through him
+    if (this.reach < 1.7) cam.position.y += (1.7 - this.reach) * 0.75;
     if (cam.position.y < -1.5) cam.position.y = -1.5;
     if (this.shake > 0.001) cam.position.add(new Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(this.shake));
     // the air buffets the lens near top speed
@@ -165,7 +191,7 @@ export class CameraController {
     this.heading = heading;
     this.roll += (clamp(turning * 0.09, -0.14, 0.14) - this.roll) * damp(3, dt);
     cam.rotateZ(this.roll);
-    const fov = 64 + clamp((speed - 12) * 0.42, 0, 19) + this.fall * 5 + this.punch;
+    const fov = 62 + clamp((speed - 12) * 0.28, 0, 13) + this.fall * 5 + player.load * 3 + this.punch;
     cam.fov += (fov - cam.fov) * damp(6, dt);
     cam.updateProjectionMatrix();
   }

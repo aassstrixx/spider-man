@@ -243,8 +243,12 @@ export class Character {
   private actions = new Map<string, AnimationAction>();
   private current: AnimationAction | null = null;
   currentName = '';
+  /** the share each clip has in the pose now, what it is heading for, and how fast (per second) */
+  private weights = new Map<AnimationAction, { now: number; to: number; rate: number }>();
   private materials: (MeshToonMaterial | MeshBasicMaterial)[] = [];
   readonly uniforms = { uRim: { value: new Color('#5fd0ff') }, uCamo: { value: 0 }, uTime: { value: 0 }, uFlash: { value: 0 }, uSmear: { value: new Vector3() } };
+  /** each aimed arm as it was last posed */
+  private aimed = { L: { upper: new Quaternion(), fore: new Quaternion(), at: -1 }, R: { upper: new Quaternion(), fore: new Quaternion(), at: -1 } };
   /** time waiting to be drawn while a pose is held */
   private held = 0;
 
@@ -343,7 +347,10 @@ export class Character {
     if (this.current === next && !o.restart) return;
     const fade = o.fade ?? 0.18;
     this.held = 0;
-    next.reset();
+    const was = this.weights.get(next)?.now ?? 0;
+    // a clip still showing in the mix carries on rather than jumping back to its start
+    if (!was || (o.restart && was < 0.5)) next.reset();
+    else if (o.restart) next.time = 0;
     // one stride hands over to the next in step
     const strides = ['walk', 'run', 'sprint'];
     if (this.current && strides.includes(name) && strides.includes(this.currentName)) {
@@ -351,14 +358,57 @@ export class Character {
     }
     next.setLoop(o.once ? LoopOnce : LoopRepeat, Infinity);
     next.clampWhenFinished = !!o.once;
-    next.setEffectiveWeight(1);
+    next.enabled = true;
+    next.paused = false;
     next.play();
-    if (this.current && this.current !== next) {
-      if (fade > 0) this.current.crossFadeTo(next, fade, false);
-      else this.current.stop();
-    }
+    this.mixTo(new Map([[next, 1]]), fade);
     this.current = next;
     this.currentName = name;
+  }
+
+  /**
+   * Hold a pose mixed from several clips, for movement that runs through shapes
+   * continuously. Call every step with the shares wanted; `name` labels the mix.
+   */
+  blend(shares: Record<string, number>, name: string, fade = 0.2) {
+    const want = new Map<AnimationAction, number>();
+    for (const [clip, w] of Object.entries(shares)) {
+      const a = this.actions.get(clip);
+      if (!a || w <= 1e-3) continue;
+      if (!this.weights.has(a)) {
+        a.reset().setLoop(LoopRepeat, Infinity).play();
+        a.timeScale = 1;
+      }
+      want.set(a, w);
+    }
+    // time held back by a pose on twos belongs to the clip being left, not to the change
+    if (this.currentName !== name) this.held = 0;
+    this.mixTo(want, fade);
+    this.current = null;
+    this.currentName = name;
+  }
+
+  private mixTo(want: Map<AnimationAction, number>, fade: number) {
+    const rate = fade > 0 ? 1 / fade : 1e6;
+    for (const [a, w] of this.weights) {
+      w.to = want.get(a) ?? 0;
+      w.rate = rate;
+    }
+    for (const [a, to] of want) if (!this.weights.has(a)) this.weights.set(a, { now: this.weights.size ? 0 : to, to, rate });
+  }
+
+  /** move every share towards what it should be, keeping the whole at one */
+  private settle(dt: number) {
+    let sum = 0;
+    for (const [a, w] of this.weights) {
+      const step = w.rate * dt;
+      w.now += Math.max(-step, Math.min(step, w.to - w.now));
+      if (w.now <= 0 && w.to <= 0) {
+        a.stop();
+        this.weights.delete(a);
+      } else sum += w.now;
+    }
+    for (const [a, w] of this.weights) a.setEffectiveWeight(sum > 0 ? w.now / sum : 0);
   }
 
   /** bones bent by code on top of the clip, with what the clip had */
@@ -376,6 +426,7 @@ export class Character {
     this.held += dt;
     const onTwos = this.kind === 'hero' && comic.film.value > 0.8 && (STRIKES.has(this.currentName) || isTrick(this.currentName));
     if (onTwos && this.held < HOLD - 1e-4) return;
+    this.settle(this.held);
     this.mixer.update(this.held);
     this.held = 0;
   }
@@ -395,8 +446,12 @@ export class Character {
     return b ? b.getWorldPosition(out) : out.copy(this.root.position);
   }
 
-  /** Point an arm at a world position, blended over the current animation; the hand closes on the rope. */
-  aimArm(side: 'L' | 'R', target: Vector3, weight: number) {
+  /**
+   * Point an arm at a world position, blended over the current animation.
+   * `extend` below one keeps the elbow folded (the draw before a throw, a hand
+   * held ready); `curl` closes the fingers: open at 0, a fist on the rope at 1.
+   */
+  aimArm(side: 'L' | 'R', target: Vector3, weight: number, extend = 1, curl = 1) {
     const shoulder = this.bones.get(`shoulder${side}`), upper = this.bones.get(`upperArm${side}`);
     const fore = this.bones.get(`foreArm${side}`), hand = this.bones.get(`hand${side}`);
     if (!shoulder || !upper || !fore || !hand || weight <= 0) return;
@@ -412,13 +467,52 @@ export class Character {
     const dir = world.applyQuaternion(shoulder.getWorldQuaternion(new Quaternion()).invert());
     const restUpper = fore.position.clone().normalize();
     const restFore = hand.position.clone().normalize();
-    const qu = new Quaternion().setFromUnitVectors(restUpper, dir);
-    const qf = new Quaternion().setFromUnitVectors(restFore, dir.clone().applyQuaternion(qu.clone().invert()));
+    const fold = (1 - Math.max(0, Math.min(1, extend))) * 1.9;
+    // folding draws the elbow down and back while the hand stays on its way to the target
+    const forward = new Vector3(0, 0, 1).addScaledVector(restUpper, -restUpper.z).normalize();
+    const hinge = new Vector3().crossVectors(restUpper, forward).normalize();
+    // raised by way of the front, so the shoulder never flips when the line is straight overhead
+    const via = new Vector3(s * 0.5, 0.1, 0.86).normalize();
+    const qu = new Quaternion().setFromUnitVectors(via, dir).multiply(new Quaternion().setFromUnitVectors(restUpper, via));
+    const axis = hinge.clone().applyQuaternion(qu);
+    qu.premultiply(new Quaternion().setFromAxisAngle(axis, -fold * 0.55));
+    const qf = new Quaternion().setFromUnitVectors(restFore, restUpper).premultiply(new Quaternion().setFromAxisAngle(hinge, fold));
     upper.quaternion.slerp(qu, weight);
     fore.quaternion.slerp(qf, weight);
+    // however the two poses lie to each other, a joint never jumps between steps
+    const now = this.uniforms.uTime.value, was = this.aimed[side];
+    if (now - was.at < 0.1) {
+      const most = 21 * Math.max(now - was.at, 1 / 240);
+      upper.quaternion.copy(was.upper.rotateTowards(upper.quaternion, most));
+      fore.quaternion.copy(was.fore.rotateTowards(fore.quaternion, most));
+    }
+    was.upper.copy(upper.quaternion);
+    was.fore.copy(fore.quaternion);
+    was.at = now;
     this.bones.get(`delt${side}`)?.quaternion.identity().slerp(upper.quaternion, 0.5);
     hand.quaternion.slerp(new Quaternion(), weight);
-    for (const f of FINGERS) for (const j of [1, 2] as const) this.bend(this.bones.get(`${f}${j}${side}`))?.quaternion.slerp(fingerQuat(f, j, s, 1.25, 0), weight);
+    const grip = 0.15 + 1.2 * curl;
+    for (const f of FINGERS) for (const j of [1, 2] as const) this.bend(this.bones.get(`${f}${j}${side}`))?.quaternion.slerp(fingerQuat(f, j, s, grip, (1 - curl) * 0.9), weight);
+  }
+
+  /**
+   * Turn a bone a little on top of the clip, about axes of its parent: `x` leans
+   * forward (or swings a hanging leg back), `y` turns to the left, `z` tips.
+   */
+  nudge(name: string, x: number, y = 0, z = 0) {
+    const bone = this.bend(this.bones.get(name));
+    if (bone) bone.quaternion.premultiply(new Quaternion().setFromEuler(new Euler(x, y, z, 'YXZ')));
+  }
+
+  /** how far the chest and head would have to turn to face a point: yaw (left +) and pitch (down +) */
+  bearing(target: Vector3): { yaw: number; pitch: number } {
+    const chest = this.bones.get('chest');
+    if (!chest) return { yaw: 0, pitch: 0 };
+    chest.updateWorldMatrix(true, false);
+    const d = target.clone().sub(chest.getWorldPosition(new Vector3())).applyQuaternion(chest.getWorldQuaternion(new Quaternion()).invert());
+    // the sine, not the bearing: a point overhead or behind must not make the shoulders flip
+    const len = d.length() || 1;
+    return { yaw: Math.asin(d.x / len), pitch: -Math.atan2(d.y, Math.hypot(d.x, d.z)) };
   }
 
   dispose(parent: Object3D) {

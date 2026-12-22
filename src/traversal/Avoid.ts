@@ -43,7 +43,9 @@ export function steerClear(physics: Physics, pos: Vector3, velocity: Vector3, dt
   for (const a of [0.22, 0.45, 0.7, 1.0, 1.35, 1.6]) {
     for (const s of [prefer, -prefer]) {
       if (blocked(physics, pos, dir.clone().applyAxisAngle(UP, a * s), look * 0.85)) continue;
-      const rate = clamp((speed / Math.max(3, hit.distance - 1)) * 2.4, 1.2, 8) * gain;
+      let rate = clamp((speed / Math.max(3, hit.distance - 1)) * 2.4, 1.2, 8) * gain;
+      // seen in good time, the change of course is a curve, not a jerk
+      if (hit.distance > speed * 0.22) rate = Math.min(rate, 165 / speed);
       const turn = s * Math.min(a + 0.05, rate * dt);
       velocity.applyAxisAngle(UP, turn);
       return turn;

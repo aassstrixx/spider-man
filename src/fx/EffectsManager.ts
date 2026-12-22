@@ -81,8 +81,8 @@ export class EffectsManager {
   }
 
   /** the silk line from one wrist (0 left, 1 right); pass nulls to let go of it */
-  tether(hand: 0 | 1, from: Vector3 | null, to: Vector3 | null, normal: Vector3 | null = null, slack = 0) {
-    this.strands.set(hand, from, to, normal, slack);
+  tether(hand: 0 | 1, from: Vector3 | null, to: Vector3 | null, normal: Vector3 | null = null, spare = 0, stretch = 0) {
+    this.strands.set(hand, from, to, normal, spare, stretch);
   }
 
   /** speed streaks and glints around a fast, airborne hero */

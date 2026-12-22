@@ -1,7 +1,7 @@
 // Round minimap: the city drawn once from its building footprints, then rotated
 // under the hero so that the camera's forward is always up.
 import type { Vector3 } from 'three';
-import { HALF_X, HALF_Z, RIVER_HALF, BRIDGE_Z, BRIDGE2_Z, LAND_Z, PIERS, PIER_LENGTH, PITCH, STREET, TIP, ZONES, southLimit } from '../world/layout';
+import { HALF_X, HALF_Z, RIVER_HALF, BRIDGE_Z, BRIDGE2_Z, LAND_Z, PIERS, PIER_LENGTH, PITCH, STREET, TIP, ZONES, BOUNDARY, FAR_QUAY, OUT_N } from '../world/layout';
 
 export interface MapBuilding { x: number; z: number; w: number; d: number; h: number; shape?: number }
 export interface MapMark { pos: Vector3; kind: 'goal' | 'side' | 'enemy' | 'ring'; label: string }
@@ -10,6 +10,8 @@ const SIZE = 172;
 /** pixels per metre of the baked map and of the view */
 const BAKE = 0.6, VIEW = 0.42;
 const PAD = 480;
+/** the map runs from beyond the head of the river to the far side of the strait */
+const NORTH = -OUT_N + 620, SOUTH = FAR_QUAY + 760;
 const COLOURS = { goal: '#ffd36a', side: '#c9a8ff', enemy: '#ff5a7a', ring: '#ffe39a' };
 
 export class Minimap {
@@ -27,10 +29,10 @@ export class Minimap {
 
   build(buildings: MapBuilding[]) {
     this.map.width = (HALF_X + PAD) * 2 * BAKE;
-    this.map.height = (HALF_Z + PAD) * 2 * BAKE;
+    this.map.height = (NORTH + SOUTH) * BAKE;
     const c = this.map.getContext('2d');
     if (!c) return;
-    const X = (x: number) => (x + HALF_X + PAD) * BAKE, Z = (z: number) => (z + HALF_Z + PAD) * BAKE;
+    const X = (x: number) => (x + HALF_X + PAD) * BAKE, Z = (z: number) => (z + NORTH) * BAKE;
     c.fillStyle = '#262640';
     c.fillRect(0, 0, this.map.width, this.map.height);
     // the dark river with its piers and two bridges
@@ -40,7 +42,9 @@ export class Minimap {
     c.fillStyle = '#122a4e';
     c.fillRect(X(-RIVER_HALF), 0, RIVER_HALF * 2 * BAKE, this.map.height);
     // the harbour, and the island's park running out into it
-    c.fillRect(0, Z(LAND_Z), this.map.width, this.map.height - Z(LAND_Z));
+    c.fillRect(0, Z(LAND_Z), this.map.width, Z(FAR_QUAY) - Z(LAND_Z));
+    c.fillRect(X(-470), Z(FAR_QUAY), 940 * BAKE, 500 * BAKE);
+    c.fillRect(X(-330), Z(OUT_N - 340), 660 * BAKE, 300 * BAKE);
     c.fillStyle = '#24523a';
     c.beginPath();
     TIP.forEach(([x, z], i) => (i ? c.lineTo(X(x), Z(z)) : c.moveTo(X(x), Z(z))));
@@ -79,9 +83,7 @@ export class Minimap {
     c.lineWidth = 7 * BAKE;
     c.setLineDash([18 * BAKE, 12 * BAKE]);
     c.beginPath();
-    c.moveTo(X(-HALF_X), Z(-HALF_Z));
-    c.lineTo(X(HALF_X), Z(-HALF_Z));
-    for (const x of [HALF_X, 820, 760, 90, 30, -HALF_X]) c.lineTo(X(x), Z(southLimit(x)));
+    BOUNDARY.forEach(([x, z], i) => (i ? c.lineTo(X(x), Z(z)) : c.moveTo(X(x), Z(z))));
     c.closePath();
     c.stroke();
     c.setLineDash([]);
@@ -108,7 +110,7 @@ export class Minimap {
     c.translate(mid, mid);
     c.rotate(turn);
     c.scale(VIEW / BAKE, VIEW / BAKE);
-    c.drawImage(this.map, -(at.x + HALF_X + PAD) * BAKE, -(at.z + HALF_Z + PAD) * BAKE);
+    c.drawImage(this.map, -(at.x + HALF_X + PAD) * BAKE, -(at.z + NORTH) * BAKE);
     c.restore();
 
     const cos = Math.cos(turn), sin = Math.sin(turn);

@@ -28,15 +28,23 @@ export const HARBOUR = 900;
 /** where the banks of the river end */
 export const BANK_IN = RIVER_HALF - 10.5;
 
-/** how far south one may go: a little past the promenade, further round the island's point */
-export function southLimit(x: number) {
-  return LAND_Z + 40 + 280 * Math.min(1, Math.max(0, Math.min(x - 30, 820 - x) / 60));
-}
-
-/** the line round the part of the city one can visit (clockwise from the north-west) */
+/**
+ * The line round everything one can visit: the city, the whole harbour out to
+ * the far quays, the strait with its long bridge, and the head of the river
+ * beyond the arched bridge. What lies past it is only to be looked at.
+ */
+export const FAR_QUAY = LAND_Z + HARBOUR + 25;
 export const BOUNDARY: [number, number][] = [
-  [-HALF_X, -HALF_Z], [HALF_X, -HALF_Z], [HALF_X, LAND_Z + 40], [820, LAND_Z + 40], [760, LAND_Z + 320], [90, LAND_Z + 320], [30, LAND_Z + 40], [-HALF_X, LAND_Z + 40],
+  [-HALF_X, -HALF_Z], [-BANK_IN, -HALF_Z], [-BANK_IN, OUT_N + 70], [-330, OUT_N - 40], [-330, OUT_N - 340], [330, OUT_N - 340], [330, OUT_N - 40], [BANK_IN, OUT_N + 70], [BANK_IN, -HALF_Z],
+  [HALF_X, -HALF_Z], [HALF_X, FAR_QUAY], [470, FAR_QUAY], [470, FAR_QUAY + 500], [-470, FAR_QUAY + 500], [-470, FAR_QUAY], [-HALF_X, FAR_QUAY],
 ];
+
+/** open water at a point inside the line (the river, the harbour, the strait) */
+export function overWater(x: number, z: number): boolean {
+  if (z < -HALF_Z) return true;
+  if (z > LAND_Z + 1) return true;
+  return Math.abs(x) < BANK_IN;
+}
 
 /**
  * Where a point stands to the boundary: its distance from the line (negative

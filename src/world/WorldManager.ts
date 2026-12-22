@@ -355,7 +355,7 @@ export class WorldManager {
     this.train.position.z = -HALF_Z + 30 + (t < span ? t : span * 2 - t);
     worldUniforms.uTime.value += dt;
     this.rain.update(dt, focus, this.detailRadius);
-    this.shores.update(dt);
+    this.shores.update(dt, focus);
     this.barrier.update(focus);
     const reach = this.detailRadius / 260;
     const away = (x: number, z: number, half: number) => Math.hypot(Math.max(Math.abs(focus.x - x) - half, 0), Math.max(Math.abs(focus.z - z) - half, 0));

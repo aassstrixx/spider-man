@@ -1,10 +1,11 @@
 // What closes the views over the water, all of our own design: a long suspension
 // bridge across the strait at the harbour's mouth, wooded islands, a lighthouse,
 // landmarks on the far shore, a port with its cranes, big ships with wakes, a
-// helicopter and a plane, and a spire at the head of the river. None of it can be
-// visited, so it has no colliders and casts no shadows.
+// helicopter and a plane, and a spire at the head of the river. What stands over
+// the water inside the boundary is solid: the bridges, islands, lighthouse, spire,
+// cranes and ships can all take a line or be stood on.
 import {
-  BufferGeometry, CatmullRomCurve3, ConeGeometry, DoubleSide, ExtrudeGeometry, Float32BufferAttribute, Group,
+  BufferGeometry, CatmullRomCurve3, Color, ConeGeometry, DoubleSide, ExtrudeGeometry, Float32BufferAttribute, Group,
   InstancedMesh, Matrix4, Mesh, Quaternion, ShaderMaterial, Shape, SphereGeometry, TorusGeometry, TubeGeometry,
   Vector3, type Material, type Scene,
 } from 'three';
@@ -13,12 +14,14 @@ import { bulbs } from './scenery';
 import { GLSL_SKY, skyUniform } from './sky';
 import { box, cyl, paint, type Part } from './vehicles';
 import { LAND_Z, HARBOUR, OUT_N, type Box } from './layout';
+import type { Physics, RAPIER } from '../physics/Physics';
 
 export interface HorizonContext {
   scene: Scene;
   propMat: Material;
   tree: BufferGeometry;
   buildings: (boxes: Box[]) => InstancedMesh;
+  physics: Physics;
   /** a flat piece of built-up ground */
   ground: (w: number, d: number, x: number, z: number) => void;
 }
@@ -26,9 +29,17 @@ export interface HorizonContext {
 /** the far shore of the harbour */
 const FAR_S = LAND_Z + HARBOUR;
 
+const GREENS = ['#2c6a3c', '#4f7a34', '#2a5c4c'].map((c) => new Color(c));
 const M = new Matrix4(), Q = new Quaternion(), UP = new Vector3(0, 1, 0), P = new Vector3(), S = new Vector3(1, 1, 1);
 
-interface Ship { mesh: InstancedMesh; wake: InstancedMesh; index: number; z: number; x0: number; x1: number; v: number; at: number }
+interface Ship { mesh: InstancedMesh; wake: InstancedMesh; index: number; z: number; x0: number; x1: number; v: number; at: number; solids: { c: InstanceType<typeof RAPIER.Collider>; along: number; y: number }[] }
+
+/** hull and deckhouse of each kind of ship, for standing on and hooking to: [along, height, length, width] from the keel line */
+export const SHIP_SOLIDS: Record<'container' | 'liner' | 'tanker', [number, number, number, number, number][]> = {
+  container: [[0, -1.5, 10.5, 170, 26.5], [0, 9, 9, 100, 24], [-68, 9, 20, 11, 22], [-74, 29, 9, 6, 6]],
+  liner: [[0, -1.5, 13, 188, 28.4], [0, 11.5, 15.2, 130, 24], [-48, 26.7, 14, 9, 9], [-20, 26.7, 14, 9, 9]],
+  tanker: [[0, -1.5, 9, 160, 30.6], [-62, 7.5, 17, 12, 24], [-22, 7.5, 9, 18, 18], [6, 7.5, 9, 18, 18], [34, 7.5, 9, 18, 18]],
+};
 
 /** a flat spreading trail astern (the ship points to +z), fading out */
 function wakeGeometry(beam: number, length: number): BufferGeometry {
@@ -64,7 +75,7 @@ function slab(beam: number, length: number, depth: number, y: number): BufferGeo
   return new ExtrudeGeometry(hullShape(beam, length), { depth, bevelEnabled: false, curveSegments: 6 }).rotateX(-Math.PI / 2).translate(0, y, 0);
 }
 
-function containerShip(seed: number): BufferGeometry {
+export function containerShip(seed: number): BufferGeometry {
   const r = rng(seed), parts: Part[] = [
     [slab(26, 170, 3, -1.5), '#8a2c24'], [slab(26.4, 171, 7, 1.5), '#1e2a44'], [slab(27, 172, 0.7, 8.5), '#d8d0c0'],
   ];
@@ -92,7 +103,7 @@ function liner(): BufferGeometry {
   return paint(parts);
 }
 
-function tanker(): BufferGeometry {
+export function tanker(): BufferGeometry {
   const parts: Part[] = [[slab(30, 160, 3.5, -1.5), '#7a2a22'], [slab(30.4, 161, 5, 2), '#2c2c34'], [slab(30.8, 162, 0.5, 7), '#8a5a48']];
   for (let z = -30; z <= 54; z += 28) parts.push([new SphereGeometry(10, 18, 10, 0, Math.PI * 2, 0, Math.PI / 2).translate(0, 7.4, z), '#d8d4c8']);
   parts.push([box(1.2, 1.2, 120, 0, 18.6, 12), '#c8a030'], [box(24, 14, 12, 0, 14.5, -62), '#e8e2d4'], [box(28, 3, 7, 0, 23, -61), '#e8e2d4'], [box(28.2, 1.2, 7.2, 0, 23.4, -61), '#ffe2a8', 1.2], [cyl(2.8, 3.2, 8, 0, 28, -69, 12), '#2a6a5a']);
@@ -106,6 +117,7 @@ export class Horizon {
   private plane!: Group;
   private planeLamp!: Mesh;
   private t = 0;
+  private frame = 0;
 
   constructor(private ctx: HorizonContext) {
     this.straitBridge(FAR_S + 260);
@@ -166,6 +178,17 @@ export class Horizon {
     }
     for (let x = -ANCHOR; x <= ANCHOR; x += 21) lamps.push(new Vector3(x, DECK + 4.5, z - 21));
     this.add(parts);
+    const solid = this.ctx.physics;
+    for (const x of [-HALF, HALF]) {
+      for (const s of [-1, 1]) {
+        for (const [y0, y1, w, off] of [[0, DECK, 17, 24], [DECK, 150, 13, 22], [150, TOP, 10, 20]]) solid.addBox(x, (y0 + y1) / 2 - 1, z + s * off, w, y1 - y0, w * 0.8);
+        solid.addBox(x, 2, z + s * 24, 30, 9, 22);
+      }
+      for (const [y, h] of [[DECK - 8, 7], [112, 6], [178, 6], [TOP + 1, 7]]) solid.addBox(x, y, z, 9, h, 46);
+    }
+    solid.addBox(0, DECK, z, ANCHOR * 2, 4.5, 40);
+    solid.addBox(0, DECK - 9, z, ANCHOR * 2, 1.4, 36);
+    for (const s of [-1, 1]) solid.addBox(s * ANCHOR, (DECK + 6) / 2, z, 46, DECK + 10, 56);
     scene.add(bulbs(lamps, 1.25, '#ffe6bc', 2.6));
     scene.add(bulbs(beacons, 3, '#ff4636', 3));
   }
@@ -179,6 +202,8 @@ export class Horizon {
     }
     woods.push([new ExtrudeGeometry(rim, { depth: 3.6, bevelEnabled: true, bevelSize: 3, bevelThickness: 1.5, bevelSegments: 2 }).rotateX(-Math.PI / 2).translate(x, -4, z), '#8a7a68'],
       [new ExtrudeGeometry(rim, { depth: 0.8, bevelEnabled: false }).scale(0.9, 0.9, 1).rotateX(-Math.PI / 2).translate(x, -0.2, z), '#4c7a3a']);
+    this.ctx.physics.addBox(x, -2, z, rx * 1.6, 4, rz * 1.2);
+    this.ctx.physics.addBox(x, -2, z, rx * 1.1, 4, rz * 1.7);
     const n = Math.round((rx * rz) / 95);
     for (let i = 0; i < n; i++) {
       const a = r() * 6.283, d = Math.sqrt(r()) * 0.85;
@@ -193,6 +218,7 @@ export class Horizon {
     trees.forEach((t, i) => {
       Q.setFromAxisAngle(UP, i * 2.4);
       mesh.setMatrixAt(i, M.compose(P.set(t.x, 0.3, t.z), Q, new Vector3(t.s, t.s * (0.9 + (i % 5) * 0.08), t.s)));
+      mesh.setColorAt(i, GREENS[i % GREENS.length]);
     });
     mesh.computeBoundingSphere();
     this.ctx.scene.add(mesh);
@@ -209,6 +235,8 @@ export class Horizon {
     for (let k = 0; k < 6; k++) parts.push([cyl(6.4 - (k + 1) * 0.5, 6.4 - k * 0.5, 8, lx, 4 + k * 8, lz, 16), k % 2 ? '#c8382c' : '#f4ecdc']);
     parts.push([cyl(5, 5, 1, lx, 49, lz, 16), '#20242c'], [cyl(2.6, 2.6, 5, lx, 52, lz, 12), '#ffe8a0', 3], [new ConeGeometry(4.2, 4, 16).translate(lx, 56.5, lz), '#c8382c'], [box(18, 8, 11, lx - 16, 4, lz), '#e8dcc4'], [new ConeGeometry(10, 5, 4).rotateY(Math.PI / 4).scale(1.3, 1, 0.8).translate(lx - 16, 10.5, lz), '#a8503c']);
     lamps.push(new Vector3(lx, 52, lz - 3.5));
+    this.ctx.physics.addCylinder(lx, 25, lz, 5, 50);
+    this.ctx.physics.addBox(lx - 16, 4, lz, 18, 8, 11);
     this.add(parts);
     this.plant(trees);
     this.ctx.scene.add(bulbs(lamps, 2.4, '#ffeab0', 4));
@@ -246,6 +274,9 @@ export class Horizon {
       [cyl(3 * k, 5 * k, h * 0.11, x, h * 0.82, z, 8), '#c8c0d0'], [cyl(9 * k, 9 * k, 3 * k, x, h * 0.86, z, 20), '#ff8a5a', 2], [cyl(0.5 * k, 2 * k, h * 0.14, x, h * 0.93, z, 6), '#e8e4ee']);
     for (let i = 0; i < 16; i++) lamps.push(new Vector3(x + Math.cos(i * 0.3927) * 28 * k, h * 0.72 + 2 * k, z + Math.sin(i * 0.3927) * 28 * k));
     this.add(parts);
+    this.ctx.physics.addCylinder(x, h * 0.36, z, 9 * k, h * 0.72);
+    this.ctx.physics.addCylinder(x, h * 0.72 + 8 * k, z, 25 * k, 20 * k);
+    this.ctx.physics.addCylinder(x, h * 0.83, z, 4 * k, h * 0.14);
     this.ctx.scene.add(bulbs(lamps, 1.6 * k, '#cfe4ff', 3));
     this.ctx.scene.add(bulbs([new Vector3(x, h * 1.0, z)], 3.2 * k, '#ff4636', 4));
   }
@@ -297,6 +328,12 @@ export class Horizon {
         [box(4, 3.4, 84, x, 56, z - 8), color], [box(1, 1, 52).rotateX(0.52).translate(x, 69, z - 8), color], [box(2.4, 30, 2.4, x, 70, z + 14), color],
         [box(7, 5, 7, x, 52, z - 22), '#e8e4da'], [box(7.2, 2, 7.2, x, 52.4, z - 22), '#ffd9a0', 1.3], [box(0.5, 20, 0.5, x, 45, z - 36), '#2a2a30'], [box(6, 3, 12, x, 34, z - 36), '#c86a2c']);
       lamps.push(new Vector3(x, 86, z + 14), new Vector3(x, 58, z - 49));
+      const solid = this.ctx.physics;
+      for (const dx of [-14, 14]) for (const dz of [2, 30]) solid.addBox(x + dx, 26, z + dz, 2.6, 52, 2.6);
+      solid.addBox(x, 52, z + 16, 30, 3, 31);
+      solid.addBox(x, 56, z - 8, 4, 3.4, 84);
+      solid.addBox(x, 70, z + 14, 2.4, 30, 2.4);
+      solid.addBox(x, 52, z - 22, 7, 5, 7);
     };
     for (let k = 0; k < 6; k++) crane(x0 + k * 82, z0 + 14, k % 3 === 2 ? '#3a78b8' : '#e8842c');
     const tints = ['#b8432c', '#2a6a9a', '#d8a030', '#3f7a50', '#8a8a94', '#c86a2c'];
@@ -336,6 +373,13 @@ export class Horizon {
     for (const s of [-1, 1]) {
       parts.push([box(30, 70, 46, s * (HALF + 22), 31, z), '#c8b498'], [box(34, 5, 50, s * (HALF + 22), 68, z), '#a8947c'], [new ConeGeometry(20, 24, 4).rotateY(Math.PI / 4).translate(s * (HALF + 22), 82, z), '#4f8a7a']);
     }
+    this.ctx.physics.addBox(0, DECK, z, 520, 3, 34);
+    for (const s of [-1, 1]) this.ctx.physics.addBox(s * (HALF + 22), 31, z, 30, 78, 46);
+    // the arches, in straight lengths
+    for (let x = -HALF; x < HALF - 1; x += HALF / 5) {
+      const a = arch(x), b = arch(x + HALF / 5);
+      for (const off of [-13, 13]) this.ctx.physics.addBox(x + HALF / 10, (a + b) / 2, z + off, Math.hypot(HALF / 5, b - a), 6, 5, Math.atan2(b - a, HALF / 5));
+    }
     for (let x = -240; x <= 240; x += 18) lamps.push(new Vector3(x, DECK + 4, z - 18));
     // an island of trees under the spire
     this.island(0, z - 280, 70, 120, parts, trees, 40, 21);
@@ -368,18 +412,21 @@ export class Horizon {
           #include <colorspace_fragment>
         }`,
     });
-    const fleet = (geo: BufferGeometry, beam: number, long: number, list: [number, number, number, number, number][]) => {
+    const fleet = (kind: keyof typeof SHIP_SOLIDS, geo: BufferGeometry, beam: number, long: number, list: [number, number, number, number, number][]) => {
       const mesh = new InstancedMesh(geo, propMat, list.length);
       const wake = new InstancedMesh(wakeGeometry(beam, long), foam, list.length);
       mesh.frustumCulled = wake.frustumCulled = false;
       wake.renderOrder = 2;
-      list.forEach(([z, at, x0, x1, v], index) => this.ships.push({ mesh, wake, index, z, at, x0, x1, v }));
+      list.forEach(([z, at, x0, x1, v], index) => {
+        const solids = SHIP_SOLIDS[kind].map(([along, y, h, l, w]) => ({ c: this.ctx.physics.addBox(0, -200, z, l, h, w), along, y: y + h / 2 - 2.6 }));
+        this.ships.push({ mesh, wake, index, z, at, x0, x1, v, solids });
+      });
       scene.add(mesh, wake);
     };
     // [line, start, west end, east end, speed]
-    fleet(containerShip(4), 26, 260, [[FAR_S - 130, 60, -1500, 1500, 5], [FAR_S + 700, -520, -1200, 1200, -4]]);
-    fleet(liner(), 28, 300, [[FAR_S + 420, -40, -1100, 1100, -6], [FAR_S - 380, -1250, -1700, -700, 4]]);
-    fleet(tanker(), 30, 220, [[FAR_S + 620, 210, -1000, 1000, 3.5], [FAR_S - 260, 1150, 500, 1800, -3]]);
+    fleet('container', containerShip(4), 26, 260, [[FAR_S - 130, 60, -1500, 1500, 5], [FAR_S + 700, -520, -1200, 1200, -4]]);
+    fleet('liner', liner(), 28, 300, [[FAR_S + 420, -40, -1100, 1100, -6], [FAR_S - 380, -1250, -1700, -700, 4]]);
+    fleet('tanker', tanker(), 30, 220, [[FAR_S + 620, 210, -1000, 1000, 3.5], [FAR_S - 260, 1150, 500, 1800, -3]]);
   }
 
   private aircraft() {
@@ -417,8 +464,9 @@ export class Horizon {
     this.update(0);
   }
 
-  update(dt: number) {
+  update(dt: number, focus?: Vector3) {
     this.t += dt;
+    let near = false;
     for (const s of this.ships) {
       const span = s.x1 - s.x0;
       const x = s.x0 + ((((s.at - s.x0 + this.t * s.v) % span) + span) % span);
@@ -426,7 +474,12 @@ export class Horizon {
       s.mesh.setMatrixAt(s.index, M.compose(P.set(x, -2.6 + Math.sin(this.t * 0.6 + s.index * 3) * 0.2, s.z), Q, S));
       s.wake.setMatrixAt(s.index, M.compose(P.set(x - Math.sign(s.v) * 74, -2.9, s.z), Q, S));
       s.mesh.instanceMatrix.needsUpdate = s.wake.instanceMatrix.needsUpdate = true;
+      for (const k of s.solids) k.c.setTranslation({ x: x + Math.sign(s.v) * k.along, y: k.y, z: s.z });
+      near ||= !!focus && Math.abs(focus.x - x) < 260 && Math.abs(focus.z - s.z) < 120 && focus.y < 90;
     }
+    // So that rays and the hero meet a moving ship where it is now. Refreshing the
+    // query structures is costly, so only when he is close to one, and not every frame.
+    if (near && ++this.frame % 4 === 0) this.ctx.physics.step();
     for (const h of this.helis) {
       const a = h.a + this.t * h.w;
       h.group.position.set(h.cx + Math.cos(a) * h.r, h.y + Math.sin(this.t * 0.7 + h.a) * 6, h.cz + Math.sin(a) * h.r);

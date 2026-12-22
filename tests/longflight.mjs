@@ -24,8 +24,19 @@ await page.click('#btn-free');
 function fly({ from, yaw, seconds, wander, seed }) {
   const g = window.__game, p = g.player, V = p.pos.constructor;
   const HX = 1600, HZ = 1120, LZ = 1166;
-  const south = (x) => LZ + 40 + 280 * Math.min(1, Math.max(0, Math.min(x - 30, 820 - x) / 60));
-  const edge = (q) => Math.min(q.x + HX, HX - q.x, q.z + HZ, south(q.x) - q.z);
+  // the boundary as the game has it: city, harbour, strait and the head of the river
+  const POLY = [[-HX, -HZ], [-69.5, -HZ], [-69.5, -2350], [-330, -2460], [-330, -2760], [330, -2760], [330, -2460], [69.5, -2350], [69.5, -HZ],
+    [HX, -HZ], [HX, LZ + 925], [470, LZ + 925], [470, LZ + 1425], [-470, LZ + 1425], [-470, LZ + 925], [-HX, LZ + 925]];
+  const edge = (q) => {
+    let best = 1e18, hit = false;
+    for (let i = 0, j = POLY.length - 1; i < POLY.length; j = i++) {
+      const [ax, az] = POLY[j], [bx, bz] = POLY[i], ex = bx - ax, ez = bz - az;
+      const t = Math.min(1, Math.max(0, ((q.x - ax) * ex + (q.z - az) * ez) / (ex * ex + ez * ez)));
+      best = Math.min(best, (q.x - ax - ex * t) ** 2 + (q.z - az - ez * t) ** 2);
+      if ((bz > q.z) !== (az > q.z) && q.x < ((ax - bx) * (q.z - bz)) / (az - bz) + bx) hit = !hit;
+    }
+    return (hit ? 1 : -1) * Math.sqrt(best);
+  };
   let s = seed;
   const rand = () => (s = (s * 48271) % 2147483647) / 2147483647;
   g.begin(false);
@@ -93,14 +104,14 @@ console.table({ 'per minute': { groundTouches: per(long.ground), hardWallHits: p
 
 // straight at the boundary: every side, low and high
 const edges = {};
-for (const [x, z, yaw] of [[-1450, 80, -Math.PI / 2], [1450, -240, Math.PI / 2], [-640, -980, Math.PI], [640, -980, Math.PI], [-640, 1040, 0], [368, 1330, 0], [1520, 1040, Math.PI / 4], [-1520, -1040, -Math.PI * 0.75], [0, 1060, 0], [0, -980, Math.PI]]) {
+for (const [x, z, yaw] of [[-1450, 80, -Math.PI / 2], [1450, -240, Math.PI / 2], [-640, -980, Math.PI], [640, -980, Math.PI], [-640, 1040, 0], [368, 1330, 0], [1520, 1040, Math.PI / 4], [-1520, -1040, -Math.PI * 0.75], [0, 1060, 0], [0, -980, Math.PI], [1500, 1700, Math.PI / 2], [-1500, 1800, -Math.PI / 2], [-800, 1980, 0], [900, 1980, 0], [0, 2490, 0], [0, -2660, Math.PI], [380, 2400, Math.PI / 2]]) {
   for (const y of [14, 60, 190]) {
     const r = await page.evaluate(fly, { from: [x, y, z], yaw, seconds: 14, wander: false, seed: 7 });
     if (r.minEdge < -0.5 || r.jumps) console.log('  from', x, y, z, JSON.stringify({ minEdge: +r.minEdge.toFixed(1), jumps: r.jumps, where: r.where }));
     add(edges, r);
   }
 }
-console.log(`boundary runs: 30, nearest approach ${edges.minEdge.toFixed(1)} m inside, moved by hand ${edges.jumps}, stuck ${edges.stuck}`);
+console.log(`boundary runs: 51, nearest approach ${edges.minEdge.toFixed(1)} m inside, moved by hand ${edges.jumps}, stuck ${edges.stuck}`);
 console.log(edges.minEdge > -0.5 ? 'ok   the boundary is never crossed' : 'FAIL the boundary was crossed');
 console.log(errors.length ? `FAIL page errors: ${errors.join('; ')}` : 'ok   no page errors');
 await browser.close();

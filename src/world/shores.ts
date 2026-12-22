@@ -13,7 +13,7 @@ import type { Physics } from '../physics/Physics';
 import { rng } from '../core/math';
 import { worldGradient, worldUniforms } from './materials';
 import { bulbs } from './scenery';
-import { Horizon } from './horizon';
+import { Horizon, containerShip, tanker, SHIP_SOLIDS } from './horizon';
 import { GLSL_SKY, skyUniform } from './sky';
 import { box, cyl, paint, sedanBody, wheels, type Part } from './vehicles';
 import { BANK_IN, BRIDGE2_Z, BRIDGE_Z, HALF_X, HALF_Z, HARBOUR, LAND_X, LAND_Z, OUT_N, OUT_X, TIP, type Box } from './layout';
@@ -202,11 +202,12 @@ export class Shores {
     this.tip();
     this.embankment();
     this.harbour();
+    this.anchored();
     this.farShores();
     this.traffic();
     const town = landMaterial('town');
     this.horizon = new Horizon({
-      scene: ctx.scene, propMat: ctx.propMat, tree: ctx.tree, buildings: ctx.buildings,
+      scene: ctx.scene, propMat: ctx.propMat, tree: ctx.tree, buildings: ctx.buildings, physics: ctx.physics,
       ground: (w, d, x, z) => {
         const plate = new Mesh(new PlaneGeometry(w, d).rotateX(-Math.PI / 2), town);
         plate.position.set(x, -0.9, z);
@@ -404,7 +405,18 @@ export class Shores {
     ground.position.set(LIBERTY.x, 0, LIBERTY.z);
     scene.add(ground);
     physics.addBox(LIBERTY.x, -0.5, LIBERTY.z, 120, 3, 86);
-    physics.addBox(LIBERTY.x, 28, LIBERTY.z, 21, 56, 21);
+    physics.addCylinder(LIBERTY.x, 6, LIBERTY.z, 31, 12);
+    physics.addBox(LIBERTY.x, 36, LIBERTY.z, 21, 50, 21);
+    // the figure, turned as she stands: robe, head, the raised arm and torch
+    const part = (dx: number, y: number, dz: number, w: number, h: number) => {
+      const c = Math.cos(-0.35), s = Math.sin(-0.35);
+      physics.addBox(LIBERTY.x + (dx * c + dz * s) * 1.3, 1 + y * 1.3, LIBERTY.z + (dz * c - dx * s) * 1.3, w * 1.3, h * 1.3, w * 1.3);
+    };
+    part(0, 55, 0, 8, 18);
+    part(0, 68, 0, 5, 9);
+    part(0, 76, 0.2, 4, 6);
+    part(-3.8, 77, 0.4, 2.6, 16);
+    part(-4.9, 90, 0.9, 3.4, 8);
     const green: Placed[] = [], flood: Vector3[] = [];
     for (let i = 0; i < 46; i++) {
       const a = r() * 6.28, d = 0.62 + r() * 0.26;
@@ -429,6 +441,45 @@ export class Shores {
     fleet(barge, [[500, LAND_Z + 720, 700, 100, 3]]);
     fleet(tug, [[-520, LAND_Z + 310, 260, 110, 6], [900, LAND_Z + 420, 200, 160, -6]]);
     fleet(sail, [[-700, LAND_Z + 640, 260, 130, 3], [-500, LAND_Z + 720, 200, 140, -2.6], [900, LAND_Z + 560, 240, 140, 2.4], [-200, LAND_Z + 790, 300, 70, 2.8], [1300, LAND_Z + 420, 180, 140, -3]]);
+  }
+
+  /**
+   * Freighters at anchor about the harbour, their derrick masts standing tall:
+   * stepping stones for a line or a landing on the way across the open water.
+   */
+  private anchored() {
+    const { scene, propMat, physics } = this.ctx;
+    const container = containerShip(9), oil = tanker();
+    const mast = (h: number): BufferGeometry => paint([
+      [cyl(0.7, 1.1, h, 0, h / 2 + 6, 0, 8), '#c8a030'], [box(16, 0.7, 0.7, 0, h + 3, 0), '#c8a030'], [box(10, 0.5, 0.5, 0, h * 0.66 + 6, 0), '#c8a030'],
+      [box(2.6, 1.6, 2.6, 0, h + 6.6, 0), '#e8e4da'], [box(0.7, 0.7, 0.7, 0, h + 8, 0), '#ff5a3a', 3],
+    ]);
+    // [x, z, heading (0 = bow to +z), kind]
+    const at: [number, number, number, 'container' | 'tanker'][] = [
+      [-1280, 1430, 1.571, 'tanker'], [-830, 1560, 0, 'container'], [-420, 1390, 1.571, 'tanker'], [330, 1490, 0, 'tanker'],
+      [640, 1900, 1.571, 'container'], [1080, 1520, 0, 'container'], [1400, 1780, 1.571, 'tanker'], [-960, 1900, 1.571, 'container'],
+    ];
+    const poles = new InstancedMesh(mast(52), propMat, at.length * 2);
+    const m = new Matrix4(), up = new Vector3(0, 1, 0), turn = new Quaternion(), one = new Vector3(1, 1, 1);
+    const lamps: Vector3[] = [];
+    let n = 0;
+    for (const [x, z, rot, kind] of at) {
+      const ship = new Mesh(kind === 'tanker' ? oil : container, propMat);
+      ship.position.set(x, -2.6, z);
+      ship.rotation.y = rot;
+      scene.add(ship);
+      const fx = Math.sin(rot), fz = Math.cos(rot), across = Math.abs(fx) > 0.5;
+      for (const [along, y, h, l, w] of SHIP_SOLIDS[kind]) physics.addBox(x + fx * along, y + h / 2 - 2.6, z + fz * along, across ? l : w, h, across ? w : l);
+      for (const along of [-38, 40]) {
+        const px = x + fx * along, pz = z + fz * along;
+        poles.setMatrixAt(n++, m.compose(new Vector3(px, -2.6, pz), turn.setFromAxisAngle(up, rot), one));
+        physics.addBox(px, 29, pz, 2.2, 56, 2.2);
+        physics.addBox(px, -2.6 + 55, pz, across ? 1 : 16, 0.8, across ? 16 : 1);
+      }
+      lamps.push(new Vector3(x + fx * 86, 9, z + fz * 86), new Vector3(x - fx * 86, 9, z - fz * 86));
+    }
+    poles.computeBoundingSphere();
+    scene.add(poles, bulbs(lamps, 0.8, '#ffe6bc', 3));
   }
 
   /** the shore across the harbour, the rail yard and works out west, and the hills beyond it all */
@@ -551,7 +602,7 @@ export class Shores {
     scene.add(this.cars);
   }
 
-  update(dt: number) {
+  update(dt: number, focus?: Vector3) {
     this.t += dt;
     for (let i = 0; i < this.lanes.length; i++) {
       const c = this.lanes[i];
@@ -569,6 +620,6 @@ export class Shores {
       b.mesh.instanceMatrix.needsUpdate = true;
     }
     this.beams.forEach((beam, i) => { beam.rotation.y = this.t * 0.55 + i * 2.1; });
-    this.horizon.update(dt);
+    this.horizon.update(dt, focus);
   }
 }

@@ -16,7 +16,7 @@ export const CLEARANCE = 6;
 export const TOP_SPEED = 60;
 const CHEST = 1.3;
 /** how stiffly the silk gives and how quickly its bounce dies (a supple line: about 1 Hz) */
-const SPRING = 34, DAMPING = 4.6;
+const SPRING = 34, DAMPING = 4.6, MOST_PULL = 165;
 
 export interface Anchor {
   point: Vector3;
@@ -29,6 +29,8 @@ export interface Anchor {
   reel: number;
   /** how far the line is stretched beyond its length just now, metres */
   stretch?: number;
+  /** line still free to run out while a fast catch is being taken up, metres */
+  give?: number;
 }
 
 export interface Search {
@@ -181,7 +183,8 @@ export function swingStep(dt: number, mass: Vector3, velocity: Vector3, anchor: 
   velocity.multiplyScalar(1 - 0.0012 * speed * dt);
 
   // reel the rope in gradually; shortening it speeds the swing up
-  if (anchor.length > anchor.target) {
+  // (no hauling in while the silk is already drawn out hard)
+  if (anchor.length > anchor.target && (anchor.stretch ?? 0) < 2) {
     const next = Math.max(anchor.target, anchor.length - anchor.reel * dt);
     const gain = 1 + (anchor.length / next - 1) * (speed < 40 ? 0.5 : 0.15);
     velocity.multiplyScalar(gain);
@@ -194,17 +197,29 @@ export function swingStep(dt: number, mass: Vector3, velocity: Vector3, anchor: 
     const d = pos.clone().sub(anchor.pivot);
     const dist = d.length();
     d.divideScalar(dist || 1);
+    // a hard catch lets silk run out rather than stopping the body dead
+    if (anchor.give && dist > anchor.length) {
+      const run = Math.min(dist - anchor.length, anchor.give);
+      anchor.length += run;
+      anchor.give -= run;
+    }
+    // drawn out further than silk likes, it creeps rather than snatching
+    const over = dist - anchor.length - (anchor.length * 0.1 + 1.5);
+    if (over > 0) anchor.length += over * Math.min(1, 7 * h);
     const stretch = dist - anchor.length;
     if (stretch > 0) {
       const out = velocity.dot(d);
-      const pull = SPRING * stretch + (out > 0 ? DAMPING * 1.8 : DAMPING) * out;
+      // it firms up steadily the further it is drawn, and its pull has a ceiling,
+      // so however hard the catch the velocity never steps
+      const extra = Math.max(0, stretch - (anchor.length * 0.03 + 0.8));
+      const pull = Math.min(MOST_PULL, SPRING * stretch + 16 * extra * extra + (out > 0 ? DAMPING * 1.8 : DAMPING) * out);
       if (pull > 0) velocity.addScaledVector(d, -pull * h);
     }
     pos.addScaledVector(velocity, h);
   }
   // but it never gives more than a little
   const d = pos.clone().sub(anchor.pivot);
-  const dist = d.length(), most = anchor.length * 1.07 + 1.6;
+  const dist = d.length(), most = anchor.length * 1.25 + 8;
   if (dist > most) {
     d.multiplyScalar(1 / dist);
     pos.copy(anchor.pivot).addScaledVector(d, most);

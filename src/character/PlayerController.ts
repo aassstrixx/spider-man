@@ -8,7 +8,7 @@ import { steerClear } from '../traversal/Avoid';
 import { isTrick, trickGroup, TRICKS, Variety } from './tricks';
 import { GAITS, gaitSpeed } from './gait';
 import type { Character } from './CharacterModel';
-import { RIVER_HALF, BRIDGE_Z, playEdge } from '../world/layout';
+import { RIVER_HALF, BRIDGE_Z, HALF_Z, playEdge } from '../world/layout';
 import type RAPIER from '@dimforge/rapier3d-compat';
 
 export type Mode = 'ground' | 'air' | 'swing' | 'zip' | 'glide' | 'wallrun' | 'wall' | 'ceiling';
@@ -28,6 +28,17 @@ export interface PlayerEvents {
 }
 
 const GRAVITY = 27;
+
+/** places along the arc at which the shapes of a set are reached */
+const ARC = [-1, -0.55, 0, 0.45, 0.95];
+/** shapes of a swing: just caught, going down, at the foot, driving up, at the top */
+const SHAPES = [
+  ['hang_catch', 'line_tuck_down', 'hang_long', 'swing_low', 'swing_rise'],
+  ['hang_catch', 'swing', 'hang_long', 'line_split', 'line_arch'],
+  ['line_two', 'line_two', 'hang_long', 'line_two_low', 'line_two_rise'],
+  ['hang_catch', 'line_stride', 'line_lance', 'line_pike', 'line_star'],
+];
+const ramp = (v: number, from: number, to: number) => clamp((v - from) / (to - from), 0, 1);
 
 export class PlayerController {
   readonly pos = new Vector3();
@@ -89,7 +100,6 @@ export class PlayerController {
   private styles = new Variety();
   private clipNow = '';
   private clipClock = 0;
-  private phase = '';
   /** how fast the flight path is turning, rad/s */
   private turning = 0;
   private lastHeading = 0;
@@ -100,9 +110,32 @@ export class PlayerController {
   private bounceWindow = 0;
   private bounceNormal = new Vector3();
   private kickBuffer = 0;
-  private armWeight = 0;
-  private armTarget = new Vector3();
-  private twoHands = 0;
+  /** each arm on its own: how much it reaches, at what, how straight, and how closed the fist */
+  private arms = {
+    L: { w: 0, at: new Vector3(), extend: 1, curl: 1 },
+    R: { w: 0, at: new Vector3(), extend: 1, curl: 1 },
+  };
+  /** which shapes this swing runs through */
+  private shapes = 0;
+  /** where on the arc the body is: -1 just caught, 0 at the foot, 1 at the top */
+  private arc = 0;
+  /** weight the line is bearing beyond the body's own, 0..1 */
+  load = 0;
+  private sinceRelease = 9;
+  private skims = 0;
+  /** how far the free hand is raised for the coming shot */
+  private ready = 0;
+  private wallShare = 0;
+  private brushing = 0;
+  private lean = 0;
+  private tuck = 0;
+  private wallClock = 0;
+  /** legs and the free arm trail behind changes of speed and swing through */
+  private trail = new Vector3();
+  private trailVel = new Vector3();
+  private pace = new Vector3();
+  /** a push still being fed into the velocity, so that catching and letting go never jerk */
+  private ease: { axis: Vector3; angle: number; from: number; to: number; t: number; over: number } | null = null;
   private offset = new Vector3();
   /** close to the boundary of the city and heading for it (or right beside it) */
   nearEdge = false;
@@ -131,7 +164,13 @@ export class PlayerController {
     this.perched = false;
     this.chain = 0;
     this.queued = false;
-    this.armWeight = 0;
+    this.arms.L.w = this.arms.R.w = 0;
+    this.trail.set(0, 0, 0);
+    this.trailVel.set(0, 0, 0);
+    this.pace.set(0, 0, 0);
+    this.ease = null;
+    this.load = 0;
+    this.sinceRelease = 9;
     this.autoWing = false;
     this.hookBuffer = 0;
     this.fresh = false;
@@ -151,6 +190,12 @@ export class PlayerController {
   get speed() { return this.vel.length(); }
   get chest() { return this.pos.clone().add(new Vector3(0, 1.3, 0)); }
   get tetherHand() { return this.swingArm; }
+  /** the middle of a fist, where a line is held: just past the wrist */
+  grip(side: 'L' | 'R'): Vector3 {
+    const hand = this.model.worldPos(`hand${side}`);
+    const elbow = this.model.worldPos(`foreArm${side}`);
+    return hand.addScaledVector(hand.clone().sub(elbow).normalize(), 0.08);
+  }
   /** surface direction where the zip line bites, if it bites a surface */
   get zipFace() { return this.zipKind === 'strike' ? null : this.zipNormal; }
 
@@ -313,7 +358,13 @@ export class PlayerController {
     if (this.mode === 'wall' || this.mode === 'wallrun') this.vel.addScaledVector(this.wallNormal, 9).y += 6;
     const fast = this.vel.y < -22 || this.clipNow.startsWith('dive');
     this.anchor = anchor;
-    attachImpulse(this.vel, mass, anchor, heading);
+    const turned = this.vel.clone();
+    attachImpulse(turned, mass, anchor, heading);
+    // the faster the change of course, the longer it is taken over
+    const over = clamp(turned.distanceTo(this.vel) / 85, 0.2, 0.55);
+    this.swerve(turned, over);
+    const out = this.vel.dot(mass.clone().sub(anchor.pivot).normalize());
+    anchor.give = clamp(out * over * 0.75, 0, 20);
     this.swingArm = this.swingArm === 'R' ? 'L' : 'R';
     this.lastSide = Math.sign((hit.point.x - mass.x) * heading.z - (hit.point.z - mass.z) * heading.x) || -this.lastSide;
     this.mode = 'swing';
@@ -321,13 +372,17 @@ export class PlayerController {
     this.jam = 0;
     this.chain = 0;
     this.queued = false;
-    this.phase = '';
     this.action = null;
     this.swingAge = 0;
+    this.arc = -1;
+    // never the same set of shapes twice running; both hands only on a straight run
+    const sets = [0, 1, 2, 3].filter((n) => n !== this.shapes && (n !== 2 || Math.abs(this.turning) < 0.5));
+    this.shapes = sets[Math.floor(Math.random() * sets.length)];
     this.lookClock = 0;
     this.dodge = 0;
-    const catching = fast ? 'swing_drop' : this.styles.pick(['catch_a', 'catch_b']);
-    this.startAction(catching, fast ? 0.45 : 0.3, false);
+    // out of a dive the legs have to swing through from overhead first
+    if (fast) this.startAction('swing_drop', 0.45, false);
+    this.trailVel.x += 2.6;
     this.events.tether(hit.point);
     return true;
   }
@@ -338,10 +393,14 @@ export class PlayerController {
     const angle = Math.atan2(this.vel.y, Math.hypot(this.vel.x, this.vel.z));
     const perfect = !auto && angle > 0.3 && angle < 1.1 && this.speed > 22;
     const a = this.anchor;
-    releaseImpulse(this.vel, a ? { dir: a.pivot.clone().sub(this.chest).normalize(), by: a.stretch ?? 0 } : undefined);
-    if (perfect) { this.vel.multiplyScalar(1.07); this.vel.y += 4; }
+    // the push off the line builds over a few steps rather than all at once
+    const off = this.settled();
+    releaseImpulse(off, a ? { dir: a.pivot.clone().sub(this.chest).normalize(), by: a.stretch ?? 0 } : undefined);
+    if (perfect) { off.multiplyScalar(1.07); off.y += 4; }
     // never let go straight into the street
-    if (!this.input.held('dive') && this.clearance() < CLEARANCE + 2) this.vel.y = Math.max(this.vel.y, 11);
+    if (!this.input.held('dive') && this.clearance() < CLEARANCE + 2) off.y = Math.max(off.y, 11);
+    this.swerve(off, 0.16);
+    this.sinceRelease = 0;
     this.anchor = null;
     this.mode = 'air';
     this.airTime = 0.3;
@@ -350,6 +409,45 @@ export class PlayerController {
     this.events.release(this.speed);
     if (flip) this.autoTrick();
     if (!this.action) this.startAction(this.styles.pick(['release', 'release_b', 'release_c']), 0.5, false);
+  }
+
+  /**
+   * Change the velocity into `to` over a moment, turning and changing pace
+   * separately: a change of course then curves round without losing speed.
+   */
+  private swerve(to: Vector3, over: number) {
+    const from = this.vel.length(), len = to.length();
+    // from a near standstill there is no course to turn
+    const axis = new Vector3().crossVectors(this.vel, to);
+    if (from < 3 || len < 3 || axis.lengthSq() < 1e-6) {
+      axis.set(0, 1, 0);
+      if (from < 3 && len > 0.1) this.vel.copy(to).multiplyScalar(Math.max(from, 3) / len);
+    }
+    const angle = from < 3 ? 0 : this.vel.angleTo(to);
+    // A big change takes longer, whoever asked for it: letting go just after a
+    // catch must not squeeze the rest of that turn into an instant.
+    const longest = from < 3 ? over : Math.max(over, Math.min(0.65, this.vel.distanceTo(to) / 85));
+    this.ease = { axis: axis.normalize(), angle, from: Math.max(from, 3), to: len, t: 0, over: longest };
+  }
+
+  /** the velocity once what is still being fed in has arrived */
+  private settled(): Vector3 {
+    const v = this.vel.clone(), e = this.ease;
+    if (!e) return v;
+    const done = (1 - Math.cos((Math.PI * e.t) / e.over)) / 2;
+    return v.applyAxisAngle(e.axis, e.angle * (1 - done)).multiplyScalar(e.to / Math.max(1, e.from + (e.to - e.from) * done));
+  }
+
+  /** feed this step's share of it: it swells and fades like a sine */
+  private push(dt: number) {
+    const e = this.ease;
+    if (!e) return;
+    const t = Math.min(e.over, e.t + dt);
+    const a = (1 - Math.cos((Math.PI * e.t) / e.over)) / 2, b = (1 - Math.cos((Math.PI * t) / e.over)) / 2;
+    const pace = (f: number) => Math.max(1, e.from + (e.to - e.from) * f);
+    this.vel.applyAxisAngle(e.axis, e.angle * (b - a)).multiplyScalar(pace(b) / pace(a));
+    e.t = t;
+    if (t >= e.over) this.ease = null;
   }
 
   /** a pirouette chosen by the direction held; pressing again near its end chains the next */
@@ -459,6 +557,7 @@ export class PlayerController {
     this.bounceWindow -= dt;
     this.kickBuffer -= dt;
     this.trickWait -= dt;
+    this.sinceRelease += dt;
     if (this.action) {
       this.action.t += dt;
       if (this.action.t >= this.action.dur) {
@@ -513,6 +612,9 @@ export class PlayerController {
       this.canTether = this.mode === 'swing' || this.aimState === 'ready' || !!this.search(true);
     }
 
+    if (this.mode === 'swing' || this.mode === 'air') this.push(dt);
+    else this.ease = null;
+    if (this.mode !== 'swing') this.load *= 1 - damp(6, dt);
     switch (this.mode) {
       case 'ground': this.updateGround(dt, locked); break;
       case 'air': this.updateAir(dt, locked); break;
@@ -622,6 +724,7 @@ export class PlayerController {
   }
 
   private jump(power: number) {
+    this.ease = null;
     this.chain = 0;
     this.vel.y = power;
     this.mode = 'air';
@@ -647,6 +750,7 @@ export class PlayerController {
 
   /** push off a wall with the feet: out, up and along, turning over on the way */
   private wallKick(n: Vector3) {
+    this.ease = null;
     const along = new Vector3(this.vel.x, 0, this.vel.z);
     along.addScaledVector(n, -along.dot(n)).multiplyScalar(0.8);
     const cam = new Vector3(Math.sin(this.camYaw), 0, Math.cos(this.camYaw));
@@ -672,6 +776,7 @@ export class PlayerController {
     const flat = new Vector3(n.x, 0, n.z).normalize();
     const approach = -velocity.dot(flat);
     const out = clamp(approach * 0.55, 9, 18);
+    this.ease = null;
     this.vel.copy(velocity).addScaledVector(flat, approach + out).multiplyScalar(0.96);
     this.vel.y = Math.max(velocity.y * 0.35, approach > 8 ? 9 : 4);
     // met square on, the kick goes off to the side the wish or the open air is on
@@ -714,6 +819,7 @@ export class PlayerController {
 
   launch(v: Vector3) {
     this.clipNow = '';
+    this.ease = null;
     this.vel.copy(v);
     this.mode = 'air';
     this.anchor = null;
@@ -829,13 +935,14 @@ export class PlayerController {
 
   private updateSwing(dt: number) {
     const a = this.anchor!;
+    if (!this.ease) a.give = 0;
     const wish = this.wish();
     const forward = this.input.held('forward') || this.input.held('sprint');
     const diving = this.input.held('dive');
     const grip = this.input.held('sprint');
     if (diving) this.vel.y -= 14 * dt;
     this.swingAge += dt;
-    if (this.input.hit('jump')) { this.release(false); this.vel.y += 6; this.trick(); return; }
+    if (this.input.hit('jump')) { this.release(false); const up = this.settled(); up.y += 6; this.swerve(up, 0.16); this.trick(); return; }
     const mass = this.chest;
 
     // steering swings the whole arc round, without spending speed
@@ -848,6 +955,7 @@ export class PlayerController {
         if (free) swingTurn(mass, this.vel, a, clamp(d, -1.9 * dt, 1.9 * dt));
       }
     }
+    const unsteered = this.vel.clone();
     // look down the coming arc and bend it early, unless a wall is being gone for
     if (!grip) {
       this.avoid(dt, a, mass, wish);
@@ -855,6 +963,9 @@ export class PlayerController {
       if (turned) a.pivot.sub(mass).applyAxisAngle(UP, turned).add(mass);
     }
     if (!diving) this.floorGuard(dt, a);
+    // all of that together is a firm push at most, never a jolt (harder only when
+    // a roof is coming up fast and the alternative is hitting it)
+    this.vel.sub(unsteered).clampLength(0, (unsteered.y < -10 && this.clearance(0.55) < 7 ? 300 : 170) * dt).add(unsteered);
 
     const pace = this.vel.length();
     const delta = swingStep(dt, mass, this.vel, a, forward);
@@ -906,8 +1017,9 @@ export class PlayerController {
     }
     this.face(this.vel, dt, 9);
     if (res.grounded && this.vel.y <= 0.5) {
-      // fast enough and hooked high: skim the surface and swing on up
-      if (Math.hypot(this.vel.x, this.vel.z) > 9 && a.pivot.y - this.pos.y > 8 && !diving) {
+      // fast enough and hooked high: skim the surface and swing on up; just
+      // caught, he hops off it rather than losing the line he has this moment taken
+      if ((this.swingAge < 0.3 || Math.hypot(this.vel.x, this.vel.z) > 9) && a.pivot.y - this.pos.y > 8 && !diving) {
         this.vel.y = 9;
         this.pos.y += 0.2;
         a.target = Math.max(5, Math.min(a.target, this.chest.distanceTo(a.pivot) - 6));
@@ -919,9 +1031,15 @@ export class PlayerController {
         return;
       }
     }
+    // while the catch is still being taken up the hand draws in any loose silk, so
+    // the line stays taut from the moment it bites
+    if (this.swingAge < 0.6) a.length = Math.min(a.length, this.chest.distanceTo(a.pivot) + 0.05);
     // let go at the best moment of the rise, and turn it into a trick
     const rope = a.pivot.clone().sub(this.chest);
     const len = rope.length() || 1;
+    const upness = rope.y / len;
+    const across = this.vel.lengthSq() - (this.vel.dot(rope) / len) ** 2;
+    this.load += (clamp((across / len + 32 * upness - 30) / 60, 0, 1) - this.load) * damp(10, dt);
     const past = rope.x * this.vel.x + rope.z * this.vel.z < 0;
     const lift = rope.y / len;
     const low = this.clearance() < 12;
@@ -954,6 +1072,8 @@ export class PlayerController {
           }
         }
         this.dodgeRate = clamp(0.9 / Math.max(0.15, clear), 1.4, 4.5);
+        // with room to spare the line swings round in a curve
+        if (clear > 0.4) this.dodgeRate = Math.min(this.dodgeRate, 150 / Math.max(30, flat));
         // no way round: take in line and ride over it
         if (!this.dodge) { a.target = Math.max(5, Math.min(a.target, a.length - 7)); a.reel = 44; }
       }
@@ -980,13 +1100,16 @@ export class PlayerController {
       a.target = Math.max(5, Math.min(a.target, a.length - (CLEARANCE - clear) * 2));
       a.reel = 44;
     }
-    if (clear < 4.5 && this.vel.y < 2) {
+    // the faster the drop, the sooner the cushion starts
+    const margin = 4.5 + Math.min(6, (this.vel.y * this.vel.y) / 220);
+    if (clear < margin && this.vel.y < 2) {
       // bend the fall into forward flight
       const speed = this.vel.length();
-      this.vel.y = Math.min(4, this.vel.y + (36 + (4.5 - clear) * 46) * dt);
+      this.vel.y = Math.min(4, this.vel.y + (36 + (margin - clear) * 46) * dt);
       const flat = Math.hypot(this.vel.x, this.vel.z), want = Math.sqrt(Math.max(0, speed * speed - this.vel.y * this.vel.y));
       if (flat > 2 && want > flat) { const k = Math.min(want / flat, 1 + 2 * dt); this.vel.x *= k; this.vel.z *= k; }
-      if (clear < 1.6) this.vel.y = Math.max(this.vel.y, 5);
+      // about to scrape: a hard heave up, still a push and not a jump in speed
+      if (clear < 1.6 && this.vel.y < 5) this.vel.y = Math.min(5, this.vel.y + 90 * dt);
     }
   }
 
@@ -1196,11 +1319,41 @@ export class PlayerController {
   private bounds(dt: number) {
     const p = this.pos;
     this.turnBack(dt);
-    if (p.y < -2.6 || (Math.abs(p.x) < RIVER_HALF - 8 && p.y < -0.5 && Math.abs(p.z - BRIDGE_Z) > 7)) {
-      this.events.splash(p.clone());
+    // counted until he does something about it: a line, the wing, a footing
+    if (this.mode !== 'air' && this.mode !== 'glide') this.skims = 0;
+    const river = Math.abs(p.x) < RIVER_HALF - 8 && Math.abs(p.z) < HALF_Z && Math.abs(p.z - BRIDGE_Z) > 7;
+    if (p.y < -2.3 || (river && p.y < -0.9)) this.skim();
+  }
+
+  /**
+   * The water is not the end of anything: he skips off it and is thrown back up
+   * to catch a line or open the wing. Only if he keeps dropping in with nothing
+   * done about it is he put back on the last solid ground.
+   */
+  private skim() {
+    this.events.splash(this.pos.clone());
+    if (++this.skims > 3 && !this.tetherWanted) {
+      this.skims = 0;
       this.teleport(this.safe.clone(), this.yaw);
       this.perched = false;
+      return;
     }
+    const way = this.heading();
+    const run = Math.max(17, Math.min(34, Math.hypot(this.vel.x, this.vel.z) * 0.85));
+    const up = clamp(-this.vel.y * 0.5, 23, 29);
+    this.pos.y = Math.max(this.pos.y, -2.2);
+    this.vel.set(way.x * run, up, way.z * run);
+    this.mode = 'air';
+    this.airTime = 0.3;
+    this.anchor = null;
+    this.ease = null;
+    this.action = null;
+    this.clipNow = '';
+    this.retry = 0.2;
+    this.wallCooldown = 0.2;
+    const name = this.styles.pick(TRICKS.none);
+    this.selfTrick = true;
+    this.startAction(name, this.model.duration(name), false);
   }
 
   private play(name: string, fade: number, speed = 1, once = false) {
@@ -1208,33 +1361,53 @@ export class PlayerController {
     this.model.play(name, { fade, speed, once });
   }
 
-  /** hang style on the line, picked by speed, arc phase, turning and what is close by */
-  private lineStyle(dt: number) {
-    const vy = this.vel.y;
-    const phase = vy > 7 ? 'rise' : vy > -8 ? 'low' : 'fall';
-    const turn = Math.abs(this.turning) > 0.75 ? (this.turning > 0 ? 'l' : 'r') : '';
-    const key = phase + turn;
-    this.clipClock -= dt;
-    if (key === this.phase && this.clipClock > 0 && this.clipNow) return;
-    // never flicker: a style is held for a moment
-    if (this.clipClock > 1.1 && this.clipNow.startsWith('line') && !turn) return;
-    this.phase = key;
-    this.clipClock = 1.6;
-    let name: string;
-    const low = this.clearance() < 9;
-    if (turn) name = `line_carve_${turn}`;
-    else if (this.nearWall(3.4)) name = 'line_wall';
-    else if (phase === 'low') {
-      name = low ? this.styles.pick(['line_skim', 'line_tuck', 'line_two_low'])
-        : this.styles.pick(['swing_low', 'line_pike', 'line_two_low', 'line_stride_low', 'line_split', 'line_tuck']);
-    } else if (phase === 'fall') {
-      name = this.speed > 34 ? this.styles.pick(['line_lance', 'line_tuck_down', 'swing'])
-        : this.styles.pick(['swing', 'line_tuck_down', 'line_two', 'line_stride', 'line_sit', 'line_lance']);
-    } else {
-      name = this.speed < 24 && !low ? this.styles.pick(['line_dangle', 'line_invert', 'line_star', 'swing_rise'])
-        : this.styles.pick(['swing_rise', 'line_arch', 'line_two_rise', 'line_star', 'line_split']);
+  /**
+   * On the line the body runs through a set of shapes as the arc goes by: drawn
+   * behind the hand just after the catch, legs gathered on the way down, long and
+   * stretched at the foot, then driving through and opening out at the top.
+   */
+  private hang(dt: number) {
+    const a = this.anchor!;
+    const rope = this.chest.sub(a.pivot);
+    const flat = Math.hypot(this.vel.x, this.vel.z) || 1;
+    const along = (rope.x * this.vel.x + rope.z * this.vel.z) / flat;
+    const at = clamp(Math.atan2(along, -rope.y) / 0.8, -1, 1);
+    this.arc += (at - this.arc) * damp(10, dt);
+    const set = SHAPES[this.shapes];
+    const shares: Record<string, number> = {};
+    const add = (name: string, w: number) => { shares[name] = (shares[name] ?? 0) + w; };
+    let i = 0;
+    while (i < ARC.length - 2 && this.arc > ARC[i + 1]) i++;
+    const u = clamp((this.arc - ARC[i]) / (ARC[i + 1] - ARC[i]), 0, 1);
+    const mix = u * u * (3 - 2 * u);
+    // the first moments after the catch belong to the trailing shape, wherever the arc is
+    const fresh = 1 - clamp((this.swingAge - 0.1) / 0.3, 0, 1);
+    add(set[i], (1 - mix) * (1 - fresh));
+    add(set[i + 1], mix * (1 - fresh));
+    add(set[0], fresh);
+
+    this.wallClock -= dt;
+    if (this.wallClock <= 0) {
+      this.wallClock = 0.2;
+      this.wallShare = this.nearWall(3.4) ? 1 : 0;
     }
-    this.play(name, 0.28);
+    // eased, so that a roof edge passing underneath or a wall coming near never jerks the pose
+    const ease = damp(5, dt);
+    this.lean += (clamp((Math.abs(this.turning) - 0.35) / 0.9, 0, 0.75) * Math.sign(this.turning) - this.lean) * ease;
+    this.tuck += (clamp((10 - this.clearance(0.3)) / 4, 0, 1) * (1 - Math.abs(this.arc)) - this.tuck) * ease;
+    this.brushing += (this.wallShare - this.brushing) * ease;
+    const extra: [string, number][] = [
+      [this.lean > 0 ? 'line_carve_l' : 'line_carve_r', Math.abs(this.lean)],
+      ['line_wall', this.brushing * 0.8],
+      ['line_skim', this.tuck],
+    ];
+    for (const [name, w] of extra) {
+      if (w <= 0) continue;
+      for (const k in shares) shares[k] *= 1 - w;
+      add(name, w);
+    }
+    this.clipNow = 'hang';
+    this.model.blend(shares, 'hang', 0.14);
   }
 
   private groundClip(dt: number, hs: number) {
@@ -1301,7 +1474,7 @@ export class PlayerController {
       switch (this.mode) {
         case 'ground': this.groundClip(dt, hs); break;
         case 'air': this.airClip(dt); break;
-        case 'swing': this.lineStyle(dt); break;
+        case 'swing': this.hang(dt); break;
         case 'zip': this.play('zip', 0.1); break;
         case 'glide': this.play('glide', 0.25); break;
         case 'wallrun': this.play('wallrun', 0.15, clamp(this.speed / gaitSpeed(GAITS.run), 0.8, 1.9)); break;
@@ -1316,16 +1489,89 @@ export class PlayerController {
     this.orient(dt);
     m.update(dt);
 
-    // the line arm eases onto the rope and off it again
+    this.limbs(dt);
+  }
+
+  /**
+   * What the clips cannot know: where the line goes. The body turns into a throw
+   * and the arm snaps out at the very spot; the fist shuts as the line bites and
+   * takes the weight; on letting go the fingers open and the arm follows through,
+   * and the other hand is got ready for the next shot.
+   */
+  private limbs(dt: number) {
+    const m = this.model;
     const onLine = this.mode === 'swing' && !!this.anchor, zipping = this.mode === 'zip';
-    if (onLine) this.armTarget.copy(this.anchor!.point);
-    else if (zipping) this.armTarget.copy(this.zipPoint);
-    this.armWeight += ((onLine || zipping ? 1 : 0) - this.armWeight) * damp(onLine || zipping ? 16 : 9, dt);
-    this.twoHands += ((zipping || (onLine && this.clipNow.startsWith('line_two')) ? 1 : 0) - this.twoHands) * damp(8, dt);
-    if (this.armWeight > 0.02) {
-      const arm = zipping ? 'R' : this.swingArm;
-      m.aimArm(arm, this.armTarget, this.armWeight);
-      if (this.twoHands > 0.02) m.aimArm(arm === 'R' ? 'L' : 'R', this.armTarget, this.armWeight * this.twoHands * (zipping ? 0.85 : 0.95));
+    const lead = zipping ? 'R' : this.swingArm, other = lead === 'R' ? 'L' : 'R';
+    const t = zipping ? this.zipTime : this.swingAge;
+    const step = (from: number, to: number) => clamp((t - from) / (to - from), 0, 1);
+    const target = onLine ? this.anchor!.point : zipping ? this.zipPoint : null;
+
+    // shoulders, chest and eyes turn to where the line is going
+    if (target) {
+      const b = m.bearing(target);
+      const yaw = clamp(b.yaw, -1.3, 1.3), pitch = clamp(b.pitch, -0.8, 0.6);
+      const body = step(0, 0.06) * (1 - step(0.14, 0.42));
+      const eyes = step(0, 0.05) * (1 - 0.65 * step(0.3, 0.6));
+      m.nudge('spine', pitch * 0.12 * body, yaw * 0.2 * body);
+      m.nudge('chest', pitch * 0.2 * body, yaw * 0.34 * body);
+      m.nudge('neck', pitch * 0.25 * eyes, yaw * 0.25 * eyes);
+      m.nudge('head', pitch * 0.35 * eyes, yaw * 0.3 * eyes);
+    } else if (this.mode === 'air' && this.sinceRelease < 0.35) {
+      // the push off the line: chest opens
+      m.nudge('chest', -0.2 * Math.sin((Math.PI * this.sinceRelease) / 0.35));
+    }
+
+    // the legs and the free arm have weight of their own
+    const free = this.mode === 'swing' || this.mode === 'air';
+    const span = Math.max(dt, 1e-3);
+    const acc = this.vel.clone().sub(this.pace).divideScalar(span).applyQuaternion(this.visualQ.clone().invert());
+    this.pace.copy(this.vel);
+    const want = free ? new Vector3(clamp(acc.z * 0.006 + acc.y * 0.002, -0.28, 0.4), 0, clamp(acc.x * 0.006, -0.25, 0.25)) : new Vector3();
+    const h = Math.min(dt, 1 / 30);
+    this.trailVel.addScaledVector(want.sub(this.trail), 55 * h).multiplyScalar(Math.exp(-7 * h));
+    this.trail.addScaledVector(this.trailVel, h).clampLength(0, 0.5);
+    if (free && !(this.action && isTrick(this.action.name))) {
+      const x = this.trail.x, z = this.trail.z;
+      m.nudge('thighL', x, 0, z);
+      m.nudge('thighR', x * 0.7, 0, z);
+      m.nudge('shinL', Math.max(0, x) * 0.8);
+      m.nudge('shinR', Math.max(0, x) * 0.55);
+      m.nudge(`upperArm${other}`, x * 0.6, 0, z * 0.6);
+    }
+
+    // the next hand comes up, ready for the shot
+    const ready = this.mode === 'air' && this.tetherWanted && this.vel.y < 9 && this.sinceRelease > 0.18 && !(this.action && (this.action.lock || isTrick(this.action.name)));
+    this.ready += ((ready ? 1 : 0) - this.ready) * damp(7, dt);
+    if (this.ready > 0.02) {
+      m.nudge(`upperArm${other}`, -0.75 * this.ready, 0, 0);
+      m.nudge(`foreArm${other}`, -0.55 * this.ready);
+    }
+    for (const side of ['L', 'R'] as const) {
+      const arm = this.arms[side];
+      let w = 0, extend = arm.extend, curl = arm.curl, rate = 9;
+      let at: Vector3 | null = null;
+      if (target && side === lead) {
+        // drawn back an instant, then straight out; the fist closes as the line bites
+        w = 1; at = target; rate = 34;
+        extend = 0.3 + 0.7 * step(0.025, 0.11);
+        curl = 0.12 + 0.88 * step(0.09, 0.18);
+      } else if (target && (zipping || this.shapes === 2)) {
+        w = zipping ? 0.85 : 0.95 * step(0.1, 0.3); at = target; rate = 12;
+        extend = 0.35 + 0.65 * step(0.08, 0.24);
+        curl = step(0.14, 0.26);
+      } else if (this.mode === 'air' && this.sinceRelease < 0.22 && side === this.swingArm) {
+        // letting go: the hand opens and the arm follows through towards where the line was
+        rate = 7;
+        curl = 1 - ramp(this.sinceRelease, 0, 0.07);
+      }
+      arm.w += (w - arm.w) * damp(rate, dt);
+      if (at) {
+        if (arm.w < 0.05) arm.at.copy(at);
+        else arm.at.lerp(at, damp(28, dt));
+      }
+      arm.extend = extend;
+      arm.curl = curl;
+      if (arm.w > 0.02) m.aimArm(side, arm.at, arm.w, arm.extend, arm.curl);
     }
   }
 
@@ -1349,7 +1595,8 @@ export class PlayerController {
     let rate = 18;
     if (this.mode === 'swing' && this.anchor) {
       // hang from the hand: body axis follows the rope
-      const up = this.anchor.pivot.clone().sub(this.chest).normalize().lerp(UP, 0.22).add(this.sway).normalize();
+      const toBite = this.anchor.point.clone().sub(this.chest).normalize();
+      const up = this.anchor.pivot.clone().sub(this.chest).normalize().lerp(toBite, 0.55).lerp(UP, 0.18).add(this.sway).normalize();
       const fwd = this.vel.lengthSq() > 4 ? this.vel.clone().normalize() : new Vector3(Math.sin(this.yaw), 0, Math.cos(this.yaw));
       if (Math.abs(fwd.dot(up)) < 0.98) q.copy(basis(up, fwd));
       // and the shoulders bank into a turn
