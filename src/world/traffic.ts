@@ -6,6 +6,7 @@ import {
   Quaternion, ShaderMaterial, SphereGeometry, Vector3, type BufferGeometry, type Scene,
 } from 'three';
 import { partMaterial } from './materials';
+import { carsAllowed, oneWay, streetKind } from './streets';
 import {
   BRIDGE2_Z, BRIDGE_Y, BRIDGE_Z, HALF_X, HALF_Z, PITCH, RAIL_X, RIVER_HALF, ZONES, Z0, type City,
 } from './layout';
@@ -49,6 +50,9 @@ export function roadAt(axis: Axis, line: number, t: number): boolean {
   const x = axis === 'x' ? t : line, z = axis === 'x' ? line : t;
   if (Math.abs(x) > HALF_X + 1 || Math.abs(z) > HALF_Z + 1) return false;
   if (axis === 'x' && !onBridge(line) && Math.abs(t) < RIVER_HALF - 4) return false;
+  // squares, markets and the river walk are closed to cars, though their crossings are not
+  const past = axis === 'z' ? t - Z0 : Math.abs(t) - RIVER_HALF;
+  if (Math.abs(past - PITCH * Math.round(past / PITCH)) > 9.5 && !carsAllowed(streetKind(axis, line, t))) return false;
   return !ZONES.some((q) => x > q.x0 + 6 && x < q.x1 - 6 && z > q.z0 + 6 && z < q.z1 - 6);
 }
 
@@ -178,7 +182,7 @@ export class Traffic {
       }
       // away from the player, so that nothing appears out of thin air nearby
       if (!near && Math.hypot((axis === 'x' ? t : line) - focus.x, (axis === 'x' ? line : t) - focus.z) < 120) continue;
-      if (!roadAt(axis, line, t) || this.list.some((o) => o !== c && o.axis === axis && o.line === line && o.dir === dir && Math.abs(o.t - t) < 14)) continue;
+      if (oneWay(axis, line) === -dir || !carsAllowed(streetKind(axis, line, t)) || !roadAt(axis, line, t) || this.list.some((o) => o !== c && o.axis === axis && o.line === line && o.dir === dir && Math.abs(o.t - t) < 14)) continue;
       Object.assign(c, { axis, dir, line, t, cruise: (c.type === BUS || c.type === TRUCK ? 7 : 9) + r() * 4, stopped: 0, waited: 0, decided: 1e9, turn: 0 });
       c.v = c.cruise * 0.7;
       this.place(c);
@@ -205,7 +209,7 @@ export class Traffic {
     const other: Axis = c.axis === 'x' ? 'z' : 'x';
     // heading after turning right or left, as a direction along the other axis
     const ways = ([1, -1] as const).map((turn) => ({ turn, dir: (c.axis === 'x' ? c.dir * turn : -c.dir * turn) as 1 | -1 }))
-      .filter((w) => roadAt(other, cross, c.line + w.dir * 24) && !(c.axis === 'x' && onBridge(c.line) && Math.abs(cross) <= RIVER_HALF));
+      .filter((w) => oneWay(other, cross) !== -w.dir && roadAt(other, cross, c.line + w.dir * 24) && !(c.axis === 'x' && onBridge(c.line) && Math.abs(cross) <= RIVER_HALF));
     if (straight && (this.r() < 0.74 || !ways.length)) c.turn = 0;
     else c.turn = ways.length ? ways[(this.r() * ways.length) | 0].turn : 0;
     if (!straight && !ways.length) { c.turn = 0; c.decided = -1e9; }

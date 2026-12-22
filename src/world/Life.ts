@@ -7,6 +7,7 @@ import { partMaterial } from './materials';
 import { HALF_X, HALF_Z, PITCH, RIVER_HALF, Z0, zoneAt, type City, type Spot } from './layout';
 import { Crowd, lookFor, newPose, pose, type Look, type Mood } from './people';
 import { nextCross, signal, Traffic, type Axis } from './traffic';
+import { carsAllowed, streetKind } from './streets';
 import { Fairs } from './fairs';
 import { Harbour } from './boats';
 import { rng, clamp } from '../core/math';
@@ -101,7 +102,9 @@ export class Life {
   }
 
   private point(w: Walker): [number, number] {
-    return w.axis === 'x' ? [w.t, w.line + w.side * w.lane] : [w.line + w.side * w.lane, w.t];
+    // where no cars go, people spread across the whole width of the street
+    const lane = carsAllowed(streetKind(w.axis, w.line, w.t)) ? w.lane : (w.lane - 7.2) * 5 + 0.6;
+    return w.axis === 'x' ? [w.t, w.line + w.side * lane] : [w.line + w.side * lane, w.t];
   }
 
   private respawn(w: Walker, focus: Vector3, initial: boolean) {

@@ -2,10 +2,10 @@
 // parts, so that a few hundred of them cost a dozen draw calls. Every frame the
 // simulation poses whoever is near and the figures are written out afresh.
 import {
-  CapsuleGeometry, Color, CylinderGeometry, Group, InstancedMesh, Matrix4, Quaternion, SphereGeometry, TorusGeometry, Vector3,
+  CapsuleGeometry, Color, ConeGeometry, CylinderGeometry, Group, InstancedMesh, Matrix4, Quaternion, SphereGeometry, TorusGeometry, Vector3,
   type BufferGeometry, type Material, type Object3D,
 } from 'three';
-import { partMaterial } from './materials';
+import { partMaterial, worldUniforms } from './materials';
 import { box, cyl, paint } from './vehicles';
 import { rng } from '../core/math';
 
@@ -16,6 +16,8 @@ export interface Look {
   /** short, long, bun, cap or hat */
   style: number;
   height: number; girth: number;
+  /** what colour of umbrella they carry when it rains, if they have one */
+  umbrella: string | null;
 }
 
 /** angles in radians; limbs swing forwards with positive values */
@@ -35,13 +37,14 @@ export const newPose = (): Pose => ({ drop: 0, lean: 0, sway: 0, twist: 0, headY
 const SKIN = ['#8a5a3c', '#c8906c', '#dcae8c', '#6a422c', '#b27654', '#e8c0a0'];
 const HAIR = ['#1a1210', '#3a2418', '#6a4424', '#a8763c', '#8a8886', '#5a1c14', '#14141c'];
 const TOPS = ['#8a2a34', '#1e3a6a', '#2a5a48', '#b07820', '#4a4a54', '#1c1c24', '#c8c0b0', '#7a3a6a', '#2a6a7a', '#a84a28', '#54422e', '#d0c8d8'];
+const UMBRELLAS = ['#1c1c2a', '#24345a', '#7a2430', '#c8c0b0', '#1e5a4c', '#a86c18', '#14141a', '#4a2a5a'];
 const TROUSERS = ['#1c2038', '#14141a', '#3a3a44', '#4a3a2a', '#24344e', '#5a5248'];
 
 /** a stable appearance for a given person number */
 export function lookFor(n: number): Look {
   const r = rng(n * 2654435761 + 97);
   const pick = <T>(l: T[]) => l[(r() * l.length) | 0];
-  return { skin: pick(SKIN), hair: pick(HAIR), top: pick(TOPS), legs: pick(TROUSERS), body: (r() * 4) | 0, style: (r() * 5) | 0, height: 0.9 + r() * 0.17, girth: 0.9 + r() * 0.22 };
+  return { skin: pick(SKIN), hair: pick(HAIR), top: pick(TOPS), legs: pick(TROUSERS), body: (r() * 4) | 0, style: (r() * 5) | 0, height: 0.9 + r() * 0.17, girth: 0.9 + r() * 0.22, umbrella: r() < 0.72 ? pick(UMBRELLAS) : null };
 }
 
 const W = '#ffffff';
@@ -86,6 +89,7 @@ export class Crowd {
   private phone: InstancedMesh;
   private guitar: InstancedMesh;
   private sax: InstancedMesh;
+  private umbrella: InstancedMesh;
   private all: InstancedMesh[] = [];
   private m = new Matrix4();
   private root = new Matrix4();
@@ -130,6 +134,11 @@ export class Crowd {
       [capsule(0.035, 0.42, 0).rotateX(0.25), '#d8a838', 0.12], [new TorusGeometry(0.09, 0.038, 6, 10, Math.PI).rotateZ(Math.PI).rotateY(Math.PI / 2).translate(0, -0.27, 0.03), '#d8a838', 0.12],
       [new CylinderGeometry(0.11, 0.045, 0.18, 10, 1, true).translate(0, -0.18, 0.12), '#e8b848', 0.15], [capsule(0.016, 0.1, 0).rotateX(1.2).translate(0, 0.27, -0.07), '#c8c8c8'],
     ]), 32, false);
+    // the canopy sits over the head; the shaft comes down to the right hand
+    this.umbrella = make(paint([
+      [new ConeGeometry(0.62, 0.22, 8).translate(0.12, 1.14, -0.04), W], [cyl(0.012, 0.012, 0.86, 0, 0.66, 0.06, 5), '#8a8a92'],
+      [cyl(0.008, 0.008, 0.12, 0.12, 1.3, -0.04, 4), '#8a8a92'],
+    ]), capacity);
   }
 
   begin() { for (const mesh of this.all) mesh.count = 0; }
@@ -161,12 +170,16 @@ export class Crowd {
     this.joint(this.limb, this.chest, 0, 0.56, 0, p.headPitch, p.headYaw, 0);
     this.put(this.head, this.limb, look.skin);
     this.put(this.hair[look.style], this.limb, look.hair);
+    // with a free hand and somewhere to be, up goes the umbrella
+    const sheltering = worldUniforms.uRain.value > 0.35 && look.umbrella !== null && p.item === 'none' && p.drop < 0.1 && p.armR < 0.7 && p.armL < 0.7;
+    const armR = sheltering ? 0.32 : p.armR, elbowR = sheltering ? 1.85 : p.elbowR, outR = sheltering ? 0.02 : p.outR;
+    if (sheltering) this.put(this.umbrella, this.joint(this.limb, this.chest, -0.17, 0.02, 0.16, -p.lean, 0, -p.sway), look.umbrella!);
     const arm = this.arm, fore = this.fore3, end = this.end3;
     for (const side of [-1, 1]) {
       const l = side > 0;   // the figure's left is +x when it faces +z
-      this.joint(arm, this.chest, side * 0.215, 0.47, 0, -(l ? p.armL : p.armR), 0, side * (l ? p.outL : p.outR));
+      this.joint(arm, this.chest, side * 0.215, 0.47, 0, -(l ? p.armL : armR), 0, side * (l ? p.outL : outR));
       this.put(this.upper, arm, look.top);
-      this.joint(fore, arm, 0, -0.28, 0, -(l ? p.elbowL : p.elbowR), 0, 0);
+      this.joint(fore, arm, 0, -0.28, 0, -(l ? p.elbowL : elbowR), 0, 0);
       this.put(this.fore, fore, look.top);
       this.joint(end, fore, 0, -0.26, 0, 0, 0, 0);
       this.put(this.hand, end, look.skin);
@@ -295,7 +308,7 @@ export class Townsperson {
   private look: Look;
 
   // jacket and trousers: somebody who is going to be carried should not be in a dress
-  constructor(n: number) { this.look = { ...lookFor(n), body: 1, top: '#b07820', legs: '#24344e' }; }
+  constructor(n: number) { this.look = { ...lookFor(n), body: 1, top: '#b07820', legs: '#24344e', umbrella: null }; }
 
   act(mood: Mood, t: number) {
     this.crowd.begin();

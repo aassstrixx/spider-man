@@ -145,6 +145,47 @@ const tricks = await page.evaluate(() => {
 check('tricks chain, differ by direction and build a count', new Set(tricks.seen).size >= 4 && tricks.chain >= 3, JSON.stringify(tricks));
 await shot('trick');
 
+// no buttons at all: tricks turn by themselves, a hop does not set one off, and the line is never blocked
+const auto = await page.evaluate(() => {
+  const g = window.__game, p = g.player, V = p.pos.constructor;
+  const TRICK = /^(twist|screw|spin|star|scissor|flip|pike|double|swan|backflip|layout|jackknife|barrel_|cartwheel_|corkscrew_|line_(spin|flip|scissor|fan)|wall(flip|spin))/;
+  const clear = () => { g.begin(false); for (const c of ['KeyW', 'KeyA', 'KeyD', 'KeyR', 'Mouse0', 'Space', 'ShiftLeft', 'ControlLeft']) g.input.simulate(c, false); };
+  const fly = (n) => {
+    const seen = [];
+    let last = '';
+    for (let i = 0; i < n; i++) {
+      g.step(1 / 60);
+      const name = p.action?.name ?? '';
+      if (name !== last && TRICK.test(name)) seen.push(name);
+      last = name;
+    }
+    return seen;
+  };
+  clear();
+  p.teleport(new V(0, 170, 0), 0);
+  p.launch(new V(0, 10, 18));
+  const long = fly(260);
+  clear();
+  p.teleport(g.world.city.start.clone ? g.world.city.start.clone() : new V().copy(g.world.city.start), 0);
+  fly(30);
+  g.input.simulate('Space', true);
+  g.step(1 / 60);
+  g.input.simulate('Space', false);
+  const hop = fly(80);
+  clear();
+  p.teleport(new V(-240, 60, 0), Math.PI / 2);
+  p.launch(new V(20, 8, 0));
+  let waited = 0;
+  while (!p.action && waited++ < 90) g.step(1 / 60);
+  const during = p.action?.name ?? '';
+  g.input.simulate('Mouse0', true);
+  g.step(1 / 60);
+  return { long, hop, during, hooked: p.mode === 'swing' };
+});
+check('tricks play by themselves in open air, varied', auto.long.length >= 3 && new Set(auto.long).size >= 3, JSON.stringify(auto.long));
+check('a small hop sets no trick off', auto.hop.length === 0, JSON.stringify(auto.hop));
+check('a trick never holds up the next line', !!auto.during && auto.hooked, auto.during);
+
 const down = await page.evaluate(() => {
   const g = window.__game, T = window.T, p = g.player;
   g.begin(false);

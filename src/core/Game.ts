@@ -91,7 +91,7 @@ export class Game {
       land: (impact) => this.landed(impact),
       zip: () => this.audio.play('zip'),
       trick: () => { this.audio.play('trick'); this.abilities.gain(6); },
-      trickDone: (chain) => { this.abilities.gain(3 + 2 * Math.min(chain, 5)); if (chain > 1) this.ui.notify(`Связка трюков ×${chain}`); },
+      trickDone: (chain, auto) => { this.abilities.gain(3 + 2 * Math.min(chain, 5)); if (chain > 1 && !auto) this.ui.notify(`Связка трюков ×${chain}`); },
       splash: (at) => { this.audio.play('splash'); this.fx.burst(at.setY(-2.5), '#bfe6ff', 60, 12, 0.4); this.ui.notify('Вода! Возврат на твёрдую поверхность'); },
       boost: () => { this.audio.play('sling'); this.camera.kick(9); this.camera.impulse(0.12); },
     });
@@ -141,6 +141,7 @@ export class Game {
     // around them, so their own line is drawn thinner to match
     comic.ink.value = print * 0.62;
     comic.dots.value = print * 0.6;
+    comic.film.value = print;
   }
 
   private quality: Quality | null = null;
@@ -346,7 +347,8 @@ export class Game {
       district: Math.abs(p.pos.x) < RIVER_HALF ? 'Мост через реку' : DISTRICT_NAMES[districtAt(p.pos.x, p.pos.z)],
       yaw: this.camera.yaw, position: p.pos, markers: this.courses.active ? [] : this.missions.markers,
       heroYaw: p.yaw, course: this.courses.state,
-      tether: p.mode === 'swing' ? 'on' : p.canTether ? 'ready' : 'none',
+      tether: p.mode === 'swing' ? 'on' : p.noHook ? 'none' : p.aimState,
+      hook: p.aimState === 'far' || p.noHook ? null : p.aimPoint,
       prompt: this.courses.active ? '' : this.combat.finishTarget() && p.mode === 'ground' ? 'E — добивание' : this.missions.prompt,
       combo: this.combat.combo, boss: boss ? { name: boss.name, frac: boss.hp / boss.max } : null,
       cinematic: this.missions.inCinematic, speed: p.speed,
@@ -373,8 +375,8 @@ export class Game {
       this.fx.tether(hand, p.model.worldPos(`hand${p.tetherHand}`), p.anchor.point, p.anchor.normal, slack);
       this.fx.tether(hand === 0 ? 1 : 0, null, null);
     } else if (p.mode === 'zip') {
-      this.fx.tether(1, p.model.worldPos('handR'), p.zipTarget, p.zipFace);
-      this.fx.tether(0, p.model.worldPos('handL'), p.zipTarget, p.zipFace);
+      this.fx.tether(1, p.model.worldPos('handR'), p.zipPoint, p.zipFace);
+      this.fx.tether(0, p.model.worldPos('handL'), p.zipPoint, p.zipFace);
     } else {
       this.fx.tether(0, null, null);
       this.fx.tether(1, null, null);

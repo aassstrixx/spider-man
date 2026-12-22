@@ -124,13 +124,13 @@ export class SpeedFX {
     if (speed > 4) this.airU.uDir.value.lerp(velocity.clone().divideScalar(speed), 1 - Math.exp(-12 * dt)).normalize();
   }
 
-  /** a ring of dust rolling away from the point of impact */
+  /** dust kicked up in uneven puffs from the point of impact */
   dust(at: Vector3, strength: number) {
     if (!this.enabled) return;
     const n = Math.round(10 + strength * 18), now = this.dustU.uTime.value;
     for (let i = 0; i < n; i++) {
       const k = this.dustHead++ % DUST;
-      const a = (i / n) * Math.PI * 2 + Math.random() * 0.4, v = (3 + Math.random() * 5) * (0.5 + strength);
+      const a = Math.random() * Math.PI * 2, v = (0.6 + Math.random() * 6) * (0.5 + strength);
       this.dustStart.setXYZW(k, at.x + Math.cos(a) * 0.4, at.y + 0.2 + Math.random() * 0.25, at.z + Math.sin(a) * 0.4, now);
       this.dustVel.setXYZW(k, Math.cos(a) * v, Math.random() * 1.2, Math.sin(a) * v, 0.45 + Math.random() * 0.55 * (0.5 + strength));
     }

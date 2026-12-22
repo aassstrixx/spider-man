@@ -3,6 +3,7 @@
 import {
   AdditiveBlending, BufferAttribute, BufferGeometry, Color, ConeGeometry, DoubleSide, InstancedBufferAttribute,
   InstancedBufferGeometry, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, ShaderMaterial, SphereGeometry, type Vector3,
+  CylinderGeometry,
 } from 'three';
 import { GLSL_PALETTE } from './palette';
 import { worldUniforms } from './materials';
@@ -35,6 +36,11 @@ export function lampCones(at: { x: number; y: number; z: number }[]): InstancedM
   const m = new Matrix4();
   at.forEach((p, i) => mesh.setMatrixAt(i, m.makeTranslation(p.x, p.y, p.z)));
   mesh.computeBoundingSphere();
+  // each lamp stands on its own thin mast, so none hangs in the air
+  const masts = new InstancedMesh(new CylinderGeometry(0.05, 0.08, 1.6, 5).translate(0, -0.95, 0), new MeshBasicMaterial({ color: '#15131c' }), at.length);
+  at.forEach((p, i) => masts.setMatrixAt(i, m.makeTranslation(p.x, p.y, p.z)));
+  masts.computeBoundingSphere();
+  mesh.add(masts);
   return mesh;
 }
 
@@ -52,7 +58,7 @@ export function bulbs(at: Vector3[], radius: number, color: string, power = 3, c
 
 /** red aircraft warning lights that breathe on the tallest roofs */
 export function beacons(at: { x: number; y: number; z: number }[]): InstancedMesh {
-  const geo = new SphereGeometry(0.55, 6, 4);
+  const geo = new SphereGeometry(0.22, 6, 4);
   const mat = new ShaderMaterial({
     uniforms: { uTime: worldUniforms.uTime },
     vertexShader: `
@@ -61,10 +67,10 @@ export function beacons(at: { x: number; y: number; z: number }[]): InstancedMes
         vec4 w = modelMatrix * instanceMatrix * vec4(position, 1.0);
         vOn = pow(0.5 + 0.5 * sin(uTime * 2.2 + w.x * 0.07 + w.z * 0.11), 6.0);
         vec4 mv = viewMatrix * w;
-        mv.xyz += normalize(position) * min(-mv.z * 0.0016, 1.2);   // never smaller than a few pixels
+        mv.xyz += normalize(position) * min(-mv.z * 0.0008, 0.5);   // never smaller than a few pixels
         gl_Position = projectionMatrix * mv;
       }`,
-    fragmentShader: 'varying float vOn; void main(){ gl_FragColor = vec4(vec3(1.0, 0.04, 0.09) * (0.35 + 3.2 * vOn), 1.0); }',
+    fragmentShader: 'varying float vOn; void main(){ gl_FragColor = vec4(vec3(1.0, 0.04, 0.09) * (0.3 + 1.7 * vOn), 1.0); }',
   });
   const mesh = new InstancedMesh(geo, mat, at.length);
   const m = new Matrix4();

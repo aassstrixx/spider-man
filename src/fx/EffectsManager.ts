@@ -90,10 +90,9 @@ export class EffectsManager {
     this.speedFx.update(dt, velocity, airborne);
   }
 
-  /** dust and a ground ring where something heavy came down */
+  /** dust where something heavy came down; no ring is drawn under the hero */
   slam(at: Vector3, strength: number) {
     this.speedFx.dust(at, strength);
-    this.ring(at.clone().setY(at.y + 0.12), '#ffcf9a', 2.2 + strength * 4, 0.45);
   }
 
   setQuality(q: Quality) { this.speedFx.setQuality(q); }

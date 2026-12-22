@@ -8,6 +8,8 @@ import { facadeMaterial, groundMaterial, partMaterial, waterMaterial, worldGradi
 import { beacons, bulbs, lampCones, steam } from './scenery';
 import { bakeSunShade } from './sunShade';
 import { signAtlas, signRect } from './textures';
+import { streetTexture } from './streets';
+import { Rain } from './weather';
 import { propStyles, signPlane } from './props';
 import { buildScreens } from './screens';
 import { box, cyl, paint, type Part } from './vehicles';
@@ -28,6 +30,7 @@ const LANDMARK = new Set<string>(['spire', 'pyramid', 'wedge', 'crane', 'frame',
 const RANGE: Partial<Record<PropKind, number>> = {
   dentil: 130, hydrant: 110, trash: 130, mailbox: 130, bollard: 100, grate: 80, bikerack: 120, acwin: 150, planter: 160, stoop: 160, cafe: 160,
   bench: 160, kiosk: 200, cart: 180, subway: 180, busstop: 200, stall: 260, balcony: 180, escape: 200, awning: 220, sign: 240, vsign: 320,
+  lantern: 300, globe: 300, dumpster: 200, barrier: 180, cone: 130, excavator: 300, railing: 220, meter: 90, alleyfloor: 220, bleachers: 400,
   ac: 260, vent: 200, chimney: 200, skylight: 200, dish: 200, duct: 220, rooflamp: 260,
   car: 260, van: 260, lamp: 300, tree: 300, container: 300, portico: 320, clock: 600,
 };
@@ -35,6 +38,7 @@ const RANGE: Partial<Record<PropKind, number>> = {
 /** Owns the standing city: physics colliders, streamed and culled visuals, landmarks. */
 export class WorldManager {
   readonly city: City;
+  private rain!: Rain;
   private views: SectorView[] = [];
   private patches: Patch[] = [];
   private styles = propStyles();
@@ -71,6 +75,7 @@ export class WorldManager {
     this.buildRail();
     this.buildFixed();
     this.buildScenery();
+    this.rain = new Rain(scene, physics);
     physics.step();
   }
 
@@ -237,14 +242,18 @@ export class WorldManager {
 
   private buildTerrain() {
     const w = HALF_X - RIVER_HALF + 500, d = HALF_Z * 2 + 900;
-    const mat = groundMaterial(PITCH, STREET, RIVER_HALF, HALF_Z, this.city.zones);
+    const mat = groundMaterial(PITCH, STREET, RIVER_HALF, HALF_Z, this.city.zones, streetTexture());
     const stone = new MeshToonMaterial({ color: '#5a524c', gradientMap: worldGradient() });
     for (const s of [-1, 1]) {
       const ground = new Mesh(new PlaneGeometry(w, d).rotateX(-Math.PI / 2), mat);
       ground.position.x = s * (RIVER_HALF - STREET / 2 + 3 + (w - STREET / 2) / 2);
       ground.receiveShadow = true;
       this.scene.add(ground);
-      this.physics.addBox(ground.position.x, -2, 0, w, 4, d);
+      // the collider comes in tiles: one slab the size of the whole bank is too coarse
+      // for the character controller, which then sinks into it and sticks
+      const inner = ground.position.x - s * (w / 2), reach = HALF_X + 80 - Math.abs(inner);
+      const nx = Math.ceil(reach / 160), nz = Math.ceil((HALF_Z * 2 + 160) / 160), sx = reach / nx, sz = (HALF_Z * 2 + 160) / nz;
+      for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) this.physics.addBox(inner + s * sx * (i + 0.5), -2, -HALF_Z - 80 + sz * (j + 0.5), sx, 4, sz);
       const quay = new Mesh(box(3, 5, d), stone);
       quay.position.set(ground.position.x - s * (w / 2), -2.55, 0);
       this.scene.add(quay);
@@ -372,6 +381,7 @@ export class WorldManager {
     const t = this.trainT % (span * 2);
     this.train.position.z = -HALF_Z + 30 + (t < span ? t : span * 2 - t);
     worldUniforms.uTime.value += dt;
+    this.rain.update(dt, focus, this.detailRadius);
     const reach = this.detailRadius / 260;
     const away = (x: number, z: number, half: number) => Math.hypot(Math.max(Math.abs(focus.x - x) - half, 0), Math.max(Math.abs(focus.z - z) - half, 0));
     for (const p of this.patches) {

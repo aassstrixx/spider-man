@@ -140,6 +140,53 @@ function lampPost(): BufferGeometry {
   ]);
 }
 
+/** an old iron post with a glazed lantern on top, for the older streets */
+function lantern(): BufferGeometry {
+  const iron = '#1c2422';
+  return paint([
+    [cyl(0.07, 0.13, 4.3, 0, 2.15, 0, 8), iron], [cyl(0.19, 0.24, 0.5, 0, 0.25, 0, 8), iron], [cyl(0.11, 0.11, 0.1, 0, 3.4, 0, 8), iron],
+    [box(0.6, 0.06, 0.06, 0, 4.05, 0), iron], [cyl(0.22, 0.15, 0.46, 0, 4.55, 0, 6), '#ffbc68', 2.6],
+    [new ConeGeometry(0.34, 0.28, 6).translate(0, 4.92, 0), iron], [new SphereGeometry(0.06, 6, 4).translate(0, 5.1, 0), iron],
+  ]);
+}
+
+/** three pale globes on one post, on squares and along the river */
+function globeLamp(): BufferGeometry {
+  const iron = '#26242c';
+  const parts: Part[] = [[cyl(0.06, 0.11, 3.7, 0, 1.85, 0, 8), iron], [cyl(0.17, 0.22, 0.4, 0, 0.2, 0, 8), iron], [box(1.1, 0.06, 0.06, 0, 3.45, 0), iron]];
+  for (const [x, y] of [[-0.55, 3.66], [0, 3.95], [0.55, 3.66]]) parts.push([new SphereGeometry(0.17, 8, 6).translate(x, y, 0), '#ffe2b0', 2]);
+  return paint(parts);
+}
+
+/** broad red steps rising away from the front (+z), with rails at the ends */
+function bleachers(): BufferGeometry {
+  const parts: Part[] = [];
+  for (let i = 0; i < 7; i++) {
+    parts.push([box(10, 0.4 * (i + 1), 0.75, 0, 0.2 * (i + 1), 1.9 - i * 0.75), i % 2 ? '#9a1c24' : '#86141e']);
+    for (const s of [-5.08, 5.08]) parts.push([box(0.14, 0.9, 0.75, s, 0.4 * (i + 1) + 0.45, 1.9 - i * 0.75), '#2a2a32']);
+  }
+  return paint(parts);
+}
+
+/** a tracked digger at rest beside its trench */
+function excavator(): BufferGeometry {
+  const y = '#b88a18', dark = '#1c1a20';
+  return paint([
+    [box(0.45, 0.55, 3.4, -0.85, 0.28, 0), dark], [box(0.45, 0.55, 3.4, 0.85, 0.28, 0), dark], [box(2, 0.5, 2.6, 0, 0.8, -0.1), y],
+    [box(1, 1.3, 1.2, -0.45, 1.7, 0.2), y], [box(1.02, 0.7, 1.22, -0.45, 1.85, 0.2), '#20303c', 0.1], [box(2, 0.7, 0.9, 0, 1.4, -1.1), y],
+    [beam([0.45, 1.2, 0.4], [0.45, 3.1, 1.9], 0.16), y], [beam([0.45, 3.1, 1.9], [0.45, 0.9, 3], 0.12), y], [box(0.8, 0.5, 0.6, 0.45, 0.55, 3.05), dark],
+    [box(0.16, 0.12, 0.16, -0.45, 2.42, 0.2), '#ffa020', 3],
+  ]);
+}
+
+/** four metres of iron rail, running along z */
+function railing(): BufferGeometry {
+  const iron = '#242a30';
+  const parts: Part[] = [[box(0.09, 0.07, 4, 0, 1.08, 0), iron], [box(0.05, 0.05, 4, 0, 0.6, 0), iron], [box(0.4, 0.16, 4, 0, 0.08, 0), '#6a6468']];
+  for (let i = 0; i < 6; i++) parts.push([box(0.06, 1.05, 0.06, 0, 0.55, -1.67 + i * 0.667), iron]);
+  return paint(parts);
+}
+
 /** a metal band hugging a round or eight-sided shaft, one unit across */
 function band(): BufferGeometry {
   return paint([[new CylinderGeometry(0.505, 0.505, 1, 32, 1, true).translate(0, 0.5, 0), '#ffffff']]);
@@ -249,13 +296,13 @@ function bikeRack(): BufferGeometry {
 function fountain(): BufferGeometry {
   const stone = '#9a9488';
   const parts: Part[] = [
-    [cyl(5.4, 5.6, 0.7, 0, 0.35, 0, 24), stone], [cyl(4.9, 4.9, 0.04, 0, 0.71, 0, 24), '#1a4a6a', 0.12], [cyl(0.6, 0.9, 2, 0, 1.4, 0, 10), stone],
+    [cyl(5.4, 5.6, 0.7, 0, 0.35, 0, 24), stone], [cyl(4.9, 4.9, 0.04, 0, 0.71, 0, 24), '#10283c', 0], [cyl(0.6, 0.9, 2, 0, 1.4, 0, 10), stone],
     [cyl(2, 0.5, 0.4, 0, 2.5, 0, 16), stone], [cyl(0.2, 0.3, 1.2, 0, 3.2, 0, 8), stone], [cyl(1, 0.25, 0.25, 0, 3.8, 0, 12), stone],
-    [new ConeGeometry(0.22, 1.7, 8).translate(0, 4.7, 0), '#bfe0f0', 0.35],
+    [new ConeGeometry(0.22, 1.7, 8).translate(0, 4.7, 0), '#90a8b8', 0.08],
   ];
   for (let i = 0; i < 12; i++) {
     const a = (i / 12) * Math.PI * 2;
-    parts.push([beam([Math.sin(a) * 1.9, 2.66, Math.cos(a) * 1.9], [Math.sin(a) * 3.1, 0.75, Math.cos(a) * 3.1], 0.07), '#bfe0f0', 0.3]);
+    parts.push([beam([Math.sin(a) * 1.9, 2.66, Math.cos(a) * 1.9], [Math.sin(a) * 3.1, 0.75, Math.cos(a) * 3.1], 0.07), '#90a8b8', 0.06]);
     parts.push([box(0.14, 0.08, 0.14, Math.sin(a) * 4.3, 0.76, Math.cos(a) * 4.3), '#ffe0a8', 2.4]);
   }
   return paint(parts);
@@ -340,6 +387,18 @@ export function propStyles(): Partial<Record<PropKind | 'tree1' | 'tree2' | 'caf
     frame: { geometry: steelFrame(), far: true, shadow: true },
     crane: { geometry: crane(), far: true, shadow: true, solid: [2.4, 62, 2.4, 31] },
     lamp: { geometry: lampPost() },
+    lantern: { geometry: lantern() },
+    globe: { geometry: globeLamp() },
+    bleachers: { geometry: bleachers(), shadow: true, solid: [10, 1.4, 5, 0.7] },
+    excavator: { geometry: excavator(), shadow: true, solid: [2.2, 2.4, 3.4, 1.2] },
+    railing: { geometry: railing() },
+    dumpster: { geometry: paint([[box(2.2, 1.1, 1.1, 0, 0.75, 0), W], [box(2.3, 0.12, 1.2, 0, 1.36, -0.05), '#8a8a8a'], [box(0.14, 0.2, 1.14, -1.12, 0.95, 0), '#606060'], [box(0.14, 0.2, 1.14, 1.12, 0.95, 0), '#606060'],
+      ...[-0.85, 0.85].flatMap((x) => [-0.4, 0.4].map((z) => [cyl(0.1, 0.1, 0.2, x, 0.1, z, 6), '#14141a'] as Part))]), shadow: true, solid: [2.2, 1.4, 1.1, 0.7] },
+    barrier: { geometry: paint([[box(1.9, 0.26, 0.08, 0, 0.92, 0), '#d8d4cc'], ...[-0.66, -0.13, 0.4].map((x) => [box(0.26, 0.262, 0.085, x, 0.92, 0), '#c85018'] as Part), [box(1.9, 0.14, 0.06, 0, 0.55, 0), '#c85018'],
+      ...[-0.8, 0.8].map((x) => [box(0.08, 1.05, 0.08, x, 0.52, 0), '#3a3a42'] as Part), ...[-0.8, 0.8].map((x) => [box(0.12, 0.06, 0.6, x, 0.03, 0), '#3a3a42'] as Part), [new SphereGeometry(0.08, 6, 5).translate(0.8, 1.12, 0), '#ffa020', 3.2]]) },
+    cone: { geometry: paint([[box(0.42, 0.05, 0.42, 0, 0.03, 0), '#1c1c22'], [new ConeGeometry(0.17, 0.68, 8).translate(0, 0.39, 0), '#c85018'], [cyl(0.085, 0.105, 0.12, 0, 0.42, 0, 8), '#e8e4dc', 0.25]]) },
+    meter: { geometry: paint([[cyl(0.04, 0.05, 1.05, 0, 0.52, 0, 6), '#4a4a54'], [box(0.24, 0.34, 0.16, 0, 1.2, 0), '#30343e'], [box(0.14, 0.09, 0.17, 0, 1.26, 0), '#9ab8a0', 0.3]]) },
+    alleyfloor: { geometry: paint([[box(6.8, 0.03, 1, 0, 0.015, 0), '#1c1a20'], [box(0.5, 0.035, 1, 0, 0.018, 0), '#0e0d12']]) },
     tree: { geometry: tree(0), shadow: true },
     tree1: { geometry: tree(1), shadow: true },
     tree2: { geometry: tree(2), shadow: true },
@@ -355,7 +414,7 @@ export function propStyles(): Partial<Record<PropKind | 'tree1' | 'tree2' | 'caf
     busstop: { geometry: paint([[box(3.6, 0.1, 1.5, 0, 2.55, 0), '#3b4a5a'], [box(3.5, 2.1, 0.05, 0, 1.35, -0.7), '#8fc4dc'], [box(0.09, 2.55, 0.09, -1.75, 1.27, -0.7), '#3b4a5a'], [box(0.09, 2.55, 0.09, 1.75, 1.27, -0.7), '#3b4a5a'], [box(0.09, 2.55, 0.09, 1.75, 1.27, 0.65), '#3b4a5a'], [box(1.1, 1.6, 0.1, -1.1, 1.3, -0.66), '#c84a6a', 0.55], [box(0.7, 0.5, 0.11, -1.1, 1.5, -0.66), '#ffe9b0', 0.9], [box(3.3, 0.05, 1.2, 0, 2.47, 0), '#e8f0ff', 0.6], [box(2.2, 0.1, 0.45, 0.4, 0.55, -0.45), '#8a5a38']]) },
     car: { geometry: carGeometry(false), shadow: true, solid: [1.95, 1.5, 4.4, 0.75] },
     van: { geometry: vanGeometry(false), shadow: true, solid: [2.05, 2.3, 4.6, 1.15] },
-    pond: { geometry: paint([[new CylinderGeometry(0.5, 0.5, 0.06, 28), '#10304c', 0.06], [new TorusGeometry(0.5, 0.012, 5, 28).rotateX(Math.PI / 2).translate(0, 0.04, 0), '#8a8274']]), far: true },
+    pond: { geometry: paint([[new CylinderGeometry(0.5, 0.5, 0.06, 28), '#060e1a', 0], [new TorusGeometry(0.5, 0.012, 5, 28).rotateX(Math.PI / 2).translate(0, 0.04, 0), '#8a8274']]), far: true },
   };
 }
 

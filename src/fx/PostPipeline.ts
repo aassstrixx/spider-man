@@ -77,7 +77,7 @@ export class PostPipeline {
           }
           vec3 col = clamp(texture2D(tColor, uv).rgb, 0.0, 8.0);
           // the plates sit a hair out of register towards the edges of the page
-          vec2 slip = centre * (0.0026 * smoothstep(0.22, 0.72, length(centre)) * uComic + uJolt * 0.012);
+          vec2 slip = centre * (0.0008 * smoothstep(0.35, 0.75, length(centre)) * uComic + uJolt * 0.012);
           if (dot(slip, slip) > 1e-7) {
             col.r = clamp(texture2D(tColor, uv + slip).r, 0.0, 8.0);
             col.b = clamp(texture2D(tColor, uv - slip).b, 0.0, 8.0);
@@ -105,16 +105,16 @@ export class PostPipeline {
           float peak = max(col.r, max(col.g, col.b));
           if (peak > 0.68) col *= (0.68 + 0.32 * (1.0 - exp(-(peak - 0.68) / 0.45))) / peak;
           col += max(peak - 1.35, 0.0) * 0.07;
-          // split tone: shadows lean to cool violet-blue, lights lean apricot
+          // split tone: shadows go to a coloured violet-blue, lights to a warm orange
           float lum = dot(col, vec3(0.299, 0.587, 0.114));
           float dark = 1.0 - smoothstep(0.0, 0.22, lum);
-          col = mix(col, col * vec3(0.99, 1.0, 1.12) + vec3(0.0055, 0.0065, 0.0125), dark);
-          col *= mix(vec3(1.0), vec3(1.07, 1.0, 0.92), smoothstep(0.22, 0.8, lum));
+          col = mix(col, col * vec3(0.98, 0.97, 1.18) + vec3(0.006, 0.005, 0.018), dark);
+          col *= mix(vec3(1.0), vec3(1.12, 1.0, 0.86), smoothstep(0.2, 0.75, lum));
           // richness and a gentle S curve
           lum = dot(col, vec3(0.299, 0.587, 0.114));
-          col = max(mix(vec3(lum), col, 1.2), 0.0);
+          col = max(mix(vec3(lum), col, 1.32), 0.0);
           vec3 p = pow(col, vec3(1.0 / 2.2));
-          p = mix(p, p * p * (3.0 - 2.0 * p), 0.22);
+          p = mix(p, p * p * (3.0 - 2.0 * p), 0.28);
           if (uComic > 0.0) {
             // one screen pixel of the drawing, whatever the resolution
             float unit = max(1.0, uRes.y / 760.0);

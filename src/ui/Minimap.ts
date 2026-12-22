@@ -50,6 +50,13 @@ export class Minimap {
       c.fillStyle = q.kind === 'park' ? '#24523a' : '#a8603a';
       c.fillRect(X(q.x0 + 6), Z(q.z0 + 6), (q.x1 - q.x0 - 12) * BAKE, (q.z1 - q.z0 - 12) * BAKE);
     }
+    // the diagonal avenue through Times Square
+    c.strokeStyle = '#d8a860';
+    c.lineWidth = 12 * BAKE;
+    c.beginPath();
+    c.moveTo(X(322), Z(-78));
+    c.lineTo(X(478), Z(78));
+    c.stroke();
     // taller towers are drawn lighter
     for (const b of [...buildings].sort((a, z) => a.h - z.h)) {
       const k = Math.min(1, Math.max(0, (b.h - 50) / 160));
@@ -57,6 +64,10 @@ export class Minimap {
       if (b.shape) { c.beginPath(); c.arc(X(b.x), Z(b.z), (b.w / 2) * BAKE, 0, Math.PI * 2); c.fill(); }
       else c.fillRect(X(b.x - b.w / 2), Z(b.z - b.d / 2), b.w * BAKE, b.d * BAKE);
     }
+    c.fillStyle = '#fff2d0';
+    c.font = `bold ${Math.round(24 * BAKE)}px sans-serif`;
+    c.textAlign = 'center';
+    c.fillText('Таймс-сквер', X(400), Z(-6));
   }
 
   draw(dt: number, at: Vector3, camYaw: number, heroYaw: number, marks: MapMark[]) {

@@ -11,6 +11,7 @@ import echoUrl from '../assets/models/echo.glb?url';
 import gruntUrl from '../assets/models/grunt.glb?url';
 import bruteUrl from '../assets/models/brute.glb?url';
 import { BONES, FINGERS, clavicle, fingerQuat } from './rig';
+import { isTrick } from './tricks';
 
 export type CharacterKind = 'hero' | 'echo' | 'grunt' | 'brute';
 const URLS: Record<CharacterKind, string> = { hero: heroUrl, echo: echoUrl, grunt: gruntUrl, brute: bruteUrl };
@@ -49,32 +50,75 @@ type Surface = 'glow' | 'woven' | 'latex' | 'skin' | 'eye' | 'hair';
  * outline weight and `dots` the halftone in the shadows (0 turns either off,
  * e.g. if a screen-wide pass draws its own).
  */
-export const comic = { ink: { value: 1 }, dots: { value: 1 } };
+export const comic = { ink: { value: 1 }, dots: { value: 1 }, film: { value: 1 } };
+
+/** hand-drawn timing: the fastest moves hold each pose for two frames of film */
+const STRIKES = new Set(['punch1', 'punch2', 'kick', 'uppercut', 'airkick', 'burst', 'finisher', 'dodge', 'wallbounce']);
+const HOLD = 1 / 12;
+/** how rain-soaked the figures look, 0..1 (the weather may drive it) */
+export const soak = { value: 1 };
 /** size in pixels of the surface being drawn to, so line and dot sizes hold steady on screen */
 const view = { value: new Vector2(1280, 720) };
 const viewport = new Vector4();
 const measure = (renderer: WebGLRenderer) => { renderer.getCurrentViewport(viewport); view.value.set(viewport.z, viewport.w); };
 
 /** ink line: the back faces pushed out by a constant number of pixels */
-function inkMaterial(uniforms: Record<string, { value: unknown }>, weight: number): MeshBasicMaterial {
+function inkMaterial(uniforms: Record<string, { value: unknown }>, weight: number, drawn = false): MeshBasicMaterial {
   const mat = new MeshBasicMaterial({ color: '#0c0618', side: BackSide });
   mat.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, uniforms, { uView: view, uInk: comic.ink, uWeight: { value: weight } });
-    s.vertexShader = 'uniform vec2 uView; uniform float uInk; uniform float uWeight;\n' + s.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
+    Object.assign(s.uniforms, uniforms, { uView: view, uInk: comic.ink, uFilm: comic.film, uWeight: { value: weight } });
+    s.vertexShader = 'uniform vec2 uView; uniform float uInk; uniform float uWeight; uniform float uFilm; uniform float uTime;\n' + s.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
       #ifdef USE_SKINNING
         // (three flips the normal for back faces; flip it back)
         vec2 inkDir = -transformedNormal.xy;
         inkDir /= max(length(inkDir), 1e-4);
         // about 2.3 px at 1080p, thinning only when the figure is far away
         float inkPx = min(uView.y * 0.0021, 0.022 * projectionMatrix[1][1] * uView.y * 0.5 / max(gl_Position.w, 0.1)) * uWeight * uInk;
-        gl_Position.xy += inkDir * inkPx * 2.0 / uView * gl_Position.w;
+        ${drawn ? `// a pen line: swelling and thinning along the contour, redrawn twelve times a second
+        float pen = sin(position.x * 31.0 + position.y * 17.0 + floor(uTime * 12.0) * 2.4) * sin(position.y * 23.0 - position.z * 29.0 + floor(uTime * 12.0) * 1.7);
+        inkPx *= 1.0 + uFilm * (0.15 + 1.1 * pen);` : ''}
+        gl_Position.xy += inkDir * max(inkPx, 0.0) * 2.0 / uView * gl_Position.w;
       #endif`);
     s.fragmentShader = 'uniform float uCamo; uniform vec3 uRim;\n' + s.fragmentShader.replace('#include <opaque_fragment>', `
       outgoingLight = mix(outgoingLight, uRim * 0.6, uCamo);
       diffuseColor.a *= 1.0 - uCamo * 0.8;
       #include <opaque_fragment>`);
   };
-  mat.customProgramCacheKey = () => 'char-ink';
+  mat.customProgramCacheKey = () => `char-ink-${drawn}`;
+  return mat;
+}
+
+/**
+ * Misregistered colour behind the contour, one shade to each side, which drags
+ * out into jagged streaks behind a fast figure.
+ */
+function fringeMaterial(uniforms: Record<string, { value: unknown }>, color: string, side: 1 | -1): MeshBasicMaterial {
+  const mat = new MeshBasicMaterial({ color, side: BackSide, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 8 });
+  mat.onBeforeCompile = (s) => {
+    Object.assign(s.uniforms, uniforms, { uView: view, uFilm: comic.film, uSide: { value: side } });
+    s.vertexShader = 'uniform vec2 uView; uniform float uFilm; uniform float uSide; uniform float uTime; uniform vec3 uSmear;\n' + s.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
+      #ifdef USE_SKINNING
+        vec2 outDir = -transformedNormal.xy;
+        outDir /= max(length(outDir), 1e-4);
+        // (thinner with distance, or the colours would swallow the black figure)
+        float scale = min(1.0, 2.0 * projectionMatrix[1][1] / max(gl_Position.w, 0.1)) * uView.y / 1080.0;
+        vec2 shift = outDir * 0.9 + vec2(uSide * 2.1, uSide * 0.6);
+        // smear: what trails the motion is pulled back in uneven strokes
+        vec3 way = (viewMatrix * vec4(uSmear, 0.0)).xyz;
+        float behind = max(0.0, -dot(-transformedNormal, way));
+        float stroke = step(0.45, fract(sin(dot(floor(position * vec3(22.0, 14.0, 22.0)), vec3(12.99, 78.23, 37.72)) + floor(uTime * 12.0)) * 43758.5));
+        shift -= way.xy * behind * stroke * (10.0 + uSide * 2.0);
+        // the strokes lie behind the figure, never across him
+        vec4 deeper = projectionMatrix * (mvPosition - vec4(0.0, 0.0, 0.3 + 0.6 * step(0.05, behind * stroke), 0.0));
+        gl_Position.z = deeper.z / deeper.w * gl_Position.w;
+        gl_Position.xy += shift * scale * uFilm * 2.0 / uView * gl_Position.w;
+        if (uFilm <= 0.0) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+      #endif`);
+    s.fragmentShader = 'uniform float uCamo;\n' + s.fragmentShader.replace('#include <opaque_fragment>', `
+      if (uCamo > 0.3) discard;
+      #include <opaque_fragment>`);
+  };
+  mat.customProgramCacheKey = () => 'char-fringe';
   return mat;
 }
 
@@ -147,6 +191,17 @@ const SHADING: Record<Exclude<Surface, 'glow'>, string> = {
     float far = smoothstep(5.0, 14.0, length(vViewPosition));
     float rim = smoothstep(0.71 - 0.2 * far, 0.76 - 0.2 * far, 1.0 - nv);
     painted += rim * mix(uRim * 0.34, mix(vec3(1.0, 0.45, 0.12), tint, 0.35) * 0.75, sunSide) * (1.0 + 0.45 * far);
+    // rain: thin runs creeping down the latex and beads that catch the light
+    float run = paintNoise(vec3(vRest.x * 70.0, vRest.y * 11.0 + uTime * 0.7, vRest.z * 70.0));
+    float bead = paintNoise(vRest * 130.0 + vec3(0.0, uTime * 0.25, 0.0));
+    float glint = smoothstep(0.73, 0.8, run) * 0.6 + smoothstep(0.8, 0.86, bead);
+    painted += mix(uRim * 0.16, tint * 0.2, 0.4) * glint * (0.25 + 0.75 * halfLit) * uSoak;
+    // a bright coloured edge off the lamps and signs: warm one side, the district's colour the other
+    float edgeLine = smoothstep(0.84, 0.9, 1.0 - nv + brush * 0.05);
+    painted += edgeLine * mix(uRim * 0.9 + vec3(0.02, 0.05, 0.1), vec3(1.0, 0.2, 0.42), sunSide) * 0.3 * uFilm * (1.0 - 0.85 * far);
+    // finer screen dots spilling from the shadow toward the half tone
+    float fine = 1.0 - smoothstep(0.18, 0.3, length(fract(mat2(0.9659, 0.2588, -0.2588, 0.9659) * gl_FragCoord.xy / max(3.0, uView.y * 0.0036)) - 0.5));
+    painted += vec3(0.05, 0.008, 0.07) * fine * (1.0 - smoothstep(-0.55, 0.05, dot(normal, key))) * uFilm * uDots;
     outgoingLight = painted;`,
   skin: `${PAINT}
     // faces take broader, gentler steps than cloth, without the brush grain, so features don't break up
@@ -189,7 +244,9 @@ export class Character {
   private current: AnimationAction | null = null;
   currentName = '';
   private materials: (MeshToonMaterial | MeshBasicMaterial)[] = [];
-  readonly uniforms = { uRim: { value: new Color('#5fd0ff') }, uCamo: { value: 0 }, uTime: { value: 0 }, uFlash: { value: 0 } };
+  readonly uniforms = { uRim: { value: new Color('#5fd0ff') }, uCamo: { value: 0 }, uTime: { value: 0 }, uFlash: { value: 0 }, uSmear: { value: new Vector3() } };
+  /** time waiting to be drawn while a pose is held */
+  private held = 0;
 
   constructor(readonly kind: CharacterKind) {
     const t = templates.get(kind);
@@ -208,9 +265,9 @@ export class Character {
         ? new MeshBasicMaterial({ vertexColors: true, color: new Color(1.5, 1.5, 1.5) })
         : new MeshToonMaterial({ vertexColors: true, gradientMap: toonGradient() });
       mat.onBeforeCompile = (s) => {
-        Object.assign(s.uniforms, this.uniforms, { uView: view, uDots: comic.dots });
+        Object.assign(s.uniforms, this.uniforms, { uView: view, uDots: comic.dots, uSoak: soak, uFilm: comic.film });
         s.vertexShader = 'varying vec3 vRest;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvRest = position;');
-        s.fragmentShader = 'uniform vec3 uRim; uniform float uCamo; uniform float uTime; uniform float uFlash; uniform vec2 uView; uniform float uDots; varying vec3 vRest;\n' + NOISE +
+        s.fragmentShader = 'uniform vec3 uRim; uniform float uCamo; uniform float uTime; uniform float uFlash; uniform vec2 uView; uniform float uDots; uniform float uSoak; uniform float uFilm; varying vec3 vRest;\n' + NOISE +
           s.fragmentShader.replace('#include <opaque_fragment>', `
             ${surface === 'glow' ? '' : `{${SHADING[surface]}}`}
             outgoingLight = mix(outgoingLight, vec3(1.0, 0.96, 0.85), uFlash);
@@ -230,7 +287,7 @@ export class Character {
       mesh.onBeforeRender = measure;
       // no lines around lights or eyes; hair gets a fine one so brows and curls don't clot
       if (!glow && surface !== 'eye') {
-        const line = inkMaterial(this.uniforms, surface === 'hair' ? 0.45 : surface === 'skin' ? 0.7 : 1);
+        const line = inkMaterial(this.uniforms, surface === 'hair' ? 0.45 : surface === 'skin' ? 0.7 : 1, this.kind === 'hero');
         const ink = new SkinnedMesh(mesh.geometry, line);
         ink.name = 'ink';
         ink.bind(mesh.skeleton, mesh.bindMatrix);
@@ -238,6 +295,16 @@ export class Character {
         ink.onBeforeRender = measure;
         mesh.add(ink); // a child, so it hides together with a swapped mask
         this.materials.push(line);
+        if (this.kind === 'hero') for (const [color, side] of [['#a8245c', -1], ['#1d7f96', 1]] as const) {
+          const fringe = fringeMaterial(this.uniforms, color, side);
+          const echo = new SkinnedMesh(mesh.geometry, fringe);
+          echo.name = 'fringe';
+          echo.bind(mesh.skeleton, mesh.bindMatrix);
+          echo.frustumCulled = false;
+          echo.onBeforeRender = measure;
+          mesh.add(echo);
+          this.materials.push(fringe);
+        }
       }
     }
     this.mixer = new AnimationMixer(model);
@@ -275,6 +342,7 @@ export class Character {
     next.timeScale = o.speed ?? 1;
     if (this.current === next && !o.restart) return;
     const fade = o.fade ?? 0.18;
+    this.held = 0;
     next.reset();
     // one stride hands over to the next in step
     const strides = ['walk', 'run', 'sprint'];
@@ -305,7 +373,11 @@ export class Character {
     // the mixer only writes bones whose value changed, so hand them back first
     for (const [bone, q] of this.bent) bone.quaternion.copy(q);
     this.bent.clear();
-    this.mixer.update(dt);
+    this.held += dt;
+    const onTwos = this.kind === 'hero' && comic.film.value > 0.8 && (STRIKES.has(this.currentName) || isTrick(this.currentName));
+    if (onTwos && this.held < HOLD - 1e-4) return;
+    this.mixer.update(this.held);
+    this.held = 0;
   }
 
   setCamo(amount: number) {

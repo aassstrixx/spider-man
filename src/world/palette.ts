@@ -16,13 +16,15 @@ interface Mood {
   accent: string;
 }
 export const MOOD: Record<'brooklyn' | 'midtown' | 'neon' | 'docks', Mood> = {
-  brooklyn: { haze: '#1f2342', horizon: '#4c3a48', street: '#ffaa55', accent: '#ffd9a8' },
-  midtown: { haze: '#1c2a4c', horizon: '#46425e', street: '#ffd2a0', accent: '#dcebff' },
-  neon: { haze: '#2a2648', horizon: '#5c4058', street: '#ffd0a8', accent: '#ffb8c8' },
-  docks: { haze: '#1b2838', horizon: '#48403a', street: '#ffa040', accent: '#cfe8d8' },
+  // each quarter has its own night: plum and tangerine, cobalt and cream,
+  // violet and rose among the screens, deep teal and sodium orange by the water
+  brooklyn: { haze: '#321a52', horizon: '#8c4054', street: '#ff9430', accent: '#ffc070' },
+  midtown: { haze: '#0e3286', horizon: '#4a44c4', street: '#ffcc80', accent: '#9ce0ff' },
+  neon: { haze: '#44186c', horizon: '#a03684', street: '#ff9c90', accent: '#ff66cc' },
+  docks: { haze: '#06424e', horizon: '#1c8274', street: '#ff861c', accent: '#78ffd0' },
 };
 
-export const SKY = { top: '#03061a', mid: '#0a1438', low: '#1d2450', after: '#6c3a50', moon: '#eef3ff' };
+export const SKY = { top: '#05083a', mid: '#111e7c', low: '#3e1e9c', after: '#b0406e', moon: '#eef3ff' };
 
 const unit = (x: number, y: number, z: number): [number, number, number] => {
   const l = Math.hypot(x, y, z);
@@ -34,9 +36,9 @@ export const MOON_DIR = unit(-0.38, 0.55, -0.74);
 export const DUSK_DIR = unit(-1, 0, -0.3);
 
 export const LIGHT = {
-  key: '#a9c0ff', keyIntensity: 1.15, keyDir: MOON_DIR,
-  fill: '#5c66a8', fillIntensity: 0.45, fillDir: [0.55, 0.4, 0.73] as const,
-  hemiSky: '#6474b4', hemiGround: '#6a4c3a', hemiIntensity: 1.5,
+  key: '#82a8ff', keyIntensity: 1.35, keyDir: MOON_DIR,
+  fill: '#6c58c4', fillIntensity: 0.46, fillDir: [0.55, 0.4, 0.73] as const,
+  hemiSky: '#5670d0', hemiGround: '#a85030', hemiIntensity: 1.5,
 };
 
 export interface Walls { brick: string[]; stone: string[]; deco: string[]; glass: string[]; office: string[]; trim: string[] }
@@ -44,12 +46,12 @@ export interface Walls { brick: string[]; stone: string[]; deco: string[]; glass
 const brooklyn: Walls = {
   brick: ['#8e4434', '#a45a3c', '#73353a', '#b07a50', '#5e3438', '#8a5444'], stone: ['#c8b294', '#a89080', '#d8c8a8', '#948478'],
   deco: ['#b09870', '#8a6a5c', '#c4b090', '#6c6470'], glass: ['#4a6470', '#56586a', '#706058'], office: ['#a89484', '#807a84', '#b8a488'],
-  trim: ['#e4d8c0', '#c8b49a', '#4a3a38', '#3a444c'],
+  trim: ['#80796c', '#706556', '#3d302e', '#30383e'],
 };
 const midtown: Walls = {
   brick: ['#76665e', '#5c6272', '#8a6258', '#a08468'], stone: ['#c6c8c0', '#a8b0b8', '#d4c8ac', '#b4aab4'],
   deco: ['#bca880', '#7c8698', '#8a9a94', '#c4c0c4'], glass: ['#3c6478', '#3a5484', '#386c68', '#4a6496', '#4e5270', '#7a6c58'], office: ['#a4b0b4', '#8c94a8', '#c0b49c'],
-  trim: ['#dce4e0', '#d8c8a4', '#4a5862', '#38445c'],
+  trim: ['#7b807d', '#79705c', '#3d4850', '#2e384b'],
 };
 export const WALLS = {
   brooklyn,
@@ -57,24 +59,24 @@ export const WALLS = {
   neon: {
     brick: ['#6c5058', '#585468', '#8a5450', '#4c4c5c'], stone: ['#b8aab0', '#9898a8', '#ccb4a8'],
     deco: ['#8c7c94', '#a07874', '#6c7890'], glass: ['#40486c', '#5a4868', '#38586c', '#6c4858', '#3c6470'], office: ['#98909c', '#a89098', '#8490a0'],
-    trim: ['#d8ccd0', '#c4d0d4', '#3c344c', '#a89c98'],
+    trim: ['#797274', '#6e7477', '#312b3e', '#5e5755'],
   },
   docks: {
     brick: ['#80482e', '#94643a', '#4c5c50', '#60443c'], stone: ['#b0a080', '#8c9484', '#bcaa8c'],
     deco: ['#947450', '#5c7468', '#706058'], glass: ['#3c5c5a', '#46586a', '#6a5c44'], office: ['#8c9080', '#a49070', '#748080'],
-    trim: ['#d4c4a4', '#bcc4ac', '#2e3834', '#4a3428'],
+    trim: ['#776e5c', '#696e60', '#262e2b', '#3d2b21'],
   },
   /** banks: pale stone, bronze and dark glass */
   finance: {
     brick: ['#6c6460', '#7a6a58'], stone: ['#d8d4c4', '#bcb8ac', '#c8bca0', '#a4a8ac'],
     deco: ['#c0ac7c', '#8c8478', '#a8b0b4'], glass: ['#2e4c5c', '#34406c', '#54503c', '#3a5a5a'], office: ['#b0ac9c', '#989ca4', '#c4bca8'],
-    trim: ['#e8e0c8', '#c0a870', '#3a3c40', '#54483a'],
+    trim: ['#827d70', '#6c5e3f', '#303134', '#453b30'],
   },
   /** the residential north: warm brick and limestone */
   uptown: {
     brick: ['#94503c', '#a86c4c', '#805048', '#b48c64'], stone: ['#d4c4a4', '#bca48c', '#c8b8a8'],
     deco: ['#bc9c6c', '#98786c', '#a8a498'], glass: ['#4c6474', '#5c5c74'], office: ['#bca48c', '#9c9094', '#c8b490'],
-    trim: ['#ece0c4', '#d4bc94', '#4c3830', '#3c4448'],
+    trim: ['#847d6e', '#776953', '#3e2e27', '#31383b'],
   },
 } satisfies Record<string, Walls>;
 
@@ -136,21 +138,26 @@ vec3 skyGradient(vec3 d, vec2 origin){
   return col + vec3(0.09, 0.12, 0.22) * (pow(s, 12.0) * 0.5 + pow(s, 90.0));
 }
 /** the colour of one lit window: mostly warm, some neutral, some cool */
-vec3 windowLight(float k){ return k < 0.55 ? vec3(1.0, 0.6, 0.27) : k < 0.8 ? vec3(1.0, 0.82, 0.58) : vec3(0.74, 0.86, 1.0); }
-// a cheap imagined skyline for reflections: blocks by azimuth with lit windows
+vec3 windowLight(float k){ return k < 0.55 ? vec3(1.0, 0.5, 0.12) : k < 0.8 ? vec3(1.0, 0.76, 0.4) : vec3(0.42, 0.78, 1.0); }
+// an imagined skyline for reflections: broad towers by azimuth with large soft
+// lights, smooth everywhere so that glass and water never break into speckle
 vec3 envCity(vec3 d, vec2 origin){
   vec3 col = skyGradient(d, origin);
-  float az = atan(d.z, d.x) * 13.0;
-  float c = floor(az), r = nightHash(vec2(c, 3.0));
-  float top = 0.05 + 0.46 * r * r;
-  if (d.y < top) {
-    vec4 w = districtW(origin + d.xz * 60.0);
-    vec3 body = mix(vec3(0.006, 0.008, 0.02), hazeColor(w), 0.2 + 0.5 * nightHash(vec2(c, 9.0)));
-    vec2 cell = vec2(floor(fract(az) * 7.0) + c * 7.0, floor(d.y * 80.0));
-    float on = step(0.74, nightHash(cell)) * step(abs(fract(d.y * 80.0) - 0.5), 0.3) * step(abs(fract(fract(az) * 7.0) - 0.5), 0.34);
-    body += windowLight(nightHash(cell + 5.0)) * on * 0.5;
-    col = mix(body, col, smoothstep(top - 0.015, top, d.y));
-  }
+  vec4 w = districtW(origin + d.xz * 60.0);
+  float az = atan(d.z, d.x) * 3.8197;     // 24 towers round the compass
+  float c = floor(az), f = smoothstep(0.3, 0.7, fract(az));
+  float c0 = mod(c, 24.0), c1 = mod(c + 1.0, 24.0);
+  float h0 = nightHash(vec2(c0, 3.0)), h1 = nightHash(vec2(c1, 3.0));
+  float top = mix(0.06 + 0.5 * h0 * h0, 0.06 + 0.5 * h1 * h1, f);
+  float tone = mix(nightHash(vec2(c0, 9.0)), nightHash(vec2(c1, 9.0)), f);
+  vec3 body = mix(vec3(0.006, 0.008, 0.022), hazeColor(w), 0.25 + 0.45 * tone);
+  // a wide glow of lit floors part way up each, and the street's light along the foot
+  float blob = 1.0 - smoothstep(0.1, 0.5, abs(fract(az) - 0.5));
+  float level = top * (0.3 + 0.5 * nightHash(vec2(c0, 17.0)));
+  float high = (d.y - level) / 0.07;
+  body += windowLight(nightHash(vec2(c0, 5.0))) * blob * exp(-high * high) * 0.16;
+  body += streetColor(w) * 0.2 * exp(-abs(d.y) / 0.07);
+  col = mix(body, col, smoothstep(top - 0.035, top + 0.035, d.y));
   return mix(col, ${vec3('#2a1e22')}, smoothstep(0.0, -0.3, d.y));
 }
 #endif

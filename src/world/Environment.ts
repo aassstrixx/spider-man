@@ -34,10 +34,10 @@ export class Environment {
     worldUniforms.uNight.value = 1;
     this.sky = new Mesh(new SphereGeometry(1400, 32, 16), new ShaderMaterial({
       side: BackSide, depthWrite: false, fog: false,
-      uniforms: { uTime: worldUniforms.uTime },
+      uniforms: { uTime: worldUniforms.uTime, uRain: worldUniforms.uRain, uFlash: worldUniforms.uFlash },
       vertexShader: 'varying vec3 vDir; void main(){ vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); gl_Position.z = gl_Position.w * 0.99999; }',
       fragmentShader: `
-        uniform float uTime;
+        uniform float uTime, uRain, uFlash;
         varying vec3 vDir;
         ${GLSL_PALETTE}
         float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
@@ -57,7 +57,10 @@ export class Environment {
           body = max(body, step(d.y, base * 0.55));
           vec2 cell = vec2(floor(x * 6.0) + c * 11.0, floor(d.y * 190.0));
           float on = step(0.84, nightHash(cell + key)) * step(abs(fract(x * 6.0) - 0.5), 0.26) * step(abs(fract(d.y * 190.0) - 0.5), 0.3) * step(abs(x - 0.5), half_ - 0.05);
-          return vec4(windowLight(nightHash(cell + 3.0)) * on, body);
+          // they stand on the horizon and not below it, and seen from high up they
+          // would only float, so they give way to the real city there
+          body *= step(-0.003, d.y) * (1.0 - smoothstep(70.0, 190.0, cameraPosition.y));
+          return vec4(windowLight(nightHash(cell + 3.0)) * on * body, body);
         }
         void main(){
           vec3 d = normalize(vDir);
@@ -69,25 +72,29 @@ export class Environment {
           vec2 sp = vec2(atan(d.z, d.x) * 230.0, d.y * 230.0);
           float sh = nightHash(floor(sp));
           float star = step(0.993, sh) * (1.0 - smoothstep(0.08, 0.34, length(fract(sp) - 0.5))) * smoothstep(0.12, 0.6, d.y);
-          col += vec3(0.8, 0.86, 1.0) * star * (0.3 + 0.55 * nightHash(floor(sp) + 9.0)) * (0.85 + 0.15 * sin(uTime * 2.0 + sh * 4000.0));
+          col += vec3(0.8, 0.86, 1.0) * star * (0.3 + 0.55 * nightHash(floor(sp) + 9.0)) * (0.85 + 0.15 * sin(uTime * 2.0 + sh * 4000.0)) * (1.0 - uRain);
           // the moon with its seas
           vec3 mr = normalize(cross(moon, vec3(0.0, 1.0, 0.0))), mu = cross(mr, moon);
           vec2 mq = vec2(dot(d, mr), dot(d, mu)) / 0.021;
           float disc = (1.0 - smoothstep(0.94, 1.03, length(mq))) * step(0.5, dot(d, moon));
           float seas = smoothstep(0.42, 0.66, fbm(mq * 2.1 + 3.0));
-          col = mix(col, ${vec3(SKY.moon)} * (1.15 - 0.3 * seas - 0.18 * dot(mq, mq)), disc);
+          col = mix(col, ${vec3(SKY.moon)} * (1.15 - 0.3 * seas - 0.18 * dot(mq, mq)), disc * (1.0 - 0.8 * uRain));
           // thin cloud: its belly picks up the glow of the city, its edge the moon
           for (int k = 0; k < 2; k++) {
             float fk = float(k);
             vec2 cp = d.xz / (d.y + 0.16 + fk * 0.1) * vec2(0.7, 1.55) * (1.0 + fk * 0.6) + vec2(uTime * (0.003 + fk * 0.002), fk * 17.0);
             vec2 warp = vec2(fbm(cp * 1.7), fbm(cp * 1.7 + 4.0)) - 0.5;
             float c1 = fbm(cp + warp * 0.9);
-            float cloud = smoothstep(0.53, 0.72, c1) * smoothstep(0.02, 0.13, d.y) * (1.0 - smoothstep(0.55, 0.95, d.y));
+            // in the rain the gaps close up into an overcast
+            float cloud = smoothstep(0.53 - 0.22 * uRain, 0.72 - 0.2 * uRain, c1) * smoothstep(0.02, 0.13, d.y) * (1.0 - smoothstep(0.55 + 0.4 * uRain, 0.95 + 0.4 * uRain, d.y));
             if (cloud <= 0.001) continue;
-            vec3 c = mix(${vec3('#141a36')}, horizonColor(w) * 0.9, (1.0 - smoothstep(0.02, 0.4, d.y)) * 0.8);
+            vec3 c = mix(${vec3('#24127a')}, horizonColor(w) * 0.9, (1.0 - smoothstep(0.02, 0.4, d.y)) * 0.8);
             c += vec3(0.16, 0.2, 0.34) * pow(md, 8.0) * (1.0 - smoothstep(0.55, 0.8, c1));
-            col = mix(col, c, cloud * (0.72 - fk * 0.25));
+            // lightning lights the cloud from inside, unevenly
+            c += vec3(0.5, 0.55, 0.8) * uFlash * smoothstep(0.45, 0.85, c1 + warp.x * 0.4);
+            col = mix(col, c, cloud * (0.72 - fk * 0.25 + 0.2 * uRain));
           }
+          col += vec3(0.07, 0.085, 0.15) * uFlash * smoothstep(-0.02, 0.3, d.y);
           // the glow of a whole city lying along the horizon
           col = mix(col, horizonColor(w) * 1.15, (1.0 - smoothstep(0.0, 0.11, abs(d.y))) * 0.45);
           // and the rest of it, far beyond the streets one can reach: two tones of haze
@@ -106,6 +113,8 @@ export class Environment {
     scene.add(this.sky);
   }
 
+  private reach = 1700;
+
   setQuality(q: Quality) {
     this.moon.castShadow = q !== 'low';
     const size = q === 'high' ? 2048 : 1024;
@@ -114,11 +123,18 @@ export class Environment {
       this.moon.shadow.map?.dispose();
       this.moon.shadow.map = null;
     }
-    (this.scene.fog as Fog).far = q === 'low' ? 950 : 1700;
+    this.reach = q === 'low' ? 950 : 1700;
   }
 
   update(focus: Vector3, camera: Vector3) {
     this.sky.position.copy(camera);
+    // rain thickens the air; lightning lights everything for an instant
+    const rain = worldUniforms.uRain.value, flash = worldUniforms.uFlash.value;
+    const fog = this.scene.fog as Fog;
+    fog.far = this.reach * (1 - 0.36 * rain);
+    fog.near = 90 - 35 * rain;
+    this.hemi.intensity = LIGHT.hemiIntensity * (1 + 2.2 * flash);
+    this.moon.intensity = LIGHT.keyIntensity * (1 - 0.3 * rain) + 2.2 * flash;
     // snap the shadow frustum to texels to stop edges crawling
     const texel = 110 / this.moon.shadow.mapSize.x * 4;
     const x = Math.round(focus.x / texel) * texel, y = Math.round(focus.y / texel) * texel, z = Math.round(focus.z / texel) * texel;

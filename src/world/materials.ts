@@ -1,10 +1,13 @@
 import { Color, DataTexture, LinearFilter, MeshToonMaterial, RGBAFormat, ShaderChunk, Vector4 } from 'three';
 import './atmosphere';
 import { GLSL_MOON, GLSL_PALETTE, MOON_DIR } from './palette';
+import { KINDS, ROAD_HALF } from './streets';
+import { COLS } from './layout';
 import { PARK_LAMPS, type Zone } from './layout';
 import { GLSL_SHADE, shadeUniforms } from './sunShade';
 
-export const worldUniforms = { uNight: { value: 0 }, uTime: { value: 0 } };
+/** uRain is how wet and rainy it is, uFlash a flash of lightning */
+export const worldUniforms = { uNight: { value: 0 }, uTime: { value: 0 }, uRain: { value: 0 }, uFlash: { value: 0 } };
 
 let ramp: DataTexture | null = null;
 /** the city's own light ramp: deeper shade and a harder terminator than the hero's */
@@ -40,6 +43,24 @@ function shaded(s: { uniforms: object; fragmentShader: string }, expr: string) {
     .replace('#include <emissivemap_fragment>', `gSun = sunReach(${expr});\n#include <emissivemap_fragment>`)
     .replace('#include <lights_fragment_begin>', SHADED_LIGHTS);
 }
+
+/** rings where drops strike standing water: slope in xy, the bright crest in z */
+const RIPPLES = `
+vec3 ripples(vec2 p, float t){
+  vec3 sum = vec3(0.0);
+  for (int k = 0; k < 2; k++) {
+    vec2 q = p * (1.9 + float(k) * 0.7) + float(k) * 17.3;
+    vec2 cell = floor(q), f = fract(q) - 0.5;
+    float n = fract(sin(dot(cell, vec2(41.3, 289.1))) * 43758.5);
+    float age = fract(t * (1.1 + n * 0.5) + n * 7.0);
+    vec2 d = f - (vec2(fract(n * 13.7), fract(n * 31.1)) - 0.5) * 0.4;
+    float r = length(d), edge = (r - age * 0.42) * 26.0;
+    float wave = exp(-edge * edge * 0.25) * (1.0 - age) * (1.0 - age);
+    sum += vec3(d / max(r, 0.01) * wave * sign(-edge), wave);
+  }
+  return sum;
+}
+`;
 
 /** antialiased pulse train: the average of 'inside [a,b]' over a footprint w */
 const PULSE = `
@@ -90,7 +111,7 @@ export function facadeMaterial(): MeshToonMaterial {
       s.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
       vLocal = position * aSize; vSize = aSize; vN = normal; vInfo = aInfo; vBase = instanceMatrix[3][1] - aSize.y * 0.5;
       vWorld = (modelMatrix * instanceMatrix * vec4(position, 1.0)).xyz;`);
-    s.fragmentShader = 'uniform float uNight; uniform float uTime; varying vec3 vLocal; varying vec3 vSize; varying vec3 vN; varying vec3 vInfo; varying vec3 vWorld; varying float vBase;\n' + GLSL_PALETTE + NOISE + PULSE + ROOM +
+    s.fragmentShader = 'uniform float uNight; uniform float uTime; uniform float uRain; varying vec3 vLocal; varying vec3 vSize; varying vec3 vN; varying vec3 vInfo; varying vec3 vWorld; varying float vBase;\n' + GLSL_PALETTE + NOISE + RIPPLES + PULSE + ROOM +
       s.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
       {
         int style = int(vInfo.x + 0.5);
@@ -128,13 +149,20 @@ export function facadeMaterial(): MeshToonMaterial {
               roof = mix(roof, lid, unit);
             }
           }
-          float puddle = smoothstep(0.58, 0.68, vnoise(q * 0.13 + seed * 7.0)) * smoothstep(0.8, 1.6, edge);
+          float puddle = smoothstep(0.58 - 0.14 * uRain, 0.68 - 0.1 * uRain, vnoise(q * 0.13 + seed * 7.0)) * smoothstep(0.8, 1.6, edge);
+          float fres = 0.1 + 0.9 * pow(1.0 - clamp(-V.y, 0.0, 1.0), 4.0);
+          // in the rain the whole roof carries a thin film
+          roof *= 1.0 - 0.28 * uRain;
+          glow += envCity(vec3(V.x, -V.y, V.z), vWorld.xz) * fres * uRain * 0.1;
           if (puddle > 0.01) {
-            float fres = 0.1 + 0.9 * pow(1.0 - clamp(-V.y, 0.0, 1.0), 4.0);
-            glow += envCity(vec3(V.x, -V.y, V.z), vWorld.xz) * fres * puddle * 0.6;
+            vec3 ring = vec3(0.0);
+            if (uRain > 0.01 && seen > 0.01) ring = ripples(vWorld.xz, uTime) * seen * uRain;
+            // the moon in a ripple must not flare into a ball of light
+            glow += min(envCity(vec3(V.x + ring.x * 0.12, -V.y, V.z + ring.y * 0.12), vWorld.xz) * fres * puddle * (0.6 + 0.2 * uRain), vec3(0.32, 0.36, 0.52));
+            glow += vec3(0.05, 0.065, 0.11) * ring.z * puddle;
             roof *= 1.0 - 0.6 * puddle;
           }
-          roof = mix(roof, base * 0.3 + vec3(0.055, 0.048, 0.048), 1.0 - smoothstep(0.5, 0.6, edge));
+          roof = mix(roof, base * 0.14 + vec3(0.036, 0.034, 0.038), 1.0 - smoothstep(0.5, 0.6, edge));
           diffuseColor.rgb = roof * (1.0 - 0.45 * band(edge, 0.56, 0.75));
         } else {
           float h = vLocal.y + vSize.y * 0.5;
@@ -219,6 +247,16 @@ export function facadeMaterial(): MeshToonMaterial {
           float cut = vSize.y * (0.12 + 0.55 * h21(vec2(seed, face + 1.0))) + (u - width * 0.5) * (h21(vec2(seed, face + 2.0)) - 0.5) * 3.2;
           float above = shape == 1 ? smoothstep(-25.0, 25.0, h - cut) : smoothstep(-1.2, 1.2, h - cut);
           wall *= mix(0.8, 1.06, above);
+          // rain: the stone darkens and thin runs of water catch the sky as they slide down
+          wall *= 1.0 - 0.14 * uRain;
+          float nearWall = uRain * (1.0 - smoothstep(20.0, 55.0, distance(cameraPosition, vWorld)));
+          if (nearWall > 0.01) {
+            float lane = floor(u * 7.0);
+            float run = fract(h * 0.22 + uTime * (0.25 + 0.3 * h21(vec2(lane, 2.0))) + h21(vec2(lane, 5.0)));
+            float thread = (1.0 - smoothstep(0.08, 0.32, abs(fract(u * 7.0) - 0.5))) * step(0.72, h21(vec2(lane, 9.0))) * smoothstep(0.0, 0.7, run) * smoothstep(1.0, 0.86, run);
+            float graze = pow(1.0 - clamp(abs(dot(V, N)), 0.0, 1.0), 3.0);
+            glow += (hazeColor(dw) * 0.35 + vec3(0.02, 0.028, 0.05)) * (thread * 0.18 + graze * 0.45) * nearWall;
+          }
 
           // window opening, optionally with a round arch
           float glass;
@@ -271,9 +309,9 @@ export function facadeMaterial(): MeshToonMaterial {
 
           // glazing: dark glass that mirrors the painted city around it
           vec3 R = reflect(V, N);
-          R.xy += (vec2(h21(id + seed), h21(id.yx + seed + 4.0)) - 0.5) * 0.04 * fine;
+          R.xy += (vec2(h21(id + seed), h21(id.yx + seed + 4.0)) - 0.5) * 0.022 * fine;   // no two panes sit quite flat
           float fres = pow(1.0 - clamp(abs(dot(V, N)), 0.0, 1.0), 3.0);
-          float mirror = curtainWall ? 0.55 + 0.45 * fres : 0.25 + 0.55 * fres;
+          float mirror = curtainWall ? 0.32 + 0.68 * fres : 0.12 + 0.68 * fres;   // faint head on, bright at a glance
           vec3 tint = curtainWall ? mix(vec3(0.75), base * 2.0 + 0.2, 0.5) : vec3(0.85, 0.9, 1.0);
           vec3 reflection = envCity(normalize(R), vWorld.xz) * tint * mirror;
           vec3 pane = curtainWall ? base * 0.1 : vec3(0.012, 0.015, 0.03);
@@ -334,7 +372,7 @@ export function facadeMaterial(): MeshToonMaterial {
           // light spilling onto the stone around a lit window
           if (lit > 0.5 && inside > 0.5 && !curtainWall) {
             vec2 out2 = max(max(win.xz - f, f - win.yw), vec2(0.0)) * cell;
-            glow += lampCol * exp(-length(out2) * 7.0) * 0.16 * (1.0 - glass) * fine;
+            glow += lampCol * exp(-length(out2) * 14.0) * 0.05 * (1.0 - glass) * fine;
           }
 
           if (style == 0) {
@@ -422,7 +460,7 @@ export function facadeMaterial(): MeshToonMaterial {
           // each throwing its own scallop that fades as it climbs the stone
           if (floodlit) {
             float scallop = 0.62 + 0.38 * pow(abs(cos(u * 0.62)), 2.0);
-            float reach = 1.2 * exp(-h / 7.0) * scallop + 0.28 * exp(-h / 34.0);
+            float reach = 0.8 * exp(-h / 5.5) * scallop + 0.14 * exp(-h / 28.0);
             glow += vec3(1.0, 0.8, 0.55) * (col * 0.85 + 0.012) * reach * (1.0 - glass * 0.7);
           }
           col *= mix(0.7, 1.0, clamp(wy / 10.0, 0.0, 1.0));
@@ -445,21 +483,86 @@ export function facadeMaterial(): MeshToonMaterial {
 }
 
 /** Wet streets, sidewalks and crossings derived from world coordinates. */
-export function groundMaterial(pitch: number, street: number, riverHalf: number, halfZ: number, zones: Zone[]): MeshToonMaterial {
+export function groundMaterial(pitch: number, street: number, riverHalf: number, halfZ: number, zones: Zone[], streets: DataTexture): MeshToonMaterial {
   const m = new MeshToonMaterial({ gradientMap: worldGradient() });
   // parks and fairgrounds swallow the streets inside them
   const rects = Array.from({ length: 10 }, (_, i) => (zones[i] ? new Vector4(zones[i].x0, zones[i].x1, zones[i].z0, zones[i].z1) : new Vector4()));
   const kinds = Array.from({ length: 10 }, (_, i) => (zones[i] ? (zones[i].kind === 'park' ? 1 : 2) : 0));
   m.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, worldUniforms, { uZones: { value: rects }, uZoneKind: { value: kinds } });
+    Object.assign(s.uniforms, worldUniforms, { uZones: { value: rects }, uZoneKind: { value: kinds }, uStreets: { value: streets } });
     s.vertexShader = 'varying vec3 vW;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvW = (modelMatrix * vec4(position, 1.0)).xyz;');
-    s.fragmentShader = 'uniform float uNight; uniform float uTime; uniform vec4 uZones[10]; uniform int uZoneKind[10]; varying vec3 vW;\n' + GLSL_PALETTE + NOISE + `
+    s.fragmentShader = 'uniform float uNight; uniform float uTime; uniform float uRain; uniform vec4 uZones[10]; uniform int uZoneKind[10]; uniform sampler2D uStreets; varying vec3 vW;\n' + GLSL_PALETTE + NOISE + RIPPLES + `
+    const float ROAD[${KINDS.length}] = float[](${KINDS.map((k) => ROAD_HALF[k].toFixed(2)).join(', ')});
+    // stone setts laid in staggered courses
+    vec3 setts(vec2 p, float detail){
+      vec2 g = p / vec2(0.34, 0.24);
+      g.x += 0.5 * mod(floor(g.y), 2.0);
+      vec2 f = abs(fract(g) - 0.5);
+      float joint = max(step(0.4, f.x), step(0.38, f.y)) * detail;
+      return vec3(0.15, 0.135, 0.135) * (1.0 + (h21(floor(g)) - 0.5) * 0.7 * detail) * (1.0 - 0.45 * joint);
+    }
+    // pavements differ with the district: brick, granite, dark terrazzo, stained concrete
+    vec3 pavement(vec2 p, vec4 dw, float detail){
+      vec2 bk = p / vec2(0.6, 0.3);
+      bk.x += 0.5 * mod(floor(bk.y), 2.0);
+      vec3 brick = vec3(0.23, 0.125, 0.1) * (1.0 + (h21(floor(bk)) - 0.5) * 0.45 * detail)
+        * (1.0 - 0.3 * max(step(0.45, abs(fract(bk.x) - 0.5)), step(0.4, abs(fract(bk.y) - 0.5))) * detail);
+      vec3 granite = vec3(0.23, 0.215, 0.215) * (0.86 + 0.28 * h21(floor(p / 2.0)) * detail)
+        * (1.0 - 0.3 * max(band(fract(p.x / 2.0), 0.0, 0.035), band(fract(p.y / 2.0), 0.0, 0.035)) * detail);
+      vec3 terrazzo = vec3(0.14, 0.13, 0.16) * (1.0 + step(0.95, h21(floor(p * 11.0))) * detail * 1.2)
+        * (1.0 - 0.3 * max(band(fract(p.x / 3.0), 0.0, 0.02), band(fract(p.y / 3.0), 0.0, 0.02)) * detail);
+      vec3 concrete = vec3(0.2, 0.185, 0.165) * (0.72 + 0.5 * vnoise(p * 0.45))
+        * (1.0 - 0.35 * max(band(fract(p.x / 3.2), 0.0, 0.025), band(fract(p.y / 3.2), 0.0, 0.025)) * detail);
+      return brick * dw.x + granite * dw.y + terrazzo * dw.z + concrete * dw.w;
+    }
+    // the surface of streets given over to people: paved square, market, boardwalk
+    vec3 footway(int k, vec2 p, float detail){
+      if (k == 4) {
+        float diamond = 1.0 - step(0.24, abs(fract(p.x / 4.0) - 0.5) + abs(fract(p.y / 4.0) - 0.5));
+        vec3 c = vec3(0.25, 0.22, 0.2) * (0.85 + 0.3 * h21(floor(p)) * detail);
+        c = mix(c, vec3(0.13, 0.1, 0.11), diamond);
+        return mix(c, vec3(0.3, 0.2, 0.14), max(band(fract((p.x + p.y) / 16.0), 0.0, 0.03), band(fract((p.x - p.y) / 16.0), 0.0, 0.03)));
+      }
+      if (k == 5) return setts(p, detail);
+      vec2 g = vec2(p.x / 0.34, p.y / 3.2 + h21(vec2(floor(p.x / 0.34), 3.0)));
+      return vec3(0.2, 0.135, 0.09) * (0.75 + 0.5 * h21(floor(g))) * (1.0 - 0.6 * max(step(0.43, abs(fract(g.x) - 0.5)), band(fract(g.y), 0.0, 0.012)) * detail);
+    }
+    // paint on one street: off is the distance across it, along the way down it,
+    // way the direction of a one-way street, gap the distance to the crossing street
+    vec4 roadPaint(int k, float way, float off, float along, float gap, float wear){
+      float a = abs(off), cover = 0.0, yellow = 0.0;
+      vec3 c = vec3(0.6, 0.6, 0.62);
+      if (k == 0 || k == 8) {
+        yellow = band(a, 0.1, 0.26);
+        // parking bays marked out along both kerbs
+        cover = max(band(a, 3.55, 3.68), step(3.6, a) * band(fract(along / 6.2), 0.0, 0.025)) * step(13.0, gap);
+      } else if (k == 1) {
+        // a bus lane in worn red against each kerb
+        cover = band(a, 4.25, 4.45) * step(11.0, gap);
+        if (cover < 0.5 && a > 4.3 && gap > 11.0) { c = vec3(0.24, 0.07, 0.05); cover = 0.85; }
+      } else if (k == 9) {
+        cover = band(a, 3.3, 3.45) * step(0.5, fract(along / 6.0));
+      } else if (k == 2) {
+        cover = band(a, 0.0, 0.08) * step(0.6, fract(along / 5.0)) * 0.6;
+      } else if (k == 3) {
+        // a green cycle lane down one side, and arrows showing the only way to go
+        float side = off * way;
+        if (side < -3.75) { c = vec3(0.05, 0.17, 0.12); cover = 0.85; }
+        if (max(band(side, -3.75, -3.6), band(side, 3.55, 3.68)) > 0.5) { c = vec3(0.6, 0.6, 0.62); cover = 1.0; }
+        vec2 p = vec2(a - 2.0, (mod(along, 22.0) - 11.0) * way);
+        float shaft = step(abs(p.x), 0.12) * band(p.y, -1.6, 0.4);
+        float head = band(p.y, 0.4, 1.7) * step(abs(p.x), 0.5 * (1.7 - p.y) / 1.3);
+        if (max(shaft, head) > 0.5 && side > -3.6) { c = vec3(0.6, 0.6, 0.62); cover = 1.0; }
+      }
+      if (yellow > 0.5) { c = vec3(0.7, 0.45, 0.06); cover = 1.0; }
+      return vec4(c, cover * wear);
+    }
     // what a wet street mirrors: the windows of the wall across it
     vec3 wallMirror(float along, float y, vec4 dw, float soft){
-      vec2 cell = vec2(floor(along / 2.6), floor(y / 3.4));
-      float on = step(0.72, h21(cell)) * (1.0 - smoothstep(0.3, 1.2, fwidth(along / 2.6)));
-      vec3 lamp = windowLight(h21(cell + 7.0));
-      vec3 c = vec3(0.012, 0.012, 0.028) + hazeColor(dw) * 0.3 + lamp * mix(on * 0.45, 0.1, soft);
+      // broad smears of light and not single windows, as moving water gives back
+      float on = smoothstep(0.52, 0.85, vnoise(vec2(along / 4.5, y / 9.0)));
+      vec3 lamp = windowLight(h21(vec2(floor(along / 14.0), 7.0)));
+      vec3 c = vec3(0.012, 0.012, 0.028) + hazeColor(dw) * 0.3 + lamp * mix(on * 0.3, 0.09, soft);
       vec3 shop = windowLight(h21(vec2(floor(along / 4.2), 2.0)) * 0.8);
       return mix(c, shop * 0.5, (1.0 - smoothstep(2.5, 4.5, y)) * (1.0 - soft * 0.4));
     }
@@ -485,28 +588,59 @@ export function groundMaterial(pitch: number, street: number, riverHalf: number,
         vec2 q = vec2(abs(vW.x) - ${riverHalf.toFixed(1)}, vW.z + ${halfZ.toFixed(1)});
         vec2 m = mod(q + P * 0.5, P) - P * 0.5;   // distance to the street centre lines
         vec2 a = abs(m);
-        float roadX = 1.0 - step(S * 0.5 - 3.0, a.x), roadZ = 1.0 - step(S * 0.5 - 3.0, a.y);
+        // which streets these are: one texel per block, see streets.ts
+        float bankAt = step(0.0, vW.x) * ${(COLS + 1).toFixed(1)};
+        ivec2 last = textureSize(uStreets, 0) - 1;
+        ivec2 atZ = ivec2(int(floor((q.x + P * 0.5) / P) + bankAt), int(floor(q.y / P)));
+        ivec2 atX = ivec2(int(floor(max(q.x, 0.0) / P) + bankAt), int(floor((q.y + P * 0.5) / P)));
+        vec4 tz = texelFetch(uStreets, clamp(atZ, ivec2(0), last), 0), tx = texelFetch(uStreets, clamp(atX, ivec2(0), last), 0);
+        int kz = int(tz.r * 255.0 + 0.5), kx = int(tx.g * 255.0 + 0.5);
+        float wayZ = int(tz.b * 255.0 + 0.5) == 2 ? -1.0 : 1.0, wayX = int(tx.a * 255.0 + 0.5) == 2 ? -1.0 : 1.0;
+        float hz = ROAD[kz], hx = ROAD[kx];
+        float roadX = 1.0 - step(hz, a.x), roadZ = 1.0 - step(hx, a.y);   // carriageways of the z- and x-running streets
         float road = max(roadX, roadZ);
         float block = step(S * 0.5, a.x) * step(S * 0.5, a.y);
         vec4 dw = districtW(vW.xz);
         float detail = 1.0 - smoothstep(0.2, 0.7, fwidth(vW.x));
-        vec3 col = vec3(0.23, 0.2, 0.19) * (0.85 + 0.3 * h21(floor(vW.xz / 2.0)) * detail);   // paving slabs
-        col *= 1.0 - 0.3 * max(band(fract(vW.x / 2.0), 0.0, 0.035), band(fract(vW.z / 2.0), 0.0, 0.035)) * detail;
+        vec3 col = pavement(vW.xz, dw, detail);
+        // narrow side streets keep their brick
+        if ((kz == 2 && a.x < S * 0.5) || (kx == 2 && a.y < S * 0.5)) col = pavement(vW.xz, vec4(1.0, 0.0, 0.0, 0.0), detail);
+        if (hz == 0.0 && a.x < S * 0.5) col = footway(kz, vW.xz, detail);
+        else if (hx == 0.0 && a.y < S * 0.5) col = footway(kx, vW.zx, detail);
         col = mix(col, vec3(0.15, 0.135, 0.14), block);
         vec3 asphalt = vec3(0.085, 0.082, 0.092) * (0.75 + 0.5 * vnoise(vW.xz * 0.35));
         asphalt += (h21(floor(vW.xz * 7.0)) - 0.5) * 0.02 * detail;
+        // patched repairs and iron covers
+        asphalt *= 1.0 - 0.3 * step(0.93, h21(floor(vW.xz / vec2(2.6, 4.2))));
+        vec2 lidCell = floor(vW.xz / 13.0);
+        vec2 lid = vW.xz - (lidCell + 0.3 + 0.4 * vec2(h21(lidCell), h21(lidCell + 5.0))) * 13.0;
+        asphalt = mix(asphalt, vec3(0.13, 0.12, 0.12) * (1.0 + 0.5 * step(0.5, fract(length(lid) * 9.0))), (1.0 - smoothstep(0.42, 0.46, length(lid))) * detail);
         col = mix(col, asphalt, road);
+        // streets still laid with setts
+        if (roadX > 0.5 && kz == 6 && roadZ < 0.5) col = setts(vW.xz, detail);
+        if (roadZ > 0.5 && kx == 6 && roadX < 0.5) col = setts(vW.zx, detail);
         // kerb stones
-        float kerbLine = max(band(a.x, S * 0.5 - 3.12, S * 0.5 - 2.85) * (1.0 - roadZ), band(a.y, S * 0.5 - 3.12, S * 0.5 - 2.85) * (1.0 - roadX));
+        float kerbLine = max(band(a.x, hz - 0.12, hz + 0.15) * step(0.1, hz) * (1.0 - roadZ), band(a.y, hx - 0.12, hx + 0.15) * step(0.1, hx) * (1.0 - roadX));
         col = mix(col, vec3(0.36, 0.34, 0.33), kerbLine * (1.0 - block));
-        // worn lane paint
+        // worn paint, differing from street to street
         float wear = 0.55 + 0.45 * smoothstep(0.25, 0.6, vnoise(vW.xz * 1.7));
-        float dashX = roadX * (1.0 - roadZ) * (band(a.x, 0.12, 0.3) + band(a.x, 3.0, 3.18) * step(0.5, fract(vW.z / 6.0)));
-        float dashZ = roadZ * (1.0 - roadX) * (band(a.y, 0.12, 0.3) + band(a.y, 3.0, 3.18) * step(0.5, fract(vW.x / 6.0)));
-        col = mix(col, vec3(0.72, 0.48, 0.07), clamp(dashX + dashZ, 0.0, 1.0) * wear);
+        if (roadX * (1.0 - roadZ) > 0.5) { vec4 pt = roadPaint(kz, wayZ, m.x * sign(vW.x), vW.z, a.y, wear); col = mix(col, pt.rgb, pt.a); }
+        if (roadZ * (1.0 - roadX) > 0.5) { vec4 pt = roadPaint(kx, wayX, m.y, vW.x, a.x, wear); col = mix(col, pt.rgb, pt.a); }
         float zx = roadX * band(a.y, 6.6, 9.4) * step(0.5, fract(m.x / 1.3));
         float zz = roadZ * band(a.x, 6.6, 9.4) * step(0.5, fract(m.y / 1.3));
         col = mix(col, vec3(0.6, 0.6, 0.62), clamp(zx + zz, 0.0, 1.0) * wear);
+        // planted medians down the avenues and boulevards, broken at the crossings
+        float medZ = (kz == 1 || kz == 9) ? (1.0 - step(0.8, a.x)) * step(10.5, a.y) : 0.0;
+        float medX = (kx == 1 || kx == 9) ? (1.0 - step(0.8, a.y)) * step(10.5, a.x) : 0.0;
+        if (max(medZ, medX) > 0.5) col = max(a.x * medZ, a.y * medX) > 0.62 ? vec3(0.36, 0.34, 0.33) : vec3(0.05, 0.085, 0.045) * (0.6 + 0.9 * vnoise(vW.xz * 2.3));
+
+        // the diagonal avenue across the square, paved for people from corner to corner
+        float slant = abs((vW.x - 400.0) - vW.z) * 0.7071;
+        if (vW.x > 329.0 && vW.x < 471.0 && abs(vW.z) < 71.0 && slant < 10.5 && a.x > hz && a.y > hx) {
+          col = footway(4, vec2(vW.x + vW.z, vW.z - vW.x) * 0.7071, detail);
+          col = mix(col, vec3(0.62, 0.6, 0.56), band(slant, 8.3, 8.6));
+          col = mix(col, vec3(0.3, 0.05, 0.06), band(slant, 8.6, 10.5));
+        }
 
         // inside a park or a fairground there are no streets: lawn, paths, packed earth
         float open = 0.0;
@@ -549,14 +683,19 @@ export function groundMaterial(pitch: number, street: number, riverHalf: number,
         col = mix(col, earth, open);
 
         // rain has been through: a film of water and deeper puddles by the kerbs
-        float puddle = smoothstep(0.52, 0.66, vnoise(vW.xz * 0.11) * 0.7 + vnoise(vW.xz * 0.47 + 9.0) * 0.3) * (1.0 - block);
+        float pool = vnoise(vW.xz * 0.11) * 0.7 + vnoise(vW.xz * 0.47 + 9.0) * 0.3;
+        float puddle = smoothstep(0.52 - 0.1 * uRain, 0.66 - 0.09 * uRain, pool) * (1.0 - block);
         puddle *= 1.0 - open;
-        col *= 1.0 - 0.55 * puddle;
+        col *= (1.0 - 0.55 * puddle) * (1.0 - 0.16 * uRain);
         diffuseColor.rgb = col;
 
         vec3 V = normalize(vW - cameraPosition);
         vec2 wob = vec2(vnoise(vW.xz * 1.9), vnoise(vW.xz * 1.9 + 17.0)) - 0.5;
         vec3 n = normalize(vec3(wob.x * 0.09 * (1.0 - puddle * 0.8), 1.0, wob.y * 0.09 * (1.0 - puddle * 0.8)));
+        vec3 ring = vec3(0.0);
+        float ringFade = uRain * (1.0 - smoothstep(14.0, 34.0, distance(cameraPosition, vW)));
+        if (ringFade > 0.01) ring = ripples(vW.xz, uTime) * ringFade * (0.25 + 0.75 * max(puddle, open * 0.3));
+        n = normalize(n + vec3(ring.x, 0.0, ring.y) * 0.3);
         vec3 R = reflect(V, n);
         float fres = 0.05 + 0.95 * pow(1.0 - clamp(-V.y, 0.0, 1.0), 4.0);
         float inX = 1.0 - step(10.4, a.x), inZ = 1.0 - step(10.4, a.y);
@@ -570,7 +709,8 @@ export function groundMaterial(pitch: number, street: number, riverHalf: number,
           float t = (10.4 * sign(R.z) - m.y) / (abs(R.z) < 0.02 ? 0.02 * sign(R.z + 1e-5) : R.z);
           mirrored = t * R.y < 90.0 ? wallMirror(vW.x + t * R.x, t * R.y, dw, soft) : skyGradient(R, vW.xz);
         } else mirrored = envCity(R, vW.xz);
-        vec3 glow = mirrored * fres * (0.18 + 0.65 * puddle) * (1.0 - block * 0.8) * (1.0 - open);
+        // rain lays a film over the pavements too, so more of the city shows in them
+        vec3 glow = mirrored * fres * (0.18 + 0.65 * puddle + 0.12 * uRain) * (1.0 - block * (0.8 - 0.4 * uRain)) * (1.0 - open);
 
         // lamps stand 6.8 m either side of every centre line
         vec3 lampTint = mix(vec3(1.0, 0.66, 0.32), streetColor(dw), 0.45) * uNight * (1.0 - open);
@@ -594,6 +734,7 @@ export function groundMaterial(pitch: number, street: number, riverHalf: number,
           glow += shop * smoothstep(6.4, 10.4, a.y) * (1.0 - roadX) * (1.0 - step(11.6, a.y)) * (1.0 - open) * (0.012 + 0.05 * (1.0 - abs(fract(vW.x / 4.2) - 0.5) * 2.0));
         }
         glow += col * lamps * 3.0;
+        glow += vec3(0.05, 0.065, 0.11) * ring.z;
         totalEmissiveRadiance += glow;
       }`);
   };
@@ -611,7 +752,7 @@ export function waterMaterial(riverHalf: number, halfZ: number, pitch: number): 
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, worldUniforms);
     s.vertexShader = 'varying vec3 vW;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvW = (modelMatrix * vec4(position, 1.0)).xyz;');
-    s.fragmentShader = 'uniform float uNight; uniform float uTime; varying vec3 vW;\n' + GLSL_PALETTE + NOISE + s.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+    s.fragmentShader = 'uniform float uNight; uniform float uTime; uniform float uRain; varying vec3 vW;\n' + GLSL_PALETTE + NOISE + RIPPLES + s.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
       {
         // long swells and short chop bend the reflected ray, mostly up and down
         float n1 = vnoise(vW.xz * vec2(0.12, 0.09) + vec2(uTime * 0.18, uTime * 0.07));
@@ -620,7 +761,11 @@ export function waterMaterial(riverHalf: number, halfZ: number, pitch: number): 
         vec3 V = normalize(vW - cameraPosition);
         float fade = 1.0 - smoothstep(60.0, 500.0, length(vW - cameraPosition));
         vec3 n = normalize(vec3((n2 - 0.5) * 0.1 + (n3 - 0.5) * 0.05 * fade, 1.0, (n1 - 0.5) * 0.12 + (n3 - 0.5) * 0.1 * fade));
-        vec3 R = reflect(V, n);
+        vec3 ring = vec3(0.0);
+        float ringFade = uRain * (1.0 - smoothstep(20.0, 60.0, length(vW - cameraPosition)));
+        if (ringFade > 0.01) ring = ripples(vW.xz * 0.7, uTime) * ringFade;
+        vec3 R = reflect(V, normalize(n + vec3(ring.x, 0.0, ring.y) * 0.35));
+        totalEmissiveRadiance += vec3(0.04, 0.055, 0.1) * ring.z;
         R.y = abs(R.y);
         vec4 dw = districtW(vW.xz);
         vec3 refl = envCity(R, vW.xz);
@@ -634,8 +779,8 @@ export function waterMaterial(riverHalf: number, halfZ: number, pitch: number): 
         if (y < high && gap > 0.5 && abs(z) < ${halfZ.toFixed(1)}) {
           vec4 bank = districtW(vec2(side * 130.0, z));
           vec2 cell = vec2(floor(z / 4.0), floor(y / 4.4));
-          float on = step(0.66, h21(cell + blockZ));
-          float k = h21(cell.yx + 3.0);
+          float on = smoothstep(0.48, 0.82, vnoise(vec2(z / 5.0 + blockZ * 7.0, y / 11.0)));
+          float k = h21(vec2(blockZ, 3.0 + floor(y / 26.0)));
           vec3 lamp = windowLight(k);
           vec3 wallC = vec3(0.012, 0.012, 0.03) + hazeColor(bank) * 0.3;
           refl = mix(refl, wallC + lamp * on * 0.45, 0.9);
@@ -675,13 +820,17 @@ export function partMaterial(): MeshToonMaterial {
         partW = instanceMatrix * partW;
       #endif
       vPart = (modelMatrix * partW).xyz;`);
-    s.fragmentShader = 'varying vec3 vGlow; varying vec3 vPart;\n' + s.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+    Object.assign(s.uniforms, worldUniforms);
+    s.fragmentShader = 'uniform float uRain; varying vec3 vGlow; varying vec3 vPart;\n' + s.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
       {
         totalEmissiveRadiance += vGlow;
         #ifdef USE_FOG
           float rim = pow(1.0 - clamp(abs(dot(normal, normalize(vViewPosition))), 0.0, 1.0), 3.0);
           totalEmissiveRadiance += diffuseColor.rgb * streetColor(districtW(vFogWorld.xz)) * 0.55 * exp(-max(vPart.y, 0.0) / 5.0);
-          totalEmissiveRadiance += vec3(0.028, 0.042, 0.085) * rim;
+          // wet paint, metal and cloth shine along their edges and where they face the sky
+          float sky = max(dot(normal, normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz)), 0.0);
+          totalEmissiveRadiance += vec3(0.028, 0.042, 0.085) * rim * (1.0 + 1.6 * uRain);
+          totalEmissiveRadiance += vec3(0.02, 0.028, 0.05) * pow(sky, 3.0) * uRain;
         #endif
       }`);
     shaded(s, 'vPart + vec3(0.0, 0.6, 0.0)');

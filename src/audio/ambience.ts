@@ -2,6 +2,8 @@
 // fairground organ, street musicians, crickets in the parks and the odd event.
 // Everything is made here from noise and oscillators.
 import type { Soundscape } from '../world/Life';
+import { worldUniforms } from '../world/materials';
+import { weather } from '../world/weather';
 
 const hz = (m: number) => 440 * 2 ** ((m - 69) / 12);
 
@@ -26,6 +28,9 @@ export class Ambience {
   private cricket = 0;
   private voice = 0;
   private lap = 0;
+  private hiss: { gain: GainNode; filter: BiquadFilterNode };
+  private drum: { gain: GainNode; filter: BiquadFilterNode };
+  private drip = 0;
 
   constructor(private ctx: AudioContext, private out: AudioNode, private echo: AudioNode) {
     // two seconds of soft noise, looped
@@ -49,6 +54,9 @@ export class Ambience {
       return { gain, filter };
     };
     this.beds = { traffic: bed('lowpass', 240, 0.7, 0.6), crowd: bed('bandpass', 620, 1.4, 1), water: bed('lowpass', 900, 0.5, 0.8) };
+    // rain: the high patter of it in the air and the drumming on things near the ground
+    this.hiss = bed('highpass', 2600, 0.3, 1.7);
+    this.drum = bed('bandpass', 700, 0.6, 1.3);
   }
 
   private route(node: AudioNode, pan: number, send: number) {
@@ -94,6 +102,7 @@ export class Ambience {
   private burst(at: number, dur: number, vol: number, freq: number, type: BiquadFilterType, pan: number, echo = 0.1) {
     const ctx = this.ctx, src = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
     src.buffer = this.noise;
+    src.loop = dur > 0.4;
     f.type = type;
     f.frequency.value = freq;
     g.gain.setValueAtTime(0.0001, at);
@@ -101,7 +110,34 @@ export class Ambience {
     g.gain.exponentialRampToValueAtTime(0.0001, at + dur);
     src.connect(f).connect(g);
     this.route(g, pan, echo);
-    src.start(at, Math.random() * 1.5, dur + 0.05);
+    src.start(at, Math.random() * 1.5);
+    src.stop(at + dur + 0.05);
+  }
+
+  /** rain louder and brighter the faster one flies through it, muffled under a roof */
+  private rainfall(dt: number, now: number) {
+    const rain = worldUniforms.uRain.value, set = (p: AudioParam, v: number) => p.setTargetAtTime(v, now, 0.25);
+    const rush = Math.min(1, weather.speed / 50), low = Math.max(0, 1 - weather.height / 45), roof = weather.cover;
+    set(this.hiss.gain.gain, rain * (0.075 + 0.11 * rush) * (1 - 0.75 * roof));
+    set(this.hiss.filter.frequency, 2200 + 2600 * rush - 900 * roof);
+    set(this.drum.gain.gain, rain * (0.035 + 0.11 * low * (1 - rush * 0.5)) * (1 + 0.5 * roof));
+    set(this.drum.filter.frequency, 640 - 320 * roof + 500 * rush);
+    // single drops on metal and stone close by, and drips off the edge of a roof
+    this.drip -= dt;
+    if (rain > 0.3 && this.drip <= 0) {
+      this.drip = roof > 0.5 ? 0.12 + Math.random() * 0.4 : 0.03 + Math.random() * 0.09 + (1 - low) * 0.3;
+      if (roof > 0.5) this.tone(900 + Math.random() * 900, now, 0.07, rain * 0.022, 'sine', { pan: Math.random() * 1.6 - 0.8, bend: 1.7, echo: 0.3, attack: 0.003 });
+      else if (low > 0.2) this.burst(now, 0.025, rain * low * 0.05, 1500 + Math.random() * 4000, 'bandpass', Math.random() * 1.8 - 0.9, 0.05);
+    }
+    for (let i = weather.thunder.length - 1; i >= 0; i--) {
+      const t = weather.thunder[i];
+      t.wait -= dt;
+      if (t.wait > 0) continue;
+      weather.thunder.splice(i, 1);
+      // a crack if it was near, then the rolling of it off the walls
+      if (t.level > 0.75) this.burst(now, 0.22, t.level * 0.3, 1800, 'highpass', 0, 0.6);
+      for (let k = 0; k < 6; k++) this.burst(now + k * (0.28 + Math.random() * 0.3), 1.1 + Math.random() * 1.2, t.level * (0.5 - k * 0.06), 90 + Math.random() * 170, 'lowpass', Math.random() * 1.2 - 0.6, 0.5);
+    }
   }
 
   /** `pan` says where a point of the city is, left to right, from the listener */
@@ -136,6 +172,8 @@ export class Ambience {
       const f = 3900 + Math.random() * 900, side = Math.random() * 1.8 - 0.9;
       for (let i = 0; i < 4; i++) this.tone(f, now + i * 0.045, 0.028, s.park * 0.012, 'sine', { pan: side, attack: 0.004 });
     }
+
+    this.rainfall(dt, now);
 
     // the barrel organ at the fair
     const beat = 0.34;

@@ -22,7 +22,8 @@ export function buildMissions(world: WorldManager): MissionDef[] {
       {
         type: 'cine', unmasked: true,
         shots: [
-          { from: above(start, 46).add(v(-70, 0, 70)), to: above(start, 20).add(v(-18, 0, 30)), look: above(start, -4).add(v(60, 0, 0)), dur: 5, fov: 60 },
+          // down on to the hero's roof from high behind: towers stand all round, so it stays close over it
+          { from: above(start, 40).add(v(-30, 0, 16)), to: above(start, 14).add(v(-11, 0, 6)), look: above(start, 1).add(v(3, 0, 0)), dur: 5, fov: 62 },
           { from: start.clone().add(v(6, 1.4, 3.4)), to: start.clone().add(v(2.3, 1.75, 1.0)), look: start.clone().add(v(0, 1.55, 0)), dur: 5.5, fov: 40 },
         ],
         lines: [
@@ -61,7 +62,7 @@ export function buildMissions(world: WorldManager): MissionDef[] {
         type: 'cine',
         shots: [
           { from: above(finalArena, 4).add(v(7, 0, 5)), to: above(finalArena, 3).add(v(4, 0, 2.5)), look: above(finalArena, 1.3), dur: 4.5, fov: 45 },
-          { from: above(finalArena, 30).add(v(60, 0, 40)), to: above(finalArena, 70).add(v(140, 0, 90)), look: above(finalArena, 0).add(v(-120, 0, 60)), dur: 6, fov: 62 },
+          { from: above(finalArena, 40).add(v(40, 0, -40)), to: above(finalArena, 90).add(v(64, 0, -64)), look: above(finalArena, -10).add(v(-100, 0, 100)), dur: 6, fov: 62 },
         ],
         lines: [
           { who: 'Нико', text: 'Я не твоя копия. И проигрывать за тебя не собираюсь.' },

@@ -31,6 +31,8 @@ export interface Search {
   side?: number;
   /** only ask whether anything is in reach */
   probe?: boolean;
+  /** last resort: look all the way round, and lower */
+  wide?: boolean;
 }
 
 const DOWN = new Vector3(0, -1, 0);
@@ -57,7 +59,7 @@ export function findAnchor(physics: Physics, from: Vector3, heading: Vector3, ai
     const h = physics.raycast(from, dir, MAX_RANGE);
     if (!h) return;
     const rise = h.point.y - from.y;
-    if (rise < 5 || h.distance < 9 || h.normal.y > 0.9) return;
+    if (rise < (search.wide ? 2.5 : 5) || h.distance < (search.wide ? 6 : 9) || h.normal.y > 0.9) return;
     const dx = h.point.x - from.x, dz = h.point.z - from.z;
     const ahead = dx * flat.x + dz * flat.z, across = dx * flat.z - dz * flat.x;
     let score = bonus - Math.abs(h.distance - 36) * 0.03 + Math.min(rise, 32) * 0.04 - Math.max(0, rise - 48) * 0.025 + clamp(ahead / 16, -1.3, 1);
@@ -65,8 +67,10 @@ export function findAnchor(physics: Physics, from: Vector3, heading: Vector3, ai
     if (score > bestScore) { bestScore = score; best = h; }
   };
   if (aim) consider(aim, 1.6);
-  for (const az of [0, 0.25, -0.25, 0.55, -0.55, 0.95, -0.95, 1.45, -1.45]) {
-    for (const el of [0.45, 0.75, 1.05, 1.3]) {
+  const spread = [0, 0.25, -0.25, 0.55, -0.55, 0.95, -0.95, 1.45, -1.45];
+  if (search.wide) spread.push(0.75, -0.75, 1.2, -1.2, 1.9, -1.9, 2.35, -2.35, 2.8, -2.8, Math.PI);
+  for (const az of spread) {
+    for (const el of search.wide ? [0.12, 0.3, 0.55, 0.85, 1.15, 1.45] : [0.45, 0.75, 1.05, 1.3]) {
       const a = base + az, c = Math.cos(el);
       consider(new Vector3(Math.sin(a) * c, Math.sin(el), Math.cos(a) * c), -Math.abs(az) * 0.8);
       if (search.probe && best) return best;
@@ -86,10 +90,12 @@ function corridorOffset(physics: Physics, at: Vector3, right: Vector3): number |
 }
 
 /**
- * Plan the rope for a hit. Returns null when no safe swing can be hung from it.
+ * Plan the rope for a hit. Returns null when no safe swing can be hung from it,
+ * unless the player chose the spot (`chosen`): then the line bites exactly
+ * there, and safety is left to where the pivot goes and how short the rope is.
  * `drop` is how far below the present height the arc may dip.
  */
-export function makeAnchor(physics: Physics, hit: Hit, mass: Vector3, velocity: Vector3, heading: Vector3, drop: number): Anchor | null {
+export function makeAnchor(physics: Physics, hit: Hit, mass: Vector3, velocity: Vector3, heading: Vector3, drop: number, chosen = false): Anchor | null {
   const h = new Vector3(heading.x, 0, heading.z).normalize();
   const right = new Vector3(-h.z, 0, h.x);
   const rel = hit.point.clone().sub(mass);
@@ -114,8 +120,9 @@ export function makeAnchor(physics: Physics, hit: Hit, mass: Vector3, velocity: 
   pivot.y = Math.min(Math.max(hit.point.y, bottom + 14), Math.max(hit.point.y + 16, mass.y + 12));
   // a long rope swings slowly: keep it to a lively length
   pivot.y = Math.min(pivot.y, bottom + 55);
+  if (chosen) pivot.y = Math.max(pivot.y, bottom + 12);
   const fit = pivot.y - bottom;
-  if (fit < 7) return null;
+  if (fit < 7 && !chosen) return null;
 
   const length = mass.distanceTo(pivot);
   const target = clamp(Math.min(length * 0.97, fit), 6, MAX_RANGE);

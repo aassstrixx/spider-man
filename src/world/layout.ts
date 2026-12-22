@@ -5,6 +5,7 @@ import {
   Builder, bank, bays, brickTower, chamfer, clockTower, construction, crownTower, deco, finned, glassTower, office, prewar,
   taper, twin, ziggurat, type Lot, type Side,
 } from './architecture';
+import { carsAllowed, streetKind, type StreetKind } from './streets';
 
 export const PITCH = 80;
 export const STREET = 18;
@@ -34,7 +35,8 @@ export type PropKind =
   | 'water' | 'ac' | 'vent' | 'antenna' | 'chimney' | 'bulkhead' | 'skylight' | 'dish' | 'planter' | 'duct' | 'rooflamp'
   | 'spire' | 'band' | 'sawtooth' | 'pyramid' | 'wedge' | 'frame' | 'crane'
   | 'lamp' | 'tree' | 'subway' | 'container' | 'hydrant' | 'trash' | 'mailbox' | 'bench' | 'cart' | 'busstop' | 'car' | 'van' | 'pond'
-  | 'cafe' | 'stall' | 'kiosk' | 'marquee' | 'portico' | 'bollard' | 'bikerack' | 'grate' | 'fountain' | 'bandstand' | 'copse' | 'tent';
+  | 'cafe' | 'stall' | 'kiosk' | 'marquee' | 'portico' | 'bollard' | 'bikerack' | 'grate' | 'fountain' | 'bandstand' | 'copse' | 'tent'
+  | 'lantern' | 'globe' | 'excavator' | 'railing' | 'dumpster' | 'barrier' | 'cone' | 'meter' | 'alleyfloor' | 'bleachers';
 export interface Prop {
   kind: PropKind;
   x: number; y: number; z: number; rot: number; sx: number; sy: number; sz: number; variant: number; color?: string;
@@ -96,7 +98,7 @@ export function fairRides(q: Zone): Ride[] {
 export const zoneAt = (x: number, z: number) => ZONES.find((q) => x > q.x0 && x < q.x1 && z > q.z0 && z < q.z1);
 
 export const DISTRICT_NAMES: Record<District, string> = {
-  brooklyn: 'Бруклин', midtown: 'Манхэттен · Мидтаун', neon: 'Манхэттен · Квартал афиш', docks: 'Бруклин · Доки', park: 'Парк',
+  brooklyn: 'Бруклин', midtown: 'Манхэттен · Мидтаун', neon: 'Манхэттен · Таймс-сквер', docks: 'Бруклин · Доки', park: 'Парк',
   finance: 'Манхэттен · Банковский квартал', uptown: 'Жилые высотки', fair: 'Луна-парк', market: 'Рынок',
 };
 
@@ -184,6 +186,9 @@ export function generateCity(seed = 7): City {
         else if (at(1, 0, 7)) construction(b, c.x, c.z);
         else if (at(1, 2, 5)) crownTower(b, c.x, c.z);
         else if (listed(MARKETS)) { b.district = 'market'; marketBlock(b, c.x, c.z); }
+        // the four blocks round the crossing where the diagonal avenue cuts the grid
+        else if (at(1, 3, 5) || at(1, 4, 6)) wedgeBlock(b, c.x, c.z, at(1, 3, 5));
+        else if (at(1, 4, 5) || at(1, 3, 6)) screenBlock(b, c.x, c.z);
         else towerBlock(b, c.x, c.z, district, listed(CINEMAS));
 
         streetFurniture(b, c.x, c.z, district);
@@ -240,7 +245,13 @@ function towerBlock(b: Builder, cx: number, cz: number, district: District, pict
   const core = district === 'midtown' || district === 'neon' || district === 'finance';
   const plots: { u: number; v: number; w: number; d: number }[] = [];
   const giant = !picturePalace && k < 0.08;
-  if (giant) plots.push({ u: 0, v: 0, w: half * 1.7, d: half * 1.7 });
+  // an alley right through the middle, with the backs of the buildings facing it
+  const alley = !picturePalace && k >= 0.2 && k < 0.44 && district !== 'finance' && district !== 'neon';
+  if (alley) for (const i of [-1, 1]) for (const j of [-1, 1]) {
+    const w = half - 3.5 - b.range(0.1, 0.9);
+    plots.push({ u: i * (3.5 + w / 2), v: (j * half) / 2, w, d: half - b.range(0.8, 3) });
+  }
+  else if (giant) plots.push({ u: 0, v: 0, w: half * 1.7, d: half * 1.7 });
   else if (!picturePalace && k > (core ? 0.82 : 0.9)) {
     // a thicket of needles: three slender towers on each side of the block
     const pitch = (half * 2) / 3;
@@ -272,6 +283,77 @@ function towerBlock(b: Builder, cx: number, cz: number, district: District, pict
     dressing(b, lot, district);
   });
   if (district === 'docks' && b.r() < 0.3) b.prop('crane', cx + 33, 0, cz + 20, { rot: b.quarter() });
+  if (alley) alleyWay(b, cx, cz, plots);
+}
+
+/** fire escapes, bins and steam down the narrow way between two rows of buildings */
+function alleyWay(b: Builder, cx: number, cz: number, plots: { u: number; v: number; w: number; d: number }[]) {
+  b.prop('alleyfloor', cx, 0.01, cz, { sz: BLOCK });
+  for (const plot of plots) {
+    const inner = { nx: -Math.sign(plot.u), nz: 0 };
+    const lot: Lot = { x: cx + plot.u, z: cz + plot.v, w: plot.w, d: plot.d, sides: [inner] };
+    const along = () => b.range(-plot.d / 2 + 2, plot.d / 2 - 2);
+    if (b.r() < 0.8) for (let f = 1; f < 9; f++) b.onWall('escape', lot, inner, f % 2 ? 2 : 1.1, 4.55 + (f - 1) * 3.2, { color: '#24202c' });
+    for (let f = 0; f < 6; f++) if (b.r() < 0.35) b.onWall('acwin', lot, inner, along(), 3 + f * 3.2);
+    if (b.r() < 0.7) b.onWall('dumpster', lot, inner, along(), 0, { color: b.pick(['#24503c', '#2a3a5a', '#5a2a24']) }, 0.75);
+    if (b.r() < 0.6) b.onWall('trash', lot, inner, along(), 0, {}, 0.7);
+    if (b.r() < 0.5) b.onWall('rooflamp', lot, inner, along(), 0.6, {}, 0.3);
+  }
+  if (b.r() < 0.7) b.prop('grate', cx + b.range(-1.5, 1.5), 0.05, cz + b.range(-20, 20));
+}
+
+/** a plain shaft hung with screens from the shops to high up, on every street face */
+function screenTower(b: Builder, x: number, z: number, w: number, d: number, h: number, high = 62) {
+  const sides: Side[] = [{ nx: 0, nz: 1 }, { nx: 0, nz: -1 }, { nx: 1, nz: 0 }, { nx: -1, nz: 0 }];
+  const lot: Lot = { x, z, w, d, sides };
+  b.box(x, z, 0, w, h, d, b.pick([0, 9, 14]), b.pick(b.walls.glass));
+  b.cornice(x, h, z, w, d, b.walls.trim[0], 0.8, 0.5);
+  b.shopfront(lot, 0.9);
+  b.roof(x, h, z, w, d);
+  for (const s of sides) {
+    const len = b.wallLength(lot, s);
+    let y = 8;
+    while (y < Math.min(h - 8, high)) {
+      const tall = b.r() < 0.3 && len > 12;
+      const sw = tall ? len * b.range(0.36, 0.46) : len * b.range(0.6, 0.94);
+      const sh = tall ? sw * 2 : sw / 2;
+      if (y + sh > h - 2) break;
+      const u = b.range(-0.5, 0.5) * Math.max(0, len - sw - 0.6);
+      b.screen(lot, s, tall ? -len * 0.25 : u, y + sh / 2, sw, sh, tall ? 'tall' : 'wide');
+      if (tall) b.screen(lot, s, len * 0.25, y + sh / 2, sw, sh, 'tall');
+      y += sh + b.range(0.6, 2.4);
+    }
+    if (b.r() < 0.6) b.screen(lot, s, 0, 6.6, len * 0.92, 1.4, 'ticker');
+  }
+}
+
+/** two towers in opposite corners, leaving the diagonal avenue open between them */
+function wedgeBlock(b: Builder, cx: number, cz: number, pointed: boolean) {
+  screenTower(b, cx - 18.5, cz + 18.5, 21, 21, b.range(86, 130));
+  // at the point of the wedge stands a slim tower, lit from street to crown
+  if (pointed) {
+    screenTower(b, cx + 21, cz - 6, 10, 15, 118, 104);
+    b.prop('antenna', cx + 21, 118, cz - 6);
+  } else {
+    screenTower(b, cx + 18.5, cz - 18.5, 21, 21, b.range(96, 150));
+    // red steps to sit on, facing the crossing
+    const sx = cx - 9, sz = cz - 9;
+    b.prop('bleachers', sx, 0, sz, { rot: Math.PI });
+    for (let row = 0; row < 6; row++) for (let u = -4.2; u <= 4.3; u += 1.4) if (b.r() < 0.45) b.spot(sx + u, 0.4 + row * 0.4, sz - 1.9 + row * 0.75, Math.PI, 'sit');
+  }
+  // the crowd in the open wedge
+  for (let i = 0; i < 16; i++) {
+    const t = b.range(-24, 24), off = b.range(-6, 6);
+    if (b.r() < 0.5) b.group(cx + t + off, cz + t - off, 2 + ((b.r() * 2) | 0), 'talk');
+    else b.spot(cx + t + off, 0, cz + t - off, b.range(0, 6.28), 'stroll');
+  }
+}
+
+/** the other two corners of the square: four shafts, all screens */
+function screenBlock(b: Builder, cx: number, cz: number) {
+  for (const i of [-1, 1]) for (const j of [-1, 1]) screenTower(b, cx + i * 15.5, cz + j * 15.5, b.range(24, 28), b.range(24, 28), b.range(74, 170));
+  // yellow cabs waiting along the kerbs
+  for (let u = -22; u <= 22; u += 6.2) for (const side of [-1, 1]) if (b.r() < 0.5) b.prop('car', cx + u, 0, cz + side * (EDGE + 4.4), { rot: Math.PI / 2, color: '#c89210' });
 }
 
 /** the lines that the big avenues run along */
@@ -495,11 +577,15 @@ const CARS = ['#b8b8bc', '#1e2440', '#6a1a28', '#1e4470', '#164a44', '#54545c', 
 
 function streetFurniture(b: Builder, cx: number, cz: number, district: District) {
   const s = EDGE + 2.2;
+  // the street along each side of the block: +z, -z, +x, -x
+  const lines: ['x' | 'z', number, number][] = [['x', cz + PITCH / 2, cx], ['x', cz - PITCH / 2, cx], ['z', cx + PITCH / 2, cz], ['z', cx - PITCH / 2, cz]];
+  const kinds = lines.map(([axis, line, along]) => streetKind(axis, line, along));
+  const lampFor = (k: StreetKind) => (!carsAllowed(k) ? 'globe' : k === 'side' || k === 'cobble' || district === 'brooklyn' || district === 'uptown' ? 'lantern' : 'lamp');
   for (const t of [-20, 14]) {
-    b.prop('lamp', cx + t, 0, cz - s, { rot: Math.PI });
-    b.prop('lamp', cx - t, 0, cz + s);
-    b.prop('lamp', cx - s, 0, cz + t, { rot: -Math.PI / 2 });
-    b.prop('lamp', cx + s, 0, cz - t, { rot: Math.PI / 2 });
+    b.prop(lampFor(kinds[1]), cx + t, 0, cz - s, { rot: Math.PI });
+    b.prop(lampFor(kinds[0]), cx - t, 0, cz + s);
+    b.prop(lampFor(kinds[3]), cx - s, 0, cz + t, { rot: -Math.PI / 2 });
+    b.prop(lampFor(kinds[2]), cx + s, 0, cz - t, { rot: Math.PI / 2 });
   }
   // one kerb per side: a point `u` along it, `out` metres from the block, facing the road
   const kerb = (side: number, u: number, out = 2.4) => {
@@ -508,8 +594,23 @@ function streetFurniture(b: Builder, cx: number, cz: number, district: District)
   };
   const busy = district === 'neon' || district === 'midtown';
   for (let side = 0; side < 4; side++) {
+    const kind = kinds[side], driven = carsAllowed(kind);
+    // streets given over to people, and those being dug up, are furnished once, from one side
+    const own = side === 0 || side === 2;
+    if (lines[side][0] === 'z' && Math.abs(lines[side][1]) === RIVER_HALF) { promenade(b, Math.sign(lines[side][1]), cz, kerb, side); continue; }
+    if (kind === 'pedestrian') { if (own) square(b, kerb, side); continue; }
+    if (kind === 'market') { if (own) marketStreet(b, kerb, side); continue; }
+    if (kind === 'works' && own) roadworks(b, kerb, side);
+    // small trees down the medians
+    if (own && (kind === 'avenue' || kind === 'boulevard')) for (const u of [-18, -6, 6, 18]) {
+      const p = kerb(side, u, MID);
+      b.prop('tree', p.x, 0, p.z, { rot: b.range(0, 6), sx: 0.3, sy: b.range(0.5, 0.65), sz: 0.3, variant: (b.r() * 3) | 0, color: b.pick(['#2c5a3c', '#3f6a34', '#4a5a2c']) });
+    }
+    // meters by the marked bays
+    if (kind === 'standard' || kind === 'oneway') for (let u = -19; u <= 19; u += 6.2) if (b.r() < 0.5) { const p = kerb(side, u, 2.7); b.prop('meter', p.x, 0, p.z, { rot: p.rot }); }
     // parked cars along the kerb
     for (let u = -22; u <= 22; u += 6.2) {
+      if (kind !== 'standard' && kind !== 'oneway' && kind !== 'cobble' && kind !== 'boulevard') break;
       if (b.r() > 0.24) continue;
       const p = kerb(side, u, 4.4);
       const taxi = b.r() < 0.3;
@@ -546,7 +647,7 @@ function streetFurniture(b: Builder, cx: number, cz: number, district: District)
         b.spot(x, 0, z, Math.atan2(p.x - x, p.z - z), 'watch');
       }
     }
-    if (b.r() < 0.09) {
+    if (driven && kind !== 'side' && kind !== 'works' && b.r() < 0.09) {
       const p = kerb(side, b.range(-22, 22), 1.8);
       b.prop('busstop', p.x, 0, p.z, { rot: p.rot });
       b.stops.push({ x: p.x, z: p.z });
@@ -556,7 +657,7 @@ function streetFurniture(b: Builder, cx: number, cz: number, district: District)
     if (b.r() < 0.12) { const p = kerb(side, b.range(-22, 22), 1.9); b.prop('bikerack', p.x, 0, p.z, { rot: p.rot + Math.PI / 2 }); }
     if (b.r() < 0.2) { const p = kerb(side, b.range(-26, 26), 1.4); b.prop('grate', p.x, 0.02, p.z, { rot: p.rot }); }
     // street trees where people live
-    if (district === 'brooklyn' || district === 'uptown') for (let u = -22; u <= 22; u += 11) {
+    if (district === 'brooklyn' || district === 'uptown' || kind === 'side' || kind === 'boulevard') for (let u = -22; u <= 22; u += 11) {
       if (b.r() > 0.45) continue;
       const p = kerb(side, u + b.range(-2, 2), 2.2);
       b.prop('tree', p.x, 0, p.z, { rot: b.range(0, 6), sx: 0.6, sy: b.range(0.6, 0.85), sz: 0.6, variant: (b.r() * 3) | 0, color: b.pick(['#2c5a3c', '#3f6a34', '#5a5a2c', '#6a3e2c']) });
@@ -564,5 +665,73 @@ function streetFurniture(b: Builder, cx: number, cz: number, district: District)
     // neighbours who have stopped to talk
     if (b.r() < (busy ? 0.26 : 0.12)) { const p = kerb(side, b.range(-24, 24), 0.9); b.group(p.x, p.z, 2 + ((b.r() * 2) | 0), 'talk'); }
   }
-  if (b.r() < 0.09) b.prop('subway', cx - 26, 0, cz - s + 0.6);
+  if (b.r() < 0.16 && carsAllowed(kinds[1])) b.prop('subway', cx - 26, 0, cz - s + 0.6);
+}
+
+type Kerb = (side: number, u: number, out?: number) => { x: number; z: number; rot: number; nx: number; nz: number };
+/** metres from the block's edge to the middle of the street */
+const MID = PITCH / 2 - BLOCK / 2;
+
+/** the walk along the river: rail, lamps and benches facing the water */
+function promenade(b: Builder, bank_: number, cz: number, kerb: Kerb, side: number) {
+  const edge = bank_ * (RIVER_HALF - 5.8);
+  for (let u = -38; u <= 38; u += 4) if (!PIERS.some((p) => p.side === bank_ && Math.abs(p.z - (cz + u)) < 6)) b.prop('railing', edge, 0, cz + u);
+  // lamps on the water side, where the ground shader puts their pools
+  for (const dz of bank_ > 0 ? [20, -14] : [-20, 14]) b.prop('globe', bank_ * (RIVER_HALF - 5.4), 0, cz + dz, { rot: Math.PI / 2 });
+  const water = (-bank_ * Math.PI) / 2; // facing the river
+  for (let u = -32; u <= 32; u += 16) {
+    b.prop('bench', bank_ * (RIVER_HALF - 1), 0, cz + u, { rot: water });
+    if (b.r() < 0.55) b.spot(bank_ * (RIVER_HALF - 1), 0, cz + u + 0.4, water, 'sit');
+    if (b.r() < 0.45) b.group(edge + bank_ * 1.3, cz + u + 7, 2, 'watch');
+    const p = kerb(side, u + 8, 2.6);
+    b.prop('planter', p.x, 0, p.z, { rot: p.rot, color: b.pick(['#3f6a34', '#556a30']) });
+  }
+  for (let i = 0; i < 4; i++) b.spot(bank_ * (RIVER_HALF + b.range(-3, 4)), 0, cz + b.range(-34, 34), b.r() < 0.5 ? 0 : Math.PI, 'stroll');
+}
+
+/** a paved square: trees, tables, somebody playing and people with time to spare */
+function square(b: Builder, kerb: Kerb, side: number) {
+  for (const u of [-24, -8, 8, 24]) for (const off of [-4.6, 4.6]) {
+    const p = kerb(side, u + off * 0.4, MID + off);
+    if (b.r() < 0.5) b.prop('tree', p.x, 0, p.z, { rot: b.range(0, 6), sx: 0.55, sy: 0.7, sz: 0.55, variant: (b.r() * 3) | 0, color: b.pick(['#2c5a3c', '#3f6a34', '#6a3e2c']) });
+    else b.prop('planter', p.x, 0, p.z, { rot: p.rot, color: b.pick(['#3f6a34', '#556a30']) });
+  }
+  for (const u of [-16, 16]) for (const off of [-2, 2.4]) {
+    const p = kerb(side, u + off, MID + off);
+    b.prop('cafe', p.x, 0, p.z, { rot: b.range(0, 6), color: b.pick(['#8a2a34', '#1c5a6c', '#9a6820']), variant: 1 });
+    for (const k of [-1, 1]) if (b.r() < 0.6) b.spot(p.x + p.nz * k * 0.75, 0, p.z - p.nx * k * 0.75, Math.atan2(-p.nz * k, p.nx * k), 'sit');
+  }
+  const stage = kerb(side, 0, MID - 3);
+  b.spot(stage.x, 0, stage.z, stage.rot, b.r() < 0.5 ? 'guitar' : 'sax');
+  for (let k = 0; k < 9; k++) {
+    const p = kerb(side, (k / 9 - 0.5) * 8, MID - 3 + b.range(2.4, 4));
+    b.spot(p.x, 0, p.z, Math.atan2(stage.x - p.x, stage.z - p.z), 'watch');
+  }
+  for (let i = 0; i < 5; i++) { const p = kerb(side, b.range(-28, 28), MID + b.range(-6, 6)); b.group(p.x, p.z, 2 + ((b.r() * 2) | 0), 'talk'); }
+  for (let i = 0; i < 6; i++) { const p = kerb(side, b.range(-28, 28), MID + b.range(-5, 5)); b.spot(p.x, 0, p.z, b.range(0, 6.28), 'stroll'); }
+}
+
+/** a street closed to cars, with stalls down both sides */
+function marketStreet(b: Builder, kerb: Kerb, side: number) {
+  const cloths = ['#8a2a34', '#1c5a6c', '#9a6820', '#3a5a2a', '#6a3a5a'];
+  for (let u = -24; u <= 24; u += 5.5) for (const off of [-4.4, 4.4]) {
+    if (b.r() < 0.14) continue;
+    const p = kerb(side, u, MID + off), face = p.rot + (off > 0 ? Math.PI : 0);
+    b.prop('stall', p.x, 0, p.z, { rot: face, color: b.pick(cloths) });
+    b.spot(p.x - Math.sin(face) * 1.5, 0, p.z - Math.cos(face) * 1.5, face, 'vendor');
+    if (b.r() < 0.55) b.spot(p.x + Math.sin(face) * 1.9, 0, p.z + Math.cos(face) * 1.9, face + Math.PI, 'queue');
+  }
+  for (let i = 0; i < 8; i++) { const p = kerb(side, b.range(-28, 28), MID + b.range(-1.6, 1.6)); b.spot(p.x, 0, p.z, b.range(0, 6.28), 'stroll'); }
+}
+
+/** a lane fenced off with its digger, cones and crew */
+function roadworks(b: Builder, kerb: Kerb, side: number) {
+  // fences stand between the works and the traffic lane
+  for (let u = -14; u <= 14; u += 2.2) { const p = kerb(side, u, MID - 3.65); b.prop('barrier', p.x, 0, p.z, { rot: p.rot }); }
+  for (let i = 0; i < 6; i++) for (const end of [-1, 1]) { const p = kerb(side, end * (15.4 + i * 1.1), MID - 3.7 - i * 0.42); b.prop('cone', p.x, 0, p.z); }
+  const dig = kerb(side, -4, MID - 5.1);
+  b.prop('excavator', dig.x, 0, dig.z, { rot: dig.rot + Math.PI / 2 });
+  const vapour = kerb(side, 7, MID - 5);
+  b.prop('grate', vapour.x, 0.02, vapour.z, { rot: vapour.rot });
+  for (const u of [3, 9.5]) { const p = kerb(side, u, MID - 5.2); b.spot(p.x, 0, p.z, b.range(0, 6.28), 'vendor'); }
 }

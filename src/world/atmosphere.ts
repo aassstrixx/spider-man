@@ -48,8 +48,8 @@ ShaderChunk.fog_fragment = /* glsl */`
     vec3 haze = mix(hazeColor(fw), horizonColor(fw), t * t * 0.45);
     // looking down from height the air is clear; haze gathers along level lines of sight
     float level = 1.0 - smoothstep(0.1, 0.65, abs(ray.y));
-    float mid = smoothstep(fn + 40.0, fn + 420.0, dist) * 0.56 * mix(1.0, 0.6, smoothstep(30.0, 190.0, up)) * (0.45 + 0.55 * level);
-    gl_FragColor.rgb = mix(gl_FragColor.rgb, haze * 0.8, mid);
+    float mid = smoothstep(fn + 40.0, fn + 420.0, dist) * 0.6 * mix(1.0, 0.65, smoothstep(30.0, 190.0, up)) * (0.45 + 0.55 * level);
+    gl_FragColor.rgb = mix(gl_FragColor.rgb, haze * 0.95, mid);
     // the air over the streets catches the glow of the lamps
     float mist = exp(-up / 18.0) * smoothstep(50.0, 340.0, dist) * 0.24 * level;
     gl_FragColor.rgb = mix(gl_FragColor.rgb, haze + streetColor(fw) * 0.09, mist);

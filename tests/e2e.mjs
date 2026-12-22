@@ -82,8 +82,11 @@ check('swinging builds speed', top > 22, { top: +top.toFixed(1) });
 
 await page.evaluate(() => {
   const g = window.__game;
-  g.player.launch(g.player.vel.clone().set(20, 12, 0));
-  g.player.pos.y = 90;
+  // over the open river: beside a facade, Space means a wall kick instead of the wing
+  g.player.pos.set(0, 120, 0);
+  g.player.launch(g.player.vel.clone().set(0, 12, 20));
+  g.camera.snap(g.player);
+  g.camera.yaw = 0;
 });
 await run(0.3, ['KeyW']);
 await run(0.05, ['Space']);

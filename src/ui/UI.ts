@@ -1,4 +1,5 @@
 import { Vector3, type PerspectiveCamera } from 'three';
+import { weather } from '../world/weather';
 import type { Settings, Quality, Comic } from '../core/Settings';
 import { DEFAULT_BINDINGS } from '../core/Settings';
 import type { Input } from '../core/Input';
@@ -10,7 +11,7 @@ import { Minimap, type MapBuilding } from './Minimap';
 
 export interface HudState {
   hp: number; energy: number; camo: boolean; district: string; yaw: number; position: Vector3; markers: Marker[];
-  tether: 'none' | 'ready' | 'on'; prompt: string; combo: number; boss: { name: string; frac: number } | null; cinematic: boolean; speed: number;
+  tether: 'far' | 'zip' | 'ready' | 'on' | 'none'; hook: Vector3 | null; prompt: string; combo: number; boss: { name: string; frac: number } | null; cinematic: boolean; speed: number;
   heroYaw: number; course: CourseState | null;
 }
 export interface MenuActions {
@@ -44,6 +45,7 @@ export class UI implements MissionUI {
   private compass: HTMLElement;
   private district: HTMLElement;
   private reticle: HTMLElement;
+  private hookMark!: HTMLElement;
   private promptEl: HTMLElement;
   private hints: HTMLElement;
   private comboEl: HTMLElement;
@@ -77,6 +79,7 @@ export class UI implements MissionUI {
     this.compass = el('div', 'compass', this.hud);
     this.district = el('div', 'district', this.hud);
     this.reticle = el('div', 'reticle', this.hud);
+    this.hookMark = el('div', 'hookmark hidden', this.hud);
     this.promptEl = el('div', 'prompt hidden', this.hud);
     this.hints = el('div', 'hints', this.hud);
     this.comboEl = el('div', 'combo hidden', this.hud);
@@ -143,7 +146,7 @@ export class UI implements MissionUI {
       `${k('tether')} держать — трос, отпустить — полёт · ${k('zip')} рывок`,
       `${k('jump')} прыжок, у стены — отскок, в небе — крыло`,
       `${k('sprint')} держать — бег и хват за стену · ${k('dive')} пике / рогатка`,
-      `${k('trick')} + направление — трюк, нажать ещё раз — связка`,
+      `Трюки в полёте — сами · ${k('trick')} + направление — свой трюк`,
       `${k('attack')} удар · ${k('dodge')} уклонение · ${k('power')} разряд`,
       `${k('camo')} маскировка · ${k('interact')} действие · ${k('pause')} меню и трассы`,
     ].join('<br>');
@@ -196,6 +199,7 @@ export class UI implements MissionUI {
     };
     row(left, 'Качество графики', select<Quality>(s.quality, [['low', 'Низкое'], ['medium', 'Среднее'], ['high', 'Высокое']], (v) => this.settings.set('quality', v)));
     row(left, 'Комикс-стиль', select<Comic>(s.comic, [['full', 'Полный'], ['light', 'Мягкий'], ['off', 'Выключен']], (v) => this.settings.set('comic', v)));
+    row(left, 'Дождь', select(weather.on ? '1' : '0', [['1', 'Идёт'], ['0', 'Выключен']], (v) => weather.set(v === '1')));
     row(left, 'Чувствительность мыши', range(s.sensitivity, 0.2, 2.5, (v) => this.settings.set('sensitivity', v)));
     row(left, 'Инверсия по вертикали', select(s.invertY ? '1' : '0', [['0', 'Нет'], ['1', 'Да']], (v) => this.settings.set('invertY', v === '1')));
     row(left, 'Музыка', range(s.music, 0, 1, (v) => this.settings.set('music', v)));
@@ -291,7 +295,17 @@ export class UI implements MissionUI {
     this.enBar.style.transform = `scaleX(${s.energy / 100})`;
     const d = `${s.district}${s.camo ? ' · маскировка' : ''}${s.speed > 14 ? ` · ${Math.round(s.speed * 3.6)} км/ч` : ''}`;
     if (this.district.textContent !== d) this.district.textContent = d;
-    this.reticle.className = `reticle ${s.tether === 'none' ? '' : s.tether}`;
+    this.reticle.className = `reticle ${s.tether}`;
+    // a ring on the very spot the line would take
+    const spot = s.tether !== 'on' && !s.cinematic ? s.hook : null;
+    this.hookMark.classList.toggle('hidden', !spot);
+    if (spot) {
+      const at = spot.clone().project(camera);
+      this.hookMark.className = `hookmark ${s.tether}`;
+      this.hookMark.style.left = `${(at.x * 0.5 + 0.5) * innerWidth}px`;
+      this.hookMark.style.top = `${(-at.y * 0.5 + 0.5) * innerHeight}px`;
+      this.hookMark.textContent = `${Math.round(spot.distanceTo(s.position))} м`;
+    }
     this.promptEl.classList.toggle('hidden', !s.prompt);
     if (s.prompt) this.promptEl.textContent = s.prompt;
     this.comboEl.classList.toggle('hidden', s.combo < 2);
