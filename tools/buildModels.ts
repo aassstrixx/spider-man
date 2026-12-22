@@ -72,8 +72,9 @@ async function exportCharacter(name: string, parts: Part[], clips: AnimationClip
   const { bones, skeleton } = makeSkeleton();
   root.add(bones[0]);
   let tris = 0;
-  for (const [suffix, glow] of [['body', false], ['glow', true]] as const) {
-    const list = parts.filter((p) => !!p.glow === glow);
+  // mesh names tell the runtime what glows and which head variant a mesh belongs to
+  for (const [suffix, glow, group] of [['body', false, undefined], ['glow', true, undefined], ['mask', false, 'mask'], ['maskglow', true, 'mask'], ['face', false, 'face'], ['faceglow', true, 'face']] as const) {
+    const list = parts.filter((p) => !!p.glow === glow && p.group === group);
     if (!list.length) continue;
     const g = geometryOf(list);
     tris += g.index!.count / 3;

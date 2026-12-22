@@ -1,0 +1,134 @@
+import { PerspectiveCamera, Vector3 } from 'three';
+import type { Input } from '../core/Input';
+import type { Settings } from '../core/Settings';
+import type { Physics } from '../physics/Physics';
+import type { PlayerController } from '../character/PlayerController';
+import { angleDiff, clamp, damp } from '../core/math';
+
+interface Shot { from: Vector3; to: Vector3; look: () => Vector3; t: number; dur: number; fov: number }
+
+/** Third-person orbit camera with speed-aware framing, collision and cinematic shots. */
+export class CameraController {
+  readonly camera = new PerspectiveCamera(65, 1, 0.1, 2600);
+  yaw = 0;
+  pitch = 0.12;
+  private dist = 6;
+  private focus = new Vector3();
+  private idle = 0;
+  private shake = 0;
+  private dip = 0;
+  private shots: Shot[] = [];
+  private onShotsDone: (() => void) | null = null;
+  combat = false;
+
+  constructor(private input: Input, private settings: Settings, private physics: Physics) {}
+
+  get forward() { return this.camera.getWorldDirection(new Vector3()); }
+  get cinematic() { return this.shots.length > 0; }
+
+  snap(player: PlayerController) {
+    this.yaw = player.yaw;
+    this.focus.copy(player.pos).y += 1.5;
+  }
+
+  impulse(shake: number, dip = 0) {
+    this.shake = Math.max(this.shake, shake);
+    this.dip = Math.max(this.dip, dip);
+  }
+
+  play(shots: Omit<Shot, 't'>[], done?: () => void) {
+    this.shots = shots.map((s) => ({ ...s, t: 0 }));
+    this.onShotsDone = done ?? null;
+  }
+  skip() {
+    if (!this.shots.length) return;
+    this.shots = [];
+    const d = this.onShotsDone;
+    this.onShotsDone = null;
+    d?.();
+  }
+
+  private look(player: PlayerController) {
+    const [mx, my] = this.input.consumeMouse();
+    const k = 0.0023 * this.settings.data.sensitivity;
+    if (mx || my) this.idle = 0;
+    this.yaw -= mx * k;
+    this.pitch = clamp(this.pitch + my * k * (this.settings.data.invertY ? -1 : 1), -1.25, 1.35);
+    player.camYaw = this.yaw;
+  }
+
+  update(dt: number, player: PlayerController) {
+    this.idle += dt;
+    this.shake *= Math.exp(-6 * dt);
+    this.dip *= Math.exp(-7 * dt);
+    const cam = this.camera;
+    if (this.shots.length) {
+      this.input.consumeMouse();
+      const s = this.shots[0];
+      s.t += dt;
+      const u = clamp(s.t / s.dur, 0, 1), e = u * u * (3 - 2 * u);
+      cam.position.lerpVectors(s.from, s.to, e);
+      cam.lookAt(s.look());
+      cam.fov += (s.fov - cam.fov) * damp(5, dt);
+      cam.updateProjectionMatrix();
+      if (s.t >= s.dur) {
+        this.shots.shift();
+        if (!this.shots.length) {
+          this.focus.copy(player.pos).y += 1.5;
+          const d = this.onShotsDone;
+          this.onShotsDone = null;
+          d?.();
+        }
+      }
+      return;
+    }
+
+    this.look(player);
+    const speed = player.speed;
+    const mode = player.mode;
+    // drift behind the direction of travel when the mouse rests
+    if (this.idle > 1.1 && speed > 14 && mode !== 'wall' && mode !== 'wallrun' && !this.combat) {
+      const v = player.vel;
+      if (Math.hypot(v.x, v.z) > 8) this.yaw += angleDiff(Math.atan2(v.x, v.z), this.yaw) * damp(1.3, dt);
+      this.pitch += (clamp(-v.y * 0.011, -0.3, 0.75) + 0.08 - this.pitch) * damp(0.8, dt);
+    }
+    if (this.idle > 0.9 && (mode === 'wall' || mode === 'wallrun')) {
+      const n = player.wallNormal;
+      this.yaw += angleDiff(Math.atan2(-n.x, -n.z), this.yaw) * damp(1.6, dt);
+    }
+
+    const head = player.pos.clone().add(new Vector3(0, mode === 'ceiling' ? 0.6 : 1.55, 0));
+    if (this.focus.distanceTo(head) > 12) this.focus.copy(head);
+    this.focus.lerp(head, damp(14, dt));
+    this.focus.addScaledVector(player.vel, dt * 0.55);
+
+    let want = 5.2 + clamp((speed - 8) * 0.11, 0, 5.2);
+    if (mode === 'swing') want += 1.4;
+    if (mode === 'glide') want += 1;
+    if (this.combat) want = 8;
+    this.dist += (want - this.dist) * damp(3, dt);
+
+    const cp = Math.cos(this.pitch);
+    const dir = new Vector3(Math.sin(this.yaw) * cp, -Math.sin(this.pitch), Math.cos(this.yaw) * cp);
+    const right = new Vector3(-Math.cos(this.yaw), 0, Math.sin(this.yaw));
+    const pivot = this.focus.clone().addScaledVector(right, mode === 'ground' && !this.combat ? 0.55 : 0.2);
+    pivot.y += 0.25 - this.dip;
+
+    // keep the lens out of buildings
+    const back = dir.clone().negate();
+    let dist = this.dist;
+    const hit = this.physics.raycast(pivot, back, dist + 0.4);
+    if (hit) dist = Math.max(0.6, hit.distance - 0.35);
+    for (const off of [right, right.clone().negate()]) {
+      const side = this.physics.raycast(pivot.clone().addScaledVector(off, 0.3), back, dist + 0.2);
+      if (side) dist = Math.max(0.6, Math.min(dist, side.distance - 0.25));
+    }
+    cam.position.copy(pivot).addScaledVector(back, dist);
+    if (cam.position.y < -1.5) cam.position.y = -1.5;
+    if (this.shake > 0.001) cam.position.add(new Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(this.shake));
+    cam.lookAt(cam.position.clone().add(dir));
+    const fov = 64 + clamp((speed - 12) * 0.55, 0, 24);
+    cam.fov += (fov - cam.fov) * damp(4, dt);
+    cam.updateProjectionMatrix();
+  }
+}

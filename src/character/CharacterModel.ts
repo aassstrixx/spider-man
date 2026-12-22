@@ -76,7 +76,9 @@ export class Character {
       if ((o as SkinnedMesh).isSkinnedMesh) meshes.push(o as SkinnedMesh);
     });
     for (const mesh of meshes) {
-      const glow = (mesh.material as { name: string }).name === 'glow';
+      const glow = mesh.name.endsWith('glow');
+      // only the coated suit and mask are glossy, never skin or hair
+      const glossy = (this.kind === 'hero' || this.kind === 'echo') && mesh.name !== 'face';
       const mat = glow
         ? new MeshBasicMaterial({ vertexColors: true, color: new Color(1.5, 1.5, 1.5) })
         : new MeshToonMaterial({ vertexColors: true, gradientMap: toonGradient() });
@@ -91,17 +93,20 @@ export class Character {
             float weave = sin(wv.x + wv.y) * sin(wv.x - wv.y);
             outgoingLight *= 1.0 + 0.09 * weave * (1.0 - smoothstep(0.6, 2.2, fwidth(wv.x)));
             float rim = 1.0 - abs(dot(normalize(vViewPosition), normal));
-            outgoingLight += uRim * step(0.68, rim) * 0.32;`}
+            outgoingLight += uRim * step(0.7, rim) * 0.22;
+            // hard comic gloss on the coated panels
+            float gloss = dot(reflect(-normalize(vec3(0.45, 0.75, 0.55)), normal), normalize(vViewPosition));
+            outgoingLight += vec3(0.55, 0.62, 0.85) * step(0.95, gloss) * ${glossy ? '0.11' : '0.0'};`}
             outgoingLight = mix(outgoingLight, vec3(1.0, 0.96, 0.85), uFlash);
             if (uCamo > 0.001) {
               float band = sin(vRest.y * 70.0 - uTime * 7.0 + sin(vRest.x * 30.0 + uTime * 2.0) * 2.0);
-              float edge = pow(1.0 - abs(dot(normalize(vViewPosition), ${glow ? 'vec3(0.0,0.0,1.0)' : 'normal'})), 2.0);
+              float edge = ${glow ? '0.5' : 'pow(1.0 - abs(dot(normalize(vViewPosition), normal)), 2.0)'};
               diffuseColor.a = mix(1.0, 0.04 + edge * 0.45 + step(0.93, band) * 0.18, uCamo);
               outgoingLight = mix(outgoingLight, vec3(0.45, 0.85, 1.0), uCamo * 0.7);
             }
             #include <opaque_fragment>`);
       };
-      mat.customProgramCacheKey = () => (glow ? 'char-glow' : 'char-toon');
+      mat.customProgramCacheKey = () => (glow ? 'char-glow' : `char-toon-${glossy}`);
       mesh.material = mat;
       this.materials.push(mat);
       mesh.castShadow = !glow;
@@ -110,13 +115,24 @@ export class Character {
         const line = new SkinnedMesh(mesh.geometry, outlineMaterial(this.outlineWidth, kind === 'echo' ? '#2a0f45' : '#0d0b1e'));
         line.bind(mesh.skeleton, mesh.bindMatrix);
         line.frustumCulled = false;
+        line.name = `${mesh.name}-outline`;
         mesh.parent!.add(line);
         this.outlines.push(line);
       }
     }
     this.mixer = new AnimationMixer(model);
     for (const c of t.clips) this.actions.set(c.name, this.mixer.clipAction(c));
+    this.setMasked(true);
     this.play('idle', { fade: 0 });
+  }
+
+  /** swap the hero's mask for the bare face (models without a face ignore this) */
+  setMasked(masked: boolean) {
+    const hasFace = !!this.root.getObjectByName('face');
+    this.root.traverse((o) => {
+      if (o.name.startsWith('mask')) o.visible = masked || !hasFace;
+      else if (o.name.startsWith('face')) o.visible = !masked;
+    });
   }
 
   has(name: string) { return this.actions.has(name); }

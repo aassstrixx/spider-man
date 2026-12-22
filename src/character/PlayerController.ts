@@ -1,0 +1,613 @@
+// Player movement state machine: run, jump, tether swing, zip, glide, walls and ceilings.
+import { Matrix4, Quaternion, Vector3 } from 'three';
+import type { Input } from '../core/Input';
+import { CENTRE, type Physics, type Hit } from '../physics/Physics';
+import { angleDiff, clamp, damp, UP } from '../core/math';
+import { attachImpulse, findAnchor, makeAnchor, releaseImpulse, swingStep, type Anchor } from '../traversal/Tether';
+import type { Character } from './CharacterModel';
+import { HALF_X, HALF_Z, RIVER_HALF, BRIDGE_Z } from '../world/layout';
+import type RAPIER from '@dimforge/rapier3d-compat';
+
+export type Mode = 'ground' | 'air' | 'swing' | 'zip' | 'glide' | 'wallrun' | 'wall' | 'ceiling';
+export interface Action { name: string; t: number; dur: number; lock: boolean; drift: Vector3 }
+
+export interface PlayerEvents {
+  tether(point: Vector3): void;
+  release(speed: number): void;
+  jump(): void;
+  land(impact: number): void;
+  zip(point: Vector3): void;
+  trick(): void;
+  splash(at: Vector3): void;
+  boost(): void;
+}
+
+const GRAVITY = 27;
+
+export class PlayerController {
+  readonly pos = new Vector3();
+  readonly vel = new Vector3();
+  yaw = 0;
+  mode: Mode = 'ground';
+  anchor: Anchor | null = null;
+  action: Action | null = null;
+  /** movement is driven by cutscenes or finishers */
+  frozen = false;
+  zipTarget = new Vector3();
+  private zipKind: 'ground' | 'perch' | 'wall' | 'strike' = 'ground';
+  private zipNormal = new Vector3();
+  private zipTime = 0;
+  private strikeDone: (() => void) | null = null;
+  wallNormal = new Vector3(0, 0, 1);
+  private coyote = 0;
+  private airTime = 0;
+  private wallCooldown = 0;
+  private perched = false;
+  private swingArm: 'L' | 'R' = 'R';
+  private tetherWanted = false;
+  private retry = 0;
+  private safe = new Vector3();
+  private trickAnim = 0;
+  /** true when a tether could be attached right now */
+  canTether = false;
+  private probeClock = 0;
+  readonly collider: RAPIER.Collider;
+  private visualQ = new Quaternion();
+  camYaw = 0;
+  aimDir = new Vector3(0, 0, 1);
+  aimOrigin = new Vector3();
+  time = 0;
+
+  constructor(readonly model: Character, private physics: Physics, private input: Input, private events: PlayerEvents) {
+    this.collider = physics.addCharacter();
+  }
+
+  teleport(p: Vector3, yaw: number) {
+    this.pos.copy(p);
+    this.safe.copy(p);
+    this.vel.set(0, 0, 0);
+    this.yaw = yaw;
+    this.mode = 'ground';
+    this.anchor = null;
+    this.action = null;
+    this.perched = true;
+    this.visualQ.setFromAxisAngle(UP, yaw);
+  }
+
+  get speed() { return this.vel.length(); }
+  get chest() { return this.pos.clone().add(new Vector3(0, 1.3, 0)); }
+  get tetherHand() { return this.swingArm; }
+
+  startAction(name: string, dur: number, lock = true, drift = new Vector3()) {
+    this.action = { name, t: 0, dur, lock, drift };
+    this.model.play(name, { once: true, restart: true, fade: 0.08, speed: this.model.duration(name) / dur });
+  }
+
+  private wish(): Vector3 {
+    const f = new Vector3(Math.sin(this.camYaw), 0, Math.cos(this.camYaw));
+    const r = new Vector3(-f.z, 0, f.x);
+    const w = new Vector3();
+    if (this.input.held('forward')) w.add(f);
+    if (this.input.held('back')) w.sub(f);
+    if (this.input.held('right')) w.add(r);
+    if (this.input.held('left')) w.sub(r);
+    return w.lengthSq() > 0 ? w.normalize() : w;
+  }
+
+  private heading(): Vector3 {
+    const cam = new Vector3(Math.sin(this.camYaw), 0, Math.cos(this.camYaw));
+    const w = this.wish();
+    const h = w.lengthSq() ? w : cam;
+    const v = new Vector3(this.vel.x, 0, this.vel.z);
+    if (v.lengthSq() > 64) h.addScaledVector(v.normalize(), 0.5);
+    return h.normalize();
+  }
+
+  private search(): Hit | null {
+    const aim = this.aimDir.y > 0.12 ? this.aimDir : null;
+    return findAnchor(this.physics, this.chest, this.heading(), aim);
+  }
+
+  private tryAttach(): boolean {
+    const hit = this.search();
+    if (!hit) return false;
+    if (this.mode === 'ground') { this.vel.y = Math.max(this.vel.y, 11); this.pos.y += 0.3; }
+    if (this.mode === 'wall' || this.mode === 'wallrun') this.vel.addScaledVector(this.wallNormal, 9).y += 6;
+    const mass = this.chest;
+    this.anchor = makeAnchor(this.physics, hit, mass);
+    attachImpulse(this.vel, mass, this.anchor, this.heading());
+    this.swingArm = this.swingArm === 'R' ? 'L' : 'R';
+    this.mode = 'swing';
+    this.action = null;
+    this.events.tether(hit.point);
+    return true;
+  }
+
+  private release(flip: boolean) {
+    if (this.mode !== 'swing') return;
+    releaseImpulse(this.vel);
+    this.anchor = null;
+    this.mode = 'air';
+    this.airTime = 0.3;
+    this.events.release(this.speed);
+    if (flip && this.speed > 24 && this.vel.y > 2) this.trick();
+  }
+
+  trick() {
+    if (this.mode !== 'air' || this.action) return;
+    const name = this.trickAnim++ % 2 ? 'twist' : 'flip';
+    this.startAction(name, 0.7, false);
+    this.events.trick();
+  }
+
+  /** Right mouse: pull quickly towards the surface under the crosshair. */
+  zip(): boolean {
+    const hit = this.physics.raycast(this.aimOrigin, this.aimDir, 100);
+    if (!hit || hit.point.distanceTo(this.chest) < 3) return false;
+    const target = hit.point.clone();
+    this.zipNormal.copy(hit.normal);
+    this.zipKind = 'ground';
+    if (Math.abs(hit.normal.y) < 0.5) {
+      this.zipKind = 'wall';
+      // close to the top of a wall: go for the rooftop edge instead
+      const probe = hit.point.clone().addScaledVector(hit.normal, -0.6).add(new Vector3(0, 7, 0));
+      const top = this.physics.raycast(probe, new Vector3(0, -1, 0), 8);
+      if (top && top.distance > 0.05 && top.point.y >= hit.point.y - 0.2) {
+        target.copy(top.point);
+        this.zipKind = 'perch';
+      } else target.addScaledVector(hit.normal, 0.45).y -= 0.9;
+    } else if (hit.normal.y < 0) target.y -= 2;
+    this.beginZip(target);
+    return true;
+  }
+
+  private beginZip(target: Vector3) {
+    this.zipTarget.copy(target);
+    this.zipTime = 0;
+    this.anchor = null;
+    this.mode = 'zip';
+    this.action = null;
+    this.swingArm = 'R';
+    this.events.zip(target);
+  }
+
+  /** used by combat: fly to an enemy and call back on contact */
+  strike(target: Vector3, done: () => void) {
+    this.zipKind = 'strike';
+    this.strikeDone = done;
+    this.beginZip(target);
+  }
+
+  update(dt: number) {
+    this.time += dt;
+    this.wallCooldown -= dt;
+    if (this.action) {
+      this.action.t += dt;
+      if (this.action.t >= this.action.dur) this.action = null;
+    }
+    if (this.frozen) { this.animate(dt); return; }
+    const input = this.input;
+    const locked = !!this.action?.lock;
+
+    if (input.hit('tether') && !locked) { this.tetherWanted = true; this.retry = 0; }
+    if (!input.held('tether')) { this.tetherWanted = false; if (this.mode === 'swing') this.release(true); }
+    if (this.tetherWanted && this.mode !== 'swing' && this.mode !== 'zip') {
+      this.retry -= dt;
+      if (this.retry <= 0) {
+        this.retry = 0.07;
+        // wait until just past the top of a jump before re-attaching
+        this.tryAttach();
+      }
+    }
+    if (input.hit('zip') && !locked) this.zip();
+    if (input.hit('trick')) this.trick();
+
+    this.probeClock -= dt;
+    if (this.probeClock <= 0) {
+      this.probeClock = 0.15;
+      this.canTether = this.mode === 'swing' || !!this.search();
+    }
+
+    switch (this.mode) {
+      case 'ground': this.updateGround(dt, locked); break;
+      case 'air': this.updateAir(dt, locked); break;
+      case 'swing': this.updateSwing(dt); break;
+      case 'zip': this.updateZip(dt); break;
+      case 'glide': this.updateGlide(dt); break;
+      case 'wall': case 'wallrun': this.updateWall(dt); break;
+      case 'ceiling': this.updateCeiling(dt); break;
+    }
+    this.bounds();
+    this.animate(dt);
+  }
+
+  private integrate(dt: number) {
+    const before = this.pos.clone();
+    const res = this.physics.move(this.collider, this.pos, this.vel.clone().multiplyScalar(dt));
+    for (const n of res.normals) {
+      const into = this.vel.dot(n);
+      if (into < 0 && n.y < 0.7) this.vel.addScaledVector(n, -into);
+    }
+    return { ...res, moved: this.pos.clone().sub(before) };
+  }
+
+  private face(dir: Vector3, dt: number, rate = 12) {
+    if (dir.x * dir.x + dir.z * dir.z < 0.01) return;
+    this.yaw += angleDiff(Math.atan2(dir.x, dir.z), this.yaw) * damp(rate, dt);
+  }
+
+  private updateGround(dt: number, locked: boolean) {
+    const wish = locked ? new Vector3() : this.wish();
+    const sprint = this.input.held('sprint');
+    const target = wish.clone().multiplyScalar(sprint ? 15.5 : 7);
+    if (this.action?.drift.lengthSq()) target.copy(this.action.drift);
+    const k = damp(this.action?.drift.lengthSq() ? 30 : wish.lengthSq() ? 9 : 13, dt);
+    this.vel.x += (target.x - this.vel.x) * k;
+    this.vel.z += (target.z - this.vel.z) * k;
+    this.vel.y = -4;
+    if (wish.lengthSq()) { this.face(wish, dt); this.perched = false; }
+
+    if (this.input.hit('jump') && !locked) {
+      this.jump(sprint ? 14 : 12);
+      return;
+    }
+    const flatSpeed = Math.hypot(this.vel.x, this.vel.z);
+    const res = this.integrate(dt);
+    if (res.grounded) {
+      this.coyote = 0.12;
+      if (this.pos.y > -0.5) this.safe.copy(this.pos);
+    } else {
+      this.coyote -= dt;
+      // follow small steps down instead of hopping off them
+      const down = this.physics.raycast(this.pos.clone().add(new Vector3(0, 0.3, 0)), new Vector3(0, -1, 0), 0.75);
+      if (down) this.pos.y = down.point.y + 0.01;
+      else if (this.coyote <= 0) { this.mode = 'air'; this.vel.y = 0; this.airTime = 0; return; }
+    }
+    if (wish.lengthSq() && !locked) this.parkour(wish, res.normals, flatSpeed, sprint);
+  }
+
+  /** vault low obstacles automatically and run up walls when sprinting */
+  private parkour(wish: Vector3, normals: Vector3[], speed: number, sprint: boolean) {
+    const ahead = this.pos.clone().addScaledVector(wish, 1.1);
+    const probe = ahead.clone().add(new Vector3(0, 2.4, 0));
+    const top = this.physics.raycast(probe, new Vector3(0, -1, 0), 2.4);
+    if (top && top.normal.y > 0.7) {
+      const h = top.point.y - this.pos.y;
+      if (h > 0.45 && h < 1.7 && speed > 4) {
+        this.jump(Math.sqrt(2 * GRAVITY * (h + 0.6)));
+        this.startAction('flip', 0.55, false);
+        return;
+      }
+    }
+    if (!sprint) return;
+    const wall = normals.find((n) => Math.abs(n.y) < 0.3 && n.dot(wish) < -0.6);
+    if (wall && this.confirmWall(wall)) {
+      this.enterWall(wall, 'wallrun');
+      this.vel.set(0, 14, 0);
+    }
+  }
+
+  private confirmWall(n: Vector3) {
+    return !!this.physics.raycast(this.pos.clone().add(new Vector3(0, 1.9, 0)), n.clone().negate(), 1.2);
+  }
+
+  private jump(power: number) {
+    this.vel.y = power;
+    this.mode = 'air';
+    this.airTime = 0;
+    this.coyote = 0;
+    this.perched = false;
+    this.action = null;
+    this.events.jump();
+    this.model.play('jump', { once: true, restart: true, fade: 0.06 });
+  }
+
+  /** bio-electric leap used by the ability system */
+  superJump() {
+    this.jump(34);
+    this.pos.y += 0.3;
+  }
+
+  launch(v: Vector3) {
+    this.vel.copy(v);
+    this.mode = 'air';
+    this.anchor = null;
+    this.airTime = 0;
+    this.pos.y += 0.2;
+  }
+
+  private updateAir(dt: number, locked: boolean) {
+    this.airTime += dt;
+    this.coyote -= dt;
+    const wish = locked ? new Vector3() : this.wish();
+    const diving = this.input.held('dive');
+    this.vel.y -= (diving ? 48 : GRAVITY) * dt;
+    if (wish.lengthSq()) {
+      const flat = new Vector3(this.vel.x, 0, this.vel.z);
+      const before = flat.length();
+      flat.addScaledVector(wish, 18 * dt);
+      const cap = Math.max(before, 15);
+      if (flat.length() > cap) flat.setLength(cap);
+      this.vel.x = flat.x;
+      this.vel.z = flat.z;
+    }
+    const drag = (diving ? 0.0011 : 0.0042) * this.vel.length() * dt;
+    this.vel.multiplyScalar(1 - drag);
+    if (this.vel.y < -75) this.vel.y = -75;
+    if (this.action?.drift.lengthSq()) this.vel.lerp(this.action.drift, damp(20, dt));
+    this.face(this.vel.x * this.vel.x + this.vel.z * this.vel.z > 4 ? this.vel : wish, dt, 7);
+
+    if (this.input.hit('jump') && !locked) {
+      if (this.coyote > 0) { this.jump(12); return; }
+      if (this.airTime > 0.15) { this.mode = 'glide'; this.action = null; return; }
+    }
+    const fall = -this.vel.y;
+    const hspeed = Math.hypot(this.vel.x, this.vel.z);
+    const vy = this.vel.y;
+    const heading = new Vector3(this.vel.x, 0, this.vel.z).normalize();
+    const res = this.integrate(dt);
+    if (res.grounded && vy <= 0.5) { this.touchDown(fall, hspeed); return; }
+    if (this.wallCooldown <= 0 && !locked) {
+      for (const n of res.normals) {
+        if (n.y < -0.8 && this.input.held('sprint') && vy > 1) { this.mode = 'ceiling'; this.vel.set(0, 0, 0); return; }
+        if (Math.abs(n.y) > 0.3) continue;
+        const pushing = wish.dot(n) < -0.35 || (heading.dot(n) < -0.5 && this.input.held('sprint'));
+        if (pushing && this.confirmWall(n)) {
+          const run = this.input.held('sprint') && vy > -20;
+          this.enterWall(n, run ? 'wallrun' : 'wall');
+          this.vel.set(0, run ? Math.max(12, hspeed * 0.55) : 0, 0);
+          return;
+        }
+      }
+    }
+  }
+
+  private touchDown(fall: number, hspeed: number) {
+    this.mode = 'ground';
+    this.vel.y = 0;
+    this.events.land(fall);
+    if (fall > 17 && hspeed > 6) this.startAction('roll', 0.55, true, new Vector3(this.vel.x, 0, this.vel.z).setLength(Math.min(hspeed, 17)));
+    else if (fall > 16) { this.startAction('land', 0.4, true); this.vel.set(0, 0, 0); }
+    else if (fall > 6) this.startAction('land', 0.22, false);
+  }
+
+  private updateSwing(dt: number) {
+    const a = this.anchor!;
+    const wish = this.wish();
+    const forward = this.input.held('forward') || this.input.held('sprint');
+    if (this.input.held('dive')) this.vel.y -= 14 * dt;
+    if (this.input.hit('jump')) { this.release(false); this.vel.y += 6; this.trick(); return; }
+    const mass = this.chest;
+    const delta = swingStep(dt, mass, this.vel, a, wish, forward);
+    const res = this.physics.move(this.collider, this.pos, delta);
+    for (const n of res.normals) {
+      const into = this.vel.dot(n);
+      if (into < 0) this.vel.addScaledVector(n, -into);
+      // kick off facades instead of sticking to them
+      if (Math.abs(n.y) < 0.4 && into < -6) this.vel.addScaledVector(n, 4);
+    }
+    this.face(this.vel, dt, 9);
+    if (res.grounded && this.vel.y <= 0.5) {
+      this.anchor = null;
+      this.mode = 'ground';
+      this.tetherWanted = false;
+      return;
+    }
+    // rope goes slack above the anchor: let go automatically
+    if (this.chest.y > a.point.y + 4) { this.release(false); this.tetherWanted = false; }
+  }
+
+  private updateZip(dt: number) {
+    this.zipTime += dt;
+    const goal = this.zipTarget;
+    const d = goal.clone().sub(this.pos);
+    if (this.zipKind === 'perch') d.y += 1.6 * clamp((d.length() - 2) / 8, 0, 1);
+    const dist = goal.distanceTo(this.pos);
+    const want = d.normalize().multiplyScalar(Math.min(58, 22 + this.zipTime * 130));
+    this.vel.lerp(want, damp(16, dt));
+    this.face(want, dt, 14);
+    // point launch: jump just before arrival to keep flying
+    if (this.input.hit('jump') && this.zipKind !== 'strike' && dist < 9) {
+      const f = new Vector3(Math.sin(this.camYaw), 0, Math.cos(this.camYaw));
+      this.launch(f.multiplyScalar(30).setY(17));
+      this.events.boost();
+      this.trick();
+      return;
+    }
+    const arrive = Math.max(1.6, this.vel.length() * dt * 1.3);
+    const before = this.pos.distanceTo(goal);
+    const res = this.integrate(dt);
+    const after = this.pos.distanceTo(goal);
+    const blocked = before - after < this.vel.length() * dt * 0.15;
+    if (after > arrive && !(blocked && this.zipTime > 0.12) && this.zipTime < 3) return;
+    const kind = this.zipKind;
+    this.mode = 'air';
+    this.airTime = 0.3;
+    if (kind === 'strike') {
+      this.vel.multiplyScalar(0.1);
+      const cb = this.strikeDone;
+      this.strikeDone = null;
+      cb?.();
+      return;
+    }
+    if (kind === 'perch' && after < 7) {
+      this.pos.copy(goal).y += 0.05;
+      this.vel.set(0, 0, 0);
+      this.mode = 'ground';
+      this.perched = true;
+      this.events.land(4);
+    } else if (kind === 'wall' && after < 5) {
+      this.enterWall(this.zipNormal.clone(), 'wall');
+      this.vel.set(0, 0, 0);
+    } else if (res.grounded) {
+      this.vel.multiplyScalar(0.25);
+      this.mode = 'ground';
+    } else this.vel.multiplyScalar(0.45);
+  }
+
+  private updateGlide(dt: number) {
+    const camF = new Vector3(Math.sin(this.camYaw), 0, Math.cos(this.camYaw));
+    let hs = Math.hypot(this.vel.x, this.vel.z);
+    const nose = this.input.held('forward') ? 1 : this.input.held('back') ? -1 : 0;
+    const sink = nose > 0 ? -13 : nose < 0 ? -3 : -6.5;
+    if (this.vel.y < sink) {
+      // trade falling speed for forward speed
+      const excess = (sink - this.vel.y) * damp(3, dt);
+      this.vel.y += excess;
+      hs += excess * 0.75;
+    } else this.vel.y += (sink - this.vel.y) * damp(2, dt);
+    hs += ((nose > 0 ? 34 : nose < 0 ? 12 : 24) - hs) * damp(0.55, dt);
+    const dir = new Vector3(this.vel.x, 0, this.vel.z);
+    if (dir.lengthSq() < 1) dir.copy(camF);
+    dir.normalize().lerp(camF, damp(1.8, dt)).normalize();
+    this.vel.x = dir.x * hs;
+    this.vel.z = dir.z * hs;
+    this.face(this.vel, dt, 6);
+    if (this.input.hit('jump') || this.input.held('dive')) { this.mode = 'air'; return; }
+    const res = this.integrate(dt);
+    if (res.grounded) this.touchDown(Math.max(7, -this.vel.y), hs);
+  }
+
+  private enterWall(n: Vector3, mode: 'wall' | 'wallrun') {
+    this.wallNormal.set(n.x, 0, n.z).normalize();
+    this.mode = mode;
+    this.action = null;
+    this.anchor = null;
+  }
+
+  private updateWall(dt: number) {
+    const n = this.wallNormal;
+    const sprint = this.input.held('sprint');
+    const right = new Vector3().crossVectors(UP, n).normalize();
+    let ix = 0, iy = 0;
+    if (this.input.held('right')) ix += 1;
+    if (this.input.held('left')) ix -= 1;
+    if (this.input.held('forward')) iy += 1;
+    if (this.input.held('back')) iy -= 1;
+    const speed = sprint ? 16 : 6;
+    const target = right.clone().multiplyScalar(ix * speed).addScaledVector(UP, iy * speed);
+    this.vel.lerp(target, damp(this.mode === 'wallrun' ? 3 : 10, dt));
+    this.mode = this.vel.length() > 9 ? 'wallrun' : 'wall';
+
+    if (this.input.hit('jump')) {
+      const cam = new Vector3(Math.sin(this.camYaw), 0, Math.cos(this.camYaw));
+      const away = n.clone().multiplyScalar(13);
+      if (cam.dot(n) > 0) away.addScaledVector(cam, 9);
+      this.launch(away.setY(13));
+      this.wallCooldown = 0.35;
+      this.events.jump();
+      this.startAction('flip', 0.6, false);
+      return;
+    }
+    if (this.input.held('dive')) { this.mode = 'air'; this.vel.copy(n).multiplyScalar(4); this.wallCooldown = 0.5; return; }
+
+    const move = this.vel.clone().addScaledVector(n, -2).multiplyScalar(dt);
+    const res = this.physics.move(this.collider, this.pos, move);
+    // still touching? probe from the chest and the feet
+    const into = n.clone().negate();
+    const chest = this.physics.raycast(this.pos.clone().add(new Vector3(0, 1.3, 0)), into, 1.1);
+    const feet = this.physics.raycast(this.pos.clone().add(new Vector3(0, 0.25, 0)), into, 1.1);
+    if (!chest && !feet) {
+      if (this.vel.y > 0.5) {
+        // over the lip: hop onto the roof
+        this.launch(n.clone().multiplyScalar(-6).setY(Math.min(17, 8 + this.vel.y * 0.45)));
+        this.wallCooldown = 0.4;
+        this.events.jump();
+        this.startAction('flip', 0.55, false);
+      } else { this.mode = 'air'; this.wallCooldown = 0.3; }
+      return;
+    }
+    const hit = chest ?? feet!;
+    if (Math.abs(hit.normal.y) < 0.3) n.set(hit.normal.x, 0, hit.normal.z).normalize();
+    if (res.grounded && this.vel.y < 0) { this.mode = 'ground'; this.vel.set(0, 0, 0); }
+    if (res.normals.some((c) => c.y < -0.8)) this.vel.y = Math.min(0, this.vel.y);
+  }
+
+  private updateCeiling(dt: number) {
+    const wish = this.wish();
+    this.vel.copy(wish).multiplyScalar(this.input.held('sprint') ? 9 : 5);
+    this.face(wish, dt);
+    if (this.input.hit('jump') || this.input.held('dive')) { this.mode = 'air'; this.wallCooldown = 0.4; this.vel.y = -3; return; }
+    this.physics.move(this.collider, this.pos, this.vel.clone().setY(2).multiplyScalar(dt));
+    const up = this.physics.raycast(this.pos.clone().add(new Vector3(0, 1.4, 0)), UP, 1.2);
+    if (!up) { this.mode = 'air'; this.wallCooldown = 0.3; }
+  }
+
+  private bounds() {
+    const p = this.pos;
+    if (Math.abs(p.x) > HALF_X + 40) { p.x = Math.sign(p.x) * (HALF_X + 40); this.vel.x *= -0.4; }
+    if (Math.abs(p.z) > HALF_Z + 40) { p.z = Math.sign(p.z) * (HALF_Z + 40); this.vel.z *= -0.4; }
+    if (p.y < -2.6 || (Math.abs(p.x) < RIVER_HALF - 8 && p.y < -0.5 && Math.abs(p.z - BRIDGE_Z) > 7)) {
+      this.events.splash(p.clone());
+      this.teleport(this.safe.clone(), this.yaw);
+      this.perched = false;
+    }
+  }
+
+  /** choose the clip for the current state */
+  private animate(dt: number) {
+    const m = this.model;
+    if (!this.action && !this.frozen) {
+      const hs = Math.hypot(this.vel.x, this.vel.z);
+      switch (this.mode) {
+        case 'ground':
+          if (hs < 0.8) m.play(this.perched ? 'perch' : 'idle', { fade: 0.25 });
+          else if (hs < 4.5) m.play('walk', { speed: hs / 2.4 });
+          else if (hs < 10.5) m.play('run', { speed: 0.55 + hs / 14 });
+          else m.play('sprint', { speed: 0.6 + hs / 30 });
+          break;
+        case 'air':
+          if (this.input.held('dive') || this.vel.y < -34) m.play('dive', { fade: 0.25 });
+          else if (this.vel.y < 3 && this.airTime > 0.3) m.play('fall', { fade: 0.3 });
+          else if (m.currentName !== 'jump') m.play('fall', { fade: 0.35 });
+          break;
+        case 'swing': m.play('swing', { fade: 0.22 }); break;
+        case 'zip': m.play('zip', { fade: 0.1 }); break;
+        case 'glide': m.play('glide', { fade: 0.2 }); break;
+        case 'wallrun': m.play('wallrun', { speed: 1.2 }); break;
+        case 'wall': m.play(this.vel.lengthSq() > 1 ? 'crawl' : 'cling', { speed: this.vel.length() / 3 + 0.4 }); break;
+        case 'ceiling': m.play(this.vel.lengthSq() > 1 ? 'crawl' : 'cling', { speed: this.vel.length() / 3 + 0.4 }); break;
+      }
+    }
+    this.orient(dt);
+    m.update(dt);
+    if (this.mode === 'swing' && this.anchor) m.aimArm(this.swingArm, this.anchor.point, 1);
+    else if (this.mode === 'zip') { m.aimArm('R', this.zipTarget.clone().add(new Vector3(0, 1, 0)), 1); m.aimArm('L', this.zipTarget.clone().add(new Vector3(0, 1, 0)), 0.85); }
+  }
+
+  /** place and rotate the model according to the movement surface */
+  private orient(dt: number) {
+    const root = this.model.root;
+    const q = new Quaternion().setFromAxisAngle(UP, this.yaw);
+    const offset = new Vector3();
+    const basis = (up: Vector3, fwd: Vector3) => {
+      const z = fwd.clone().addScaledVector(up, -fwd.dot(up)).normalize();
+      const x = new Vector3().crossVectors(up, z).normalize();
+      return new Quaternion().setFromRotationMatrix(new Matrix4().makeBasis(x, up, z));
+    };
+    let rate = 18;
+    if (this.mode === 'swing' && this.anchor) {
+      // hang from the hand: body axis follows the rope
+      const up = this.anchor.point.clone().sub(this.chest).normalize().lerp(UP, 0.25).normalize();
+      const fwd = this.vel.lengthSq() > 4 ? this.vel.clone().normalize() : new Vector3(Math.sin(this.yaw), 0, Math.cos(this.yaw));
+      if (Math.abs(fwd.dot(up)) < 0.98) q.copy(basis(up, fwd));
+      offset.copy(new Vector3(0, 1.1, 0)).addScaledVector(up, -1.1);
+      rate = 12;
+    } else if (this.mode === 'wall') {
+      const climb = this.vel.lengthSq() > 1 ? this.vel.clone().normalize() : UP.clone();
+      if (climb.y < -0.2) climb.negate();
+      q.copy(basis(this.wallNormal, climb));
+      offset.set(0, 0.9, 0).addScaledVector(this.wallNormal, -0.3);
+    } else if (this.mode === 'wallrun') {
+      const climb = this.vel.lengthSq() > 1 ? this.vel.clone().normalize() : UP.clone();
+      q.copy(basis(this.wallNormal, climb));
+      offset.set(0, 0.9, 0).addScaledVector(this.wallNormal, -0.3);
+    } else if (this.mode === 'ceiling') {
+      q.copy(basis(new Vector3(0, -1, 0), new Vector3(Math.sin(this.yaw), 0, Math.cos(this.yaw))));
+      offset.set(0, 2 * CENTRE - 0.02, 0);
+    }
+    this.visualQ.slerp(q, damp(rate, dt));
+    root.quaternion.copy(this.visualQ);
+    root.position.copy(this.pos).add(offset);
+  }
+}

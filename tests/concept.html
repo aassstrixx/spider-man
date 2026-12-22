@@ -1,0 +1,41 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+body{margin:0;background:#171621;color:#e9e4f5;font:600 15px system-ui,sans-serif}
+#sheet{width:1600px}
+h1{margin:0;padding:18px 24px 6px;font-size:26px;letter-spacing:.04em}
+.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;padding:8px 16px 16px}
+figure{margin:0;background:#8f8a9c}
+figure img{display:block;width:100%}
+figcaption{background:#24222f;padding:7px 10px}
+</style></head><body><div id="sheet"><h1>НИКО · THE BROKEN DIMENSION — лист концепта (рендер игровой модели)</h1><div class="grid"></div></div>
+<script type="module">
+import * as THREE from 'three';
+import { Character, loadCharacters } from '../src/character/CharacterModel.ts';
+await loadCharacters(() => {});
+const W = 390, H = 620;
+const r = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true }); r.setSize(W, H); r.setPixelRatio(2);
+const scene = new THREE.Scene(); scene.background = new THREE.Color('#8f8a9c');
+scene.add(new THREE.HemisphereLight('#dfe0ff', '#4a3a55', 1.5));
+const sun = new THREE.DirectionalLight('#fff0dc', 2.2); sun.position.set(2, 3, 3); scene.add(sun);
+const rim = new THREE.DirectionalLight('#8fa0ff', 1.6); rim.position.set(-3, 1, -2); scene.add(rim);
+const hero = new Character('hero'); scene.add(hero.root); hero.update(0.01);
+const cam = new THREE.PerspectiveCamera(18, W / H, 0.1, 50);
+const grid = document.querySelector('.grid');
+function shot(label, yaw, y, dist, masked, fov = 18) {
+  hero.setMasked(masked); hero.root.rotation.y = yaw;
+  cam.fov = fov; cam.position.set(0, y, dist); cam.lookAt(0, y, 0); cam.updateProjectionMatrix();
+  r.render(scene, cam);
+  const f = document.createElement('figure');
+  f.innerHTML = `<img src="${r.domElement.toDataURL()}"><figcaption>${label}</figcaption>`;
+  grid.appendChild(f);
+}
+shot('1. Спереди', 0, 0.92, 6.1, true);
+shot('2. Сзади', Math.PI, 0.92, 6.1, true);
+shot('3. Сбоку', -Math.PI / 2, 0.92, 6.1, true);
+shot('4. В маске (3/4)', -0.6, 1.35, 3.4, true);
+shot('5. Без маски', -0.35, 1.58, 1.65, false);
+shot('6. Маска крупно', -0.45, 1.665, 1.2, true);
+shot('7. Эмблема крупно', 0, 1.34, 1.15, true);
+shot('8. Материалы и панели', 0.5, 1.12, 2.0, true);
+await Promise.all([...document.images].map((i) => i.decode()));
+window.done = true;
+</script></body></html>

@@ -5,7 +5,7 @@ const b = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsaf
 const p = await b.newPage({ viewport: { width: +w, height: +h } });
 p.on('console', (m) => console.log('console:', m.text()));
 p.on('pageerror', (e) => console.log('pageerror:', e.message));
-await p.goto(`http://localhost:5173/tests/viewer.html?${query}`);
+await p.goto(`http://localhost:5173/tests/${query.startsWith("concept") ? "concept.html" : "viewer.html?" + query}`);
 await p.waitForFunction('window.done', null, { timeout: 60000 });
-await p.screenshot({ path: out });
+await (await p.$("#sheet") ?? p).screenshot({ path: out });
 await b.close();

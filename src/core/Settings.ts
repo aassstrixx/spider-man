@@ -17,7 +17,7 @@ export const DEFAULT_BINDINGS: Record<string, string> = {
   interact: 'KeyE', power: 'KeyQ', camo: 'KeyC', attack: 'KeyF', dodge: 'KeyV', trick: 'KeyR', pause: 'Escape',
 };
 
-const KEY = 'swiftline.settings.v1';
+const KEY = 'broken-dimension.settings.v1';
 const DEFAULTS: SettingsData = {
   quality: 'medium', time: 'sunset', sensitivity: 1, invertY: false, music: 0.5, sfx: 0.8,
   bindings: { ...DEFAULT_BINDINGS },
