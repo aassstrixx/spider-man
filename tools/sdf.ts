@@ -161,3 +161,38 @@ export function cluster(mesh: RawMesh, cell: number): RawMesh {
   }
   return { positions, indices };
 }
+
+/** [y, halfWidth, halfDepth, zCentre] */
+export type Section = [number, number, number, number];
+
+/**
+ * Lofted elliptical cross-sections: gives exact control over a torso silhouette.
+ * Only the sections between y0 and y1 are used, so one profile can be split per bone.
+ */
+export function loft(bone: string, sections: Section[], y0: number, y1: number, k = 0.002): Prim {
+  const at = (y: number): Section => {
+    let i = 0;
+    while (i < sections.length - 2 && y > sections[i + 1][0]) i++;
+    const p0 = sections[Math.max(0, i - 1)], p1 = sections[i], p2 = sections[i + 1], p3 = sections[Math.min(sections.length - 1, i + 2)];
+    const t = Math.max(0, Math.min(1, (y - p1[0]) / (p2[0] - p1[0])));
+    // Catmull-Rom so the outline has no kinks at the control sections
+    const c = (j: number) => 0.5 * (2 * p1[j] + (p2[j] - p0[j]) * t + (2 * p0[j] - 5 * p1[j] + 4 * p2[j] - p3[j]) * t * t + (3 * p1[j] - p0[j] - 3 * p2[j] + p3[j]) * t * t * t);
+    return [y, c(1), c(2), c(3)];
+  };
+  const W = Math.max(...sections.map((s) => s[1])) + 0.03;
+  const D = Math.max(...sections.map((s) => s[2] + Math.abs(s[3]))) + 0.03;
+  return {
+    bone, k,
+    min: [-W, y0 - 0.03, -D],
+    max: [W, y1 + 0.03, D],
+    dist(x, y, z) {
+      const [, a, b, zc] = at(Math.max(y0, Math.min(y1, y)));
+      const pz = z - zc;
+      const q = Math.hypot(x / a, pz / b);
+      const g = Math.hypot(x / (a * a), pz / (b * b));
+      const side = g === 0 ? -Math.min(a, b) : (q * (q - 1)) / g;
+      const cap = Math.max(y0 - y, y - y1);
+      return cap > 0 ? Math.hypot(Math.max(side, 0), cap) : Math.max(side, cap);
+    },
+  };
+}

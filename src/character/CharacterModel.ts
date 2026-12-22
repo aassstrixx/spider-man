@@ -63,7 +63,7 @@ export class Character {
   private materials: (MeshToonMaterial | MeshBasicMaterial)[] = [];
   private outlines: SkinnedMesh[] = [];
   readonly uniforms = { uRim: { value: new Color('#7fe9ff') }, uCamo: { value: 0 }, uTime: { value: 0 }, uFlash: { value: 0 } };
-  private outlineWidth = { value: 0.009 };
+  private outlineWidth = { value: 0.0065 };
 
   constructor(readonly kind: CharacterKind) {
     const t = templates.get(kind);
@@ -93,12 +93,12 @@ export class Character {
             float weave = sin(wv.x + wv.y) * sin(wv.x - wv.y);
             outgoingLight *= 1.0 + 0.09 * weave * (1.0 - smoothstep(0.6, 2.2, fwidth(wv.x)));
             float rim = 1.0 - abs(dot(normalize(vViewPosition), normal));
-            outgoingLight += uRim * step(0.7, rim) * 0.22;
+            outgoingLight += uRim * step(0.72, rim) * ${glossy ? '0.07' : '0.2'};
             // hard comic gloss on the coated panels
             float gloss = dot(reflect(-normalize(vec3(0.45, 0.75, 0.55)), normal), normalize(vViewPosition));
             float gloss2 = dot(reflect(-normalize(vec3(-0.75, 0.2, 0.45)), normal), normalize(vViewPosition));
             // latex: a soft sheen plus two hard highlights
-            ${glossy ? 'outgoingLight += vec3(0.42, 0.5, 0.75) * (smoothstep(0.55, 1.0, gloss) * 0.09 + step(0.945, gloss) * 0.2 + step(0.97, gloss2) * 0.14) + uRim * pow(rim, 3.0) * 0.16;' : ''}`}
+            ${glossy ? 'outgoingLight += vec3(0.4, 0.46, 0.68) * (smoothstep(0.3, 1.0, gloss) * 0.07 + smoothstep(0.955, 0.99, gloss) * 0.09) + uRim * pow(rim, 3.5) * 0.08;' : ''}`}
             outgoingLight = mix(outgoingLight, vec3(1.0, 0.96, 0.85), uFlash);
             if (uCamo > 0.001) {
               float band = sin(vRest.y * 70.0 - uTime * 7.0 + sin(vRest.x * 30.0 + uTime * 2.0) * 2.0);
@@ -114,7 +114,9 @@ export class Character {
       mesh.castShadow = !glow;
       mesh.frustumCulled = false;
       if (!glow) {
-        const line = new SkinnedMesh(mesh.geometry, outlineMaterial(this.outlineWidth, kind === 'echo' ? '#2a0f45' : '#0d0b1e'));
+        // thinner ink on the face so eyes and nose stay clean
+        const width = mesh.name === 'face' ? { value: 0.0022 } : this.outlineWidth;
+        const line = new SkinnedMesh(mesh.geometry, outlineMaterial(width, kind === 'echo' ? '#2a0f45' : '#0d0b1e'));
         line.bind(mesh.skeleton, mesh.bindMatrix);
         line.frustumCulled = false;
         line.name = `${mesh.name}-outline`;

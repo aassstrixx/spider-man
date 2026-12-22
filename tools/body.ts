@@ -1,6 +1,6 @@
 // Builds skinned humanoid geometry for the game's original characters.
 import { BONES, BONE_INDEX, HAND_END_L, bonePos, type Vec3 } from '../src/character/rig';
-import { cone, ellipsoid, surfaceNets, smooth, cluster, fieldDist, type Prim, type RawMesh } from './sdf';
+import { cone, ellipsoid, loft, surfaceNets, smooth, cluster, fieldDist, type Prim, type RawMesh, type Section } from './sdf';
 
 export interface Build { girth: number; shoulders: number; legs: number; /** cap on the upper-thigh radius */ hip?: number }
 
@@ -81,6 +81,50 @@ export function bodyPrims(b: Build, features = true): Prim[] {
   return out;
 }
 
+/** Lean young male anatomy, about seven and a half heads tall. */
+export function leanPrims(features: boolean): Prim[] {
+  const torso: Section[] = [
+    [0.865, 0.085, 0.064, -0.006], [0.905, 0.134, 0.086, -0.012], [0.955, 0.149, 0.096, -0.014], [1.02, 0.137, 0.088, -0.006],
+    [1.095, 0.127, 0.083, 0.0], [1.17, 0.134, 0.087, 0.001], [1.25, 0.149, 0.097, -0.002], [1.33, 0.162, 0.101, -0.006],
+    [1.39, 0.166, 0.094, -0.011], [1.44, 0.142, 0.079, -0.017], [1.48, 0.084, 0.064, -0.018], [1.515, 0.05, 0.05, -0.012],
+  ];
+  const out: Prim[] = [
+    loft('hips', torso, 0.865, 1.05), loft('spine', torso, 1.03, 1.21), loft('chest', torso, 1.19, 1.515),
+    // neck and the slope of the trapezius
+    cone('neck', [0, 1.45, -0.016], [0, 1.585, -0.002], 0.056, 0.049, 0.022),
+    // head: cranium, face and a youthful jaw
+    ellipsoid('head', [0, 1.675, -0.004], [0.091, 0.108, 0.104], 0.02),
+    ellipsoid('head', [0, 1.635, 0.022], [0.074, 0.072, 0.082], 0.03),
+    ellipsoid('head', [0, 1.595, 0.062], [0.033, 0.026, 0.032], 0.028),
+    ...(features ? facePrims() : []),
+  ];
+  for (const s of [1, -1]) {
+    const S = s > 0 ? 'L' : 'R';
+    const sho = side(bonePos('upperArmL'), s), elb = side(bonePos('foreArmL'), s), wr = side(bonePos('handL'), s);
+    const hip = side(bonePos('thighL'), s), knee = side(bonePos('shinL'), s), ank = side(bonePos('footL'), s);
+    out.push(
+      cone('chest', [0.028 * s, 1.505, -0.022], [0.155 * s, 1.437, -0.016], 0.03, 0.033, 0.04), // trapezius
+      ellipsoid('chest', [0.064 * s, 1.34, 0.05], [0.072, 0.052, 0.042], 0.04), // soft chest
+      ellipsoid(`upperArm${S}`, add(sho, -0.004 * s, -0.022, 0), [0.052, 0.07, 0.05], 0.034), // shoulder
+      // consecutive limb segments use a tiny blend radius, otherwise joints swell into beads
+      cone(`upperArm${S}`, sho, lerp3(sho, elb, 0.55), 0.044, 0.039, 0.003),
+      cone(`upperArm${S}`, lerp3(sho, elb, 0.55), elb, 0.039, 0.0325, 0.003),
+      cone(`foreArm${S}`, elb, lerp3(elb, wr, 0.28), 0.0325, 0.0355, 0.003),
+      cone(`foreArm${S}`, lerp3(elb, wr, 0.28), wr, 0.0355, 0.0225, 0.003),
+      ellipsoid('hips', [0.062 * s, 0.928, -0.048], [0.072, 0.078, 0.062], 0.04), // glutes
+      cone(`thigh${S}`, add(hip, -0.006 * s, 0.012, -0.004), lerp3(hip, knee, 0.42), 0.072, 0.061, 0.035),
+      cone(`thigh${S}`, lerp3(hip, knee, 0.42), knee, 0.061, 0.0435, 0.003),
+      cone(`shin${S}`, knee, add(lerp3(knee, ank, 0.3), 0, 0, -0.008), 0.0435, 0.0455, 0.003),
+      cone(`shin${S}`, add(lerp3(knee, ank, 0.3), 0, 0, -0.008), add(ank, 0, 0.03, -0.004), 0.0455, 0.029, 0.003),
+      // foot: ankle, heel, instep and a low toe box
+      cone(`foot${S}`, add(ank, 0, 0.04, -0.004), add(ank, 0, -0.022, -0.006), 0.03, 0.038, 0.02),
+      cone(`foot${S}`, [ank[0], 0.042, -0.042], [ank[0] + 0.003 * s, 0.044, 0.055], 0.04, 0.04, 0.025),
+      cone(`toe${S}`, [ank[0] + 0.003 * s, 0.037, 0.055], [ank[0] + 0.007 * s, 0.028, 0.128], 0.037, 0.028, 0.022, 1.2, 1),
+    );
+  }
+  return out;
+}
+
 export function handPrims(s: number, g: number): Prim[] {
   const sfx = s > 0 ? 'L' : 'R';
   const bone = `hand${sfx}`;
@@ -149,8 +193,8 @@ function toSurface(mesh: RawMesh, prims: Prim[], sigma: number): Surface {
   return { verts, tris: mesh.indices.slice() };
 }
 
-export function makeBody(b: Build, quality = 1, prims: Prim[] = bodyPrims(b)): Surface {
-  const body = toSurface(sculpt(prims, 0.0095 / quality, 3, 0.0135 / quality), prims, 0.016);
+export function makeBody(b: Build, quality = 1, prims: Prim[] = bodyPrims(b), voxel = 0.0095, decimate = 0.0135): Surface {
+  const body = toSurface(sculpt(prims, voxel / quality, decimate ? 3 : 7, decimate / quality), prims, 0.018);
   for (const s of [1, -1]) {
     const hp = handPrims(s, b.girth);
     merge(body, toSurface(sculpt(hp, 0.0048 / quality, 2, 0.0062 / quality), hp, 0.012));

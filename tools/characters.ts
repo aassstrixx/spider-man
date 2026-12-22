@@ -1,6 +1,6 @@
 // Original character designs: palettes, costume colour zones and accessories.
 import { HAND_END_L, bonePos, type Vec3 } from '../src/character/rig';
-import { bodyPrims, makeBody, merge, splitByField, rigid, decal, side, type Build, type Surface } from './body';
+import { bodyPrims, leanPrims, makeBody, merge, splitByField, rigid, decal, side, type Build, type Surface } from './body';
 import { cone, ellipsoid } from './sdf';
 
 export interface Part { surface: Surface; color: (tri: number, c: Vec3) => string; glow?: boolean; group?: 'mask' | 'face' }
@@ -48,21 +48,17 @@ function curlyHair(): Surface {
     if (z > 0.45 && y < 0.62) continue; // keep the forehead clear
     if (z > -0.35 && y < 0.02) continue; // and the ears
     const fade = y > 0.45 ? 1 : 0.7;
-    const c: Vec3 = [x * 0.092 * (1 + (rand() - 0.5) * 0.06), 1.702 + y * 0.092 + (y > 0.6 ? 0.006 : 0), -0.012 + z * 0.1];
+    const c: Vec3 = [x * 0.093 * (1 + (rand() - 0.5) * 0.06), 1.706 + y * 0.092 + (y > 0.6 ? 0.006 : 0), -0.012 + z * 0.1];
     prims.push(ellipsoid('head', c, [0.0125 * fade, 0.0125 * fade, 0.0125 * fade], 0.004));
   }
   return rigid(prims, 0.0052, 'head', 1, 0.0075);
 }
 
 export function heroParts(pal: Palette, variant: 'hero' | 'echo'): Part[] {
-  // lean young build: no added muscle masses, narrow waist and slim limbs
-  const build: Build = { girth: 0.85, shoulders: 1.05, legs: 0.84, hip: 0.056 };
-  const prims = [
-    ...bodyPrims(build, false).map((m) => (m.bone === 'chest' || m.bone === 'spine' ? { ...m, k: m.k * 1.5 } : m)),
-    // straight male torso: the waist is close to the hips in width
-    ellipsoid('spine', [0, 1.085, -0.006], [0.122, 0.13, 0.074], 0.05),
-  ];
-  const body = makeBody(build, 1, prims);
+  const build: Build = { girth: 0.92, shoulders: 1, legs: 0.9 };
+  const prims = leanPrims(false);
+  // meshed directly at a slightly coarser voxel: cleaner topology than decimating
+  const body = makeBody(build, 1, prims, 0.0102, 0);
   splitByField(body, (p) => p[1] - 1.515);
 
   // the head is exported separately so the mask can be swapped for the face
@@ -82,7 +78,7 @@ export function heroParts(pal: Palette, variant: 'hero' | 'echo'): Part[] {
   if (variant === 'hero') {
     // unmasked: Niko's own face
     // the bare head is sculpted with nose and ears blended in
-    const facial = bodyPrims(build, true).filter((m) => m.bone === 'head' || m.bone === 'neck');
+    const facial = leanPrims(true).filter((m) => m.bone === 'head' || m.bone === 'neck');
     const bare = rigid(facial, 0.0055, 'head', 3, 0.0068);
     splitByField(bare, (p) => p[1] - 1.515);
     const above: number[] = [];

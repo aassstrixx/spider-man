@@ -46,7 +46,7 @@ export function solvePose(p: Pose): { q: Record<string, Quaternion>; hips: Vecto
 }
 
 const BASE: Pose = {
-  aL: [0.3, -1, 0.02], fL: [0.18, -1, 0.22], aR: [0.3, -1, 0.02], fR: [0.18, -1, 0.22],
+  aL: [0.19, -1, -0.01], fL: [0.12, -1, 0.17], aR: [0.19, -1, -0.01], fR: [0.12, -1, 0.17],
   tL: [0.05, -1, 0], sL: [0.02, -1, -0.02], tR: [0.05, -1, 0], sR: [0.02, -1, -0.02],
 };
 const P = (o: Pose): Pose => ({ ...BASE, ...o });
@@ -156,7 +156,7 @@ export function buildClips(): AnimationClip[] {
     return P({
       root: [0.012 * b, -0.012 + 0.006 * Math.cos(t * Math.PI * 4), 0], hips: [0, 0.04 * b, 0.015 * b],
       chest: [0.02 * Math.cos(t * Math.PI * 4), -0.04 * b, -0.02 * b], head: [0, 0.1 * Math.sin(t * Math.PI * 2 + 1), 0],
-      aL: [0.3, -1, 0.02 + 0.02 * b], aR: [0.3, -1, 0.02 - 0.02 * b], tL: [0.13, -1, 0.04], tR: [0.11, -1, -0.02],
+      aL: [0.19, -1, 0.0 + 0.02 * b], aR: [0.19, -1, 0.0 - 0.02 * b], tL: [0.08, -1, 0.03], tR: [0.07, -1, -0.02],
     });
   });
   clip('walk', 1.0, gait(0.45, 0.7, 0.08, 0.4, 0.35, 0.028));
