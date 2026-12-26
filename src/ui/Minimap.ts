@@ -5,7 +5,7 @@ import { HALF_X, HALF_Z, RIVER_HALF, BRIDGE_Z, BRIDGE2_Z, LAND_Z, PIERS, PIER_LE
 import { promX, SQUARE_REACH } from '../world/square';
 
 export interface MapBuilding { x: number; z: number; w: number; d: number; h: number; shape?: number }
-export interface MapMark { pos: Vector3; kind: 'goal' | 'side' | 'enemy' | 'ring'; label: string }
+export interface MapMark { pos: Vector3; kind: 'goal' | 'side' | 'enemy' | 'ring' | 'way'; label: string }
 
 const SIZE = 172;
 /** pixels per metre of the baked map and of the view */
@@ -13,7 +13,7 @@ const BAKE = 0.6, VIEW = 0.42;
 const PAD = 480;
 /** the map runs from beyond the head of the river to the far side of the strait */
 const NORTH = -OUT_N + 620, SOUTH = FAR_QUAY + 760;
-const COLOURS = { goal: '#ffd36a', side: '#c9a8ff', enemy: '#ff5a7a', ring: '#ffe39a' };
+const COLOURS = { goal: '#ffd36a', side: '#c9a8ff', enemy: '#ff5a7a', ring: '#ffe39a', way: '#46d9ee' };
 
 export class Minimap {
   private canvas = document.createElement('canvas');

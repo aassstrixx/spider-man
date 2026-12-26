@@ -1,13 +1,25 @@
-import { Vector3, type PerspectiveCamera } from 'three';
-import { sky, TIME_NAMES, WEATHER_NAMES, type TimeChoice, type WeatherChoice } from '../world/sky';
-import type { Settings, Quality, Comic } from '../core/Settings';
-import { DEFAULT_BINDINGS } from '../core/Settings';
+// The whole interface: loading screen, main menu, pause, map and the HUD.
+import { Vector3, type PerspectiveCamera, type WebGLRenderer } from 'three';
+import type { Settings } from '../core/Settings';
 import type { Input } from '../core/Input';
+import type { City } from '../world/layout';
 import type { Line } from '../missions/types';
 import type { Marker, MissionUI } from '../missions/MissionManager';
 import { angleDiff } from '../core/math';
 import { formatTime, type CourseState } from '../missions/courses';
-import { Minimap, type MapBuilding } from './Minimap';
+import { Minimap, type MapBuilding, type MapMark } from './Minimap';
+import { paperGrain, tornEdges } from './art';
+import { el, keyName } from './dom';
+import { loadLettering } from './lettering';
+import { LoadingScreen, type Stage } from './LoadingScreen';
+import { TitleMenu } from './TitleMenu';
+import { PauseMenu } from './PauseMenu';
+import { WorldMap } from './WorldMap';
+import { navigate } from './nav';
+import { takePortraits, type Portraits } from './portrait';
+import type { SheetHooks } from './SettingsSheet';
+
+export { keyName };
 
 export interface HudState {
   hp: number; energy: number; camo: boolean; district: string; yaw: number; position: Vector3; markers: Marker[];
@@ -15,25 +27,8 @@ export interface HudState {
   heroYaw: number; course: CourseState | null;
 }
 export interface MenuActions {
-  play(): void; resume(): void; restart(): void; story(): void; click(): void;
+  play(): void; resume(): void; pause(): void; restart(): void; story(): void; click(): void;
   course(id: string): void; freeRoam(): void; courses(): { id: string; name: string; best: number | null }[];
-}
-
-const ACTION_NAMES: Record<string, string> = {
-  forward: 'Вперёд', back: 'Назад', left: 'Влево', right: 'Вправо', sprint: 'Бег / вверх по стене', jump: 'Прыжок / отскок / крыло', tether: 'Трос (держать)',
-  zip: 'Рывок к точке', dive: 'Пикирование', interact: 'Действие / добивание', power: 'Разряд', camo: 'Маскировка', attack: 'Удар', dodge: 'Уклонение', trick: 'Трюк', restart: 'Трасса заново', pause: 'Пауза',
-};
-
-export const keyName = (code: string) =>
-  ({ Mouse0: 'ЛКМ', Mouse1: 'СКМ', Mouse2: 'ПКМ', Space: 'Пробел', ShiftLeft: 'Shift', ControlLeft: 'Ctrl', Escape: 'Esc' } as Record<string, string>)[code]
-  ?? code.replace(/^Key|^Digit/, '');
-
-function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', parent?: HTMLElement, html = ''): HTMLElementTagNameMap[K] {
-  const e = document.createElement(tag);
-  if (cls) e.className = cls;
-  if (html) e.innerHTML = html;
-  parent?.appendChild(e);
-  return e;
 }
 
 export class UI implements MissionUI {
@@ -45,7 +40,7 @@ export class UI implements MissionUI {
   private compass: HTMLElement;
   private district: HTMLElement;
   private reticle: HTMLElement;
-  private hookMark!: HTMLElement;
+  private hookMark: HTMLElement;
   private promptEl: HTMLElement;
   private hints: HTMLElement;
   private comboEl: HTMLElement;
@@ -53,28 +48,44 @@ export class UI implements MissionUI {
   private sub: HTMLElement;
   private toast: HTMLElement;
   private markerPool: HTMLElement[] = [];
-  private title: HTMLElement;
-  private pauseEl: HTMLElement;
+  private loading: LoadingScreen;
+  private title: TitleMenu;
+  private pauseMenu: PauseMenu;
+  private map: WorldMap;
   private fadeEl: HTMLElement;
   private toastTimer = 0;
   private objectiveKey = '';
   private subKey = '';
+  private promptKey = '';
   private minimap: Minimap;
   private courseEl: HTMLElement;
   private courseInfo: HTMLElement;
   private arrowEl: HTMLElement;
   private countEl: HTMLElement;
   private courseKey = '';
+  private portraitSet: Portraits = {};
+  /** interface pixels to a design pixel: the whole layout scales with the window */
+  private unit = 1;
+  /** what the HUD last showed, for the map and the pause menu */
+  private last: { position: Vector3; heading: number; district: string; markers: Marker[] } = { position: new Vector3(), heading: 0, district: '', markers: [] };
+  private waypoint: { x: number; z: number } | null = null;
+  private mapFromGame = false;
 
   constructor(private settings: Settings, private input: Input, private actions: MenuActions) {
     this.root.id = 'ui';
     document.body.appendChild(this.root);
+    paperGrain();
+    tornEdges();
+    void loadLettering();
+
     this.hud = el('div', 'hud hidden', this.root);
     const bars = el('div', 'bars', this.hud);
-    el('small', '', bars, 'ЗДОРОВЬЕ');
-    this.hpBar = el('i', '', el('div', 'bar hp', bars));
-    el('small', '', bars, 'ЗАРЯД');
-    this.enBar = el('i', '', el('div', 'bar en', bars));
+    el('div', 'crest', bars, '<svg viewBox="0 0 40 46" aria-hidden="true"><path d="M20 2L38 12v22L20 44 2 34V12z"/><path class="split" d="M24 4l-9 16 9 5-10 19"/></svg>');
+    const hp = el('div', 'gauge hp', bars), en = el('div', 'gauge en', bars);
+    el('small', '', hp, 'Здоровье');
+    this.hpBar = el('i', '', el('div', 'bar', hp));
+    el('small', '', en, 'Заряд');
+    this.enBar = el('i', '', el('div', 'bar', en));
     this.obj = el('div', 'objective', this.hud);
     this.compass = el('div', 'compass', this.hud);
     this.district = el('div', 'district', this.hud);
@@ -84,58 +95,147 @@ export class UI implements MissionUI {
     this.hints = el('div', 'hints', this.hud);
     this.comboEl = el('div', 'combo hidden', this.hud);
     this.bossEl = el('div', 'boss hidden', this.hud);
-    this.minimap = new Minimap(this.hud);
+    this.minimap = new Minimap(el('div', 'radar', this.hud));
     this.courseEl = el('div', 'course hidden', this.hud);
     this.courseInfo = el('div', 'course-info', this.courseEl);
     this.arrowEl = el('div', 'course-arrow', this.courseEl, '<i></i><b></b>');
     this.countEl = el('div', 'countdown hidden', this.hud);
     this.sub = el('div', 'subtitle hidden', this.root);
     this.toast = el('div', 'toast hidden', this.root);
-    el('div', 'skip', this.root, 'Пробел — пропустить');
+    el('div', 'skip', this.root, `<kbd>Пробел</kbd> пропустить`);
     this.fadeEl = el('div', 'fade', this.root);
 
-    this.title = el('div', 'screen title', this.root);
-    const t = el('div', '', this.title);
-    el('h1', '', t, 'The Broken<br>Dimension');
-    el('h4', '', t, 'Разлом измерений');
-    el('p', '', t, 'Нико Вега, крыши большого города и трещина в небе. Раскачивайся на тросе, ползай по стенам, бей разрядом и уходи в невидимость.');
-    el('div', 'load', t, '<i></i>');
+    const hooks: SheetHooks = { click: () => actions.click(), keysChanged: () => this.renderHints(), portraits: () => this.portraitSet };
+    this.title = new TitleMenu(this.root, settings, input, actions, hooks);
+    this.pauseMenu = new PauseMenu(this.root, settings, input, actions, hooks);
+    this.map = new WorldMap(this.root, settings, {
+      close: () => this.closeMap(),
+      click: () => actions.click(),
+      waypoint: (at) => { this.waypoint = at; },
+    });
+    this.loading = new LoadingScreen(this.root, settings);
+    document.getElementById('boot')?.remove();
 
-    this.pauseEl = el('div', 'screen pause hidden', this.root);
     this.renderHints();
+    this.resize();
+    addEventListener('resize', () => this.resize());
+    // ahead of the game's own listeners, so that a key spent on a menu goes no further
+    addEventListener('keydown', (e) => this.key(e), true);
   }
 
-  progress(p: number) {
-    const i = this.title.querySelector('.load i') as HTMLElement | null;
-    if (i) i.style.width = `${Math.round(p * 100)}%`;
+  // ---- start-up
+
+  /** a stage of start-up begins; resolves once the screen has had a chance to show it */
+  stage(id: Stage): Promise<void> {
+    this.loading.stage(id);
+    return new Promise((done) => {
+      requestAnimationFrame(() => setTimeout(done, 0));
+      // no frames come while the page is hidden
+      setTimeout(done, 120);
+    });
+  }
+
+  /** how far through the current stage, 0..1 */
+  progress(p: number) { this.loading.set(p); }
+
+  /** the models are in: take the hero's pictures for the loading screen and the guide */
+  portraits(renderer: WebGLRenderer) {
+    this.portraitSet = takePortraits(renderer);
+    if (this.portraitSet.swing) this.loading.hero(this.portraitSet.swing, this.portraitSet.hand);
   }
 
   ready() {
-    const t = this.title.firstElementChild as HTMLElement;
-    this.title.querySelector('.load')?.remove();
-    const go = el('button', 'btn', t, 'Играть: сюжет');
-    go.id = 'btn-play';
-    go.onclick = () => this.actions.story();
-    const free = el('button', 'btn alt', t, 'Свободный город');
-    free.id = 'btn-free';
-    free.onclick = () => this.actions.play();
-    const timed = el('button', 'btn alt', t, 'Трассы на время');
-    timed.id = 'btn-course';
-    timed.onclick = () => this.actions.course(this.actions.courses()[0].id);
-    el('p', '', t, '<br>Мышь — камера · ЛКМ — трос · ПКМ — рывок · Esc — меню и настройки');
+    this.loading.done();
+    this.title.show();
   }
 
-  error(message: string) {
-    const t = this.title.firstElementChild as HTMLElement;
-    el('p', '', t, `Не удалось запустить игру: ${message}`);
-  }
+  error(message: string) { this.loading.fail(message); }
 
   /** the buildings the minimap is drawn from */
   setMap(buildings: MapBuilding[]) { this.minimap.build(buildings); }
 
+  /** the city the full map is drawn from */
+  setWorld(city: City) { this.map.setCity(city); }
+
+  // ---- screens
+
   showGame() {
-    this.title.classList.add('hidden');
+    const fresh = this.title.visible;
+    this.title.hide();
+    this.map.hide();
+    this.waypoint = null;
+    (document.activeElement as HTMLElement | null)?.blur();
     this.hud.classList.remove('hidden');
+    if (fresh) {
+      // a page of ink swept away
+      const wipe = el('div', 'wipe', this.root);
+      setTimeout(() => wipe.remove(), 800);
+    }
+  }
+
+  pause(open: boolean) {
+    if (open) {
+      const where = [this.last.district, this.obj.querySelector('p')?.textContent].filter(Boolean).join(' — ');
+      this.pauseMenu.show(where, () => this.openMap(false));
+    } else {
+      this.map.hide();
+      this.pauseMenu.hide();
+      // the pointer moved about the menu; that must not turn the camera
+      this.input.consumeMouse();
+    }
+    this.root.classList.toggle('paused', open);
+  }
+
+  private openMap(fromGame: boolean) {
+    this.mapFromGame = fromGame;
+    this.actions.click();
+    (document.activeElement as HTMLElement | null)?.blur();
+    this.map.show({ hero: this.last.position, heading: this.last.heading, district: this.last.district, markers: this.last.markers, waypoint: this.waypoint });
+  }
+
+  private closeMap() {
+    this.map.hide();
+    if (this.mapFromGame) this.actions.resume();
+  }
+
+  private key(e: KeyboardEvent) {
+    const used = () => { e.preventDefault(); e.stopImmediatePropagation(); };
+    // a new key for an action: it is for the settings page alone
+    if (this.input.capture) {
+      used();
+      if (e.repeat) return;
+      const take = this.input.capture;
+      this.input.capture = null;
+      take(e.code);
+      return;
+    }
+    const map = e.code === this.settings.data.bindings.map;
+    if (this.map.open) { used(); this.map.key(e); return; }
+    const playing = !this.title.visible && !this.pauseMenu.visible && !this.hud.classList.contains('hidden');
+    if (map && playing) {
+      used();
+      if (e.repeat) return;
+      this.actions.pause();
+      this.openMap(true);
+      return;
+    }
+    if (map && this.pauseMenu.visible) { used(); if (!e.repeat) this.openMap(false); return; }
+    const menu = this.pauseMenu.visible ? this.pauseMenu.root : this.title.visible ? this.title.root : null;
+    if (!menu) return;
+    // leave the browser's own tabbing, which the game's input would otherwise cancel
+    if (e.code === 'Tab') { e.stopImmediatePropagation(); return; }
+    if (this.title.visible && (e.code === 'Escape' || e.code === 'Backspace') && this.title.back()) { used(); return; }
+    if (navigate(e, menu)) used();
+  }
+
+  private resize() {
+    this.unit = parseFloat(getComputedStyle(document.documentElement).fontSize) / 16;
+    // keep the small map sharp at any size
+    const canvas = this.hud.querySelector<HTMLCanvasElement>('canvas.minimap');
+    if (!canvas) return;
+    const k = Math.min(4, this.unit * Math.min(devicePixelRatio, 2));
+    canvas.width = canvas.height = Math.round(172 * k);
+    canvas.getContext('2d')?.setTransform(k, 0, 0, k, 0, 0);
   }
 
   private renderHints() {
@@ -144,99 +244,20 @@ export class UI implements MissionUI {
     this.hints.innerHTML = [
       `${k('tether')} держать — герой летит сам · ${k('zip')} рывок`,
       `${k('forward')}${k('left')}${k('back')}${k('right')} куда лететь и ползти`,
-      `Стены, трюки, уступы — сами`,
       `${k('jump')} прыжок или соскочить · ${k('dive')} пике / рогатка`,
       `${k('attack')} удар · ${k('dodge')} уклонение · ${k('power')} разряд`,
-      `${k('camo')} маскировка · ${k('interact')} действие · ${k('pause')} меню и трассы`,
-    ].join('<br>');
+      `${k('camo')} маскировка · ${k('interact')} действие`,
+      `${k('map')} карта · ${k('pause')} меню и трассы`,
+    ].map((line) => `<p>${line}</p>`).join('');
   }
 
-  pause(open: boolean) {
-    this.pauseEl.classList.toggle('hidden', !open);
-    if (open) this.renderPause();
-  }
-
-  private renderPause() {
-    const s = this.settings.data;
-    this.pauseEl.innerHTML = '';
-    const panel = el('div', 'panel', this.pauseEl);
-    el('h2', '', panel, 'Пауза');
-    const button = (label: string, fn: () => void, alt = false) => {
-      const b = el('button', alt ? 'btn alt' : 'btn', panel, label);
-      b.onclick = () => { this.actions.click(); fn(); };
-      return b;
-    };
-    button('Продолжить', () => this.actions.resume()).id = 'btn-resume';
-    button('С контрольной точки', () => this.actions.restart(), true);
-    button('Сюжет заново', () => this.actions.story(), true);
-    button('Свободный полёт', () => this.actions.freeRoam(), true);
-    const tracks = el('div', 'tracks', panel);
-    el('small', '', tracks, 'ТРАССЫ НА ВРЕМЯ');
-    for (const c of this.actions.courses()) {
-      const b = el('button', 'key', tracks, `${c.name} · ${c.best === null ? '—' : formatTime(c.best)}`);
-      b.dataset.course = c.id;
-      b.onclick = () => { this.actions.click(); this.actions.course(c.id); };
-    }
-    const cols = el('div', 'cols', panel);
-    const left = el('div', '', cols), right = el('div', '', cols);
-    const row = (parent: HTMLElement, label: string, control: HTMLElement) => {
-      const r = el('label', 'row', parent);
-      el('span', '', r, label);
-      r.appendChild(control);
-    };
-    const select = <T extends string>(value: T, options: [T, string][], on: (v: T) => void) => {
-      const sel = el('select');
-      for (const [v, label] of options) sel.add(new Option(label, v, false, v === value));
-      sel.onchange = () => on(sel.value as T);
-      return sel;
-    };
-    const range = (value: number, min: number, max: number, on: (v: number) => void) => {
-      const r = el('input');
-      Object.assign(r, { type: 'range', min: String(min), max: String(max), step: '0.05', value: String(value) });
-      r.oninput = () => on(Number(r.value));
-      return r;
-    };
-    row(left, 'Качество графики', select<Quality>(s.quality, [['low', 'Низкое'], ['medium', 'Среднее'], ['high', 'Высокое']], (v) => this.settings.set('quality', v)));
-    row(left, 'Комикс-стиль', select<Comic>(s.comic, [['full', 'Полный'], ['light', 'Мягкий'], ['off', 'Выключен']], (v) => this.settings.set('comic', v)));
-    row(left, 'Время суток', select<TimeChoice>(sky.time, TIME_NAMES, (v) => sky.setTime(v)));
-    row(left, 'Погода', select<WeatherChoice>(sky.choice, WEATHER_NAMES, (v) => sky.setWeather(v)));
-    row(left, 'Чувствительность мыши', range(s.sensitivity, 0.2, 2.5, (v) => this.settings.set('sensitivity', v)));
-    row(left, 'Инверсия по вертикали', select(s.invertY ? '1' : '0', [['0', 'Нет'], ['1', 'Да']], (v) => this.settings.set('invertY', v === '1')));
-    row(left, 'Музыка', range(s.music, 0, 1, (v) => this.settings.set('music', v)));
-    row(left, 'Эффекты', range(s.sfx, 0, 1, (v) => this.settings.set('sfx', v)));
-    for (const action of Object.keys(DEFAULT_BINDINGS)) {
-      if (action === 'pause') continue;
-      const b = el('button', 'key', undefined, keyName(s.bindings[action]));
-      b.onclick = (e) => {
-        e.preventDefault();
-        b.classList.add('wait');
-        b.textContent = 'Нажмите…';
-        // ignore the click that opened the capture
-        setTimeout(() => {
-          this.input.capture = (code) => {
-            if (code !== 'Escape') {
-              const next = { ...this.settings.data.bindings };
-              const other = Object.keys(next).find((k) => next[k] === code);
-              if (other) next[other] = next[action];
-              next[action] = code;
-              this.settings.set('bindings', next);
-              this.renderHints();
-            }
-            this.renderPause();
-          };
-        }, 0);
-      };
-      row(right, ACTION_NAMES[action], b);
-    }
-    const reset = el('button', 'key', right, 'Сбросить клавиши');
-    reset.onclick = () => { this.settings.set('bindings', { ...DEFAULT_BINDINGS }); this.renderHints(); this.renderPause(); };
-  }
+  // ---- words on the screen
 
   objective(title: string, text: string, detail = '') {
     const key = `${title}|${text}|${detail}`;
     if (key === this.objectiveKey) return;
     this.objectiveKey = key;
-    this.obj.innerHTML = title ? `<h3>${title}</h3><p>${text}</p><span>${detail}</span>` : '';
+    this.obj.innerHTML = title ? `<h3>${title}</h3><p>${text}</p>${detail ? `<span>${detail}</span>` : ''}` : '';
   }
 
   subtitle(line: Line | null) {
@@ -244,7 +265,7 @@ export class UI implements MissionUI {
     if (key === this.subKey) return;
     this.subKey = key;
     this.sub.classList.toggle('hidden', !line);
-    if (line) this.sub.innerHTML = `<b>${line.who}</b>${line.text}`;
+    if (line) this.sub.innerHTML = `<b>${line.who}</b><p>${line.text}</p>`;
   }
 
   banner(title: string, sub: string) {
@@ -266,7 +287,8 @@ export class UI implements MissionUI {
     this.courseEl.classList.toggle('hidden', !c);
     this.countEl.classList.toggle('hidden', !c || (c.countdown <= 0 && c.time > 0.8) || c.finished);
     if (!c) return;
-    this.countEl.textContent = c.countdown > 0 ? String(Math.ceil(c.countdown / 0.8)) : 'ПОЛЁТ';
+    const count = c.countdown > 0 ? String(Math.ceil(c.countdown / 0.8)) : 'ПОЛЁТ';
+    if (this.countEl.textContent !== count) this.countEl.textContent = count;
     const restart = keyName(this.settings.data.bindings.restart);
     const key = `${c.name}|${c.index}|${c.finished}`;
     if (key !== this.courseKey) {
@@ -293,6 +315,15 @@ export class UI implements MissionUI {
     this.root.classList.toggle('cinebars', s.cinematic);
     this.hpBar.style.transform = `scaleX(${s.hp / 100})`;
     this.enBar.style.transform = `scaleX(${s.energy / 100})`;
+    this.hpBar.parentElement!.parentElement!.classList.toggle('low', s.hp < 30);
+    this.last = { position: s.position, heading: s.heroYaw, district: s.district, markers: s.markers };
+    if (this.waypoint && Math.hypot(this.waypoint.x - s.position.x, this.waypoint.z - s.position.z) < 14) {
+      this.waypoint = null;
+      this.notify('Вы у метки');
+    }
+    const way = this.waypoint ? { pos: new Vector3(this.waypoint.x, Math.max(2, s.position.y), this.waypoint.z), kind: 'way' as const, label: 'Метка' } : null;
+    const marks: MapMark[] = way ? [...s.markers, way] : s.markers;
+
     const d = `${s.district}${s.camo ? ' · маскировка' : ''}${s.speed > 14 ? ` · ${Math.round(s.speed * 3.6)} км/ч` : ''}`;
     if (this.district.textContent !== d) this.district.textContent = d;
     this.reticle.className = `reticle ${s.tether}`;
@@ -307,27 +338,39 @@ export class UI implements MissionUI {
       this.hookMark.textContent = `${Math.round(spot.distanceTo(s.position))} м`;
     }
     this.promptEl.classList.toggle('hidden', !s.prompt);
-    if (s.prompt) this.promptEl.textContent = s.prompt;
+    if (s.prompt !== this.promptKey) {
+      this.promptKey = s.prompt;
+      const parts = /^(\S{1,6}) — (.+)$/.exec(s.prompt);
+      this.promptEl.innerHTML = parts ? `<kbd>${parts[1]}</kbd> ${parts[2]}` : s.prompt;
+    }
     this.comboEl.classList.toggle('hidden', s.combo < 2);
-    if (s.combo >= 2) this.comboEl.innerHTML = `×${s.combo}<small>КОМБО</small>`;
+    if (s.combo >= 2) {
+      const html = `×${s.combo}<small>комбо</small>`;
+      if (this.comboEl.dataset.n !== String(s.combo)) { this.comboEl.dataset.n = String(s.combo); this.comboEl.innerHTML = html; }
+    }
     this.bossEl.classList.toggle('hidden', !s.boss);
-    if (s.boss) this.bossEl.innerHTML = `${s.boss.name.toUpperCase()}<div class="bar"><i style="transform:scaleX(${s.boss.frac})"></i></div>`;
+    if (s.boss) {
+      if (this.bossEl.dataset.name !== s.boss.name) { this.bossEl.dataset.name = s.boss.name; this.bossEl.innerHTML = `<b>${s.boss.name}</b><div class="bar"><i></i></div>`; }
+      (this.bossEl.querySelector('i') as HTMLElement).style.transform = `scaleX(${s.boss.frac})`;
+    }
 
     // compass: cardinal letters and goal diamonds relative to the camera yaw
     let html = '';
     const place = (bearing: number, label: string, cls = '') => {
       const off = angleDiff(s.yaw, bearing);
-      if (Math.abs(off) < 1.5) html += `<b class="${cls}" style="left:${160 + off * 105}px">${label}</b>`;
+      if (Math.abs(off) < 1.5) html += `<b class="${cls}" style="left:${50 + off * 32.8}%">${label}</b>`;
     };
     for (const [bearing, label] of [[Math.PI, 'С'], [Math.PI / 2, 'В'], [0, 'Ю'], [-Math.PI / 2, 'З']] as const) place(bearing, label);
-    for (const m of s.markers) if (m.kind !== 'side') place(Math.atan2(m.pos.x - s.position.x, m.pos.z - s.position.z), '◆', m.kind);
+    for (const m of marks) if (m.kind !== 'side') place(Math.atan2(m.pos.x - s.position.x, m.pos.z - s.position.z), '◆', m.kind);
     this.compass.innerHTML = html;
     this.course(s, camera);
-    this.minimap.draw(dt, s.position, s.yaw, s.heroYaw, s.course && !s.course.finished ? [{ pos: s.course.target, kind: 'ring', label: '' }] : s.markers);
+    const ring = s.course && !s.course.finished ? [{ pos: s.course.target, kind: 'ring' as const, label: '' }, ...(way ? [way] : [])] : marks;
+    this.minimap.draw(dt, s.position, s.yaw, s.heroYaw, ring);
 
     // world markers, clamped to the screen edge when off-screen
-    const w = innerWidth, h = innerHeight, v = new Vector3();
-    const shown = s.markers.filter((m) => m.kind !== 'side' || m.label || m.pos.distanceTo(s.position) < 90).slice(0, 14);
+    const w = innerWidth, h = innerHeight, v = new Vector3(), u = this.unit;
+    const shown = s.markers.filter((m) => m.kind !== 'side' || m.label || m.pos.distanceTo(s.position) < 90).slice(0, 14) as MapMark[];
+    if (way) shown.push(way);
     shown.forEach((m, i) => {
       const e = this.markerPool[i] ?? (this.markerPool[i] = el('div', 'marker', this.hud));
       const dist = m.pos.distanceTo(s.position);
@@ -335,9 +378,10 @@ export class UI implements MissionUI {
       const behind = v.z > 0;
       v.copy(m.pos).project(camera);
       let x = (v.x * 0.5 + 0.5) * w, y = (-v.y * 0.5 + 0.5) * h;
-      if (behind) { x = w - x; y = h - 60; }
-      x = Math.max(40, Math.min(w - 40, x));
-      y = Math.max(90, Math.min(h - 60, y));
+      // kept clear of the gauges along the bottom
+      if (behind) { x = w - x; y = h - 120 * u; }
+      x = Math.max(40 * u, Math.min(w - 40 * u, x));
+      y = Math.max(90 * u, Math.min(h - 120 * u, y));
       const visible = !(m.kind === 'side' && (behind || dist > 260)) && !(m.kind === 'enemy' && dist < 14);
       e.style.display = visible ? '' : 'none';
       e.className = `marker ${m.kind}`;

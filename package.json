@@ -10,14 +10,18 @@
     "preview": "vite preview",
     "models": "vite-node tools/buildModels.ts",
     "typecheck": "tsc --noEmit",
-    "test": "node tests/e2e.mjs"
+    "test": "node tests/e2e.mjs",
+    "desktop": "vite build --outDir electron/app --emptyOutDir && electron electron/main.cjs",
+    "package:win": "node electron/package.mjs"
   },
   "dependencies": {
     "@dimforge/rapier3d-compat": "^0.21.0",
     "three": "^0.188.0"
   },
   "devDependencies": {
+    "@electron/packager": "^20.3.1",
     "@types/three": "^0.188.0",
+    "electron": "^45.8.2",
     "typescript": "^5.9.3",
     "vite": "^7.3.8",
     "vite-node": "^3.2.4",

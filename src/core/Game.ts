@@ -21,6 +21,7 @@ import { EffectsManager } from '../fx/EffectsManager';
 import { PostPipeline } from '../fx/PostPipeline';
 import { AudioManager } from '../audio/AudioManager';
 import { UI } from '../ui/UI';
+import { MenuScene } from '../ui/MenuScene';
 import { damp, smoothstep } from './math';
 
 const STEP = 1 / 60;
@@ -49,7 +50,7 @@ export class Game {
   state: 'loading' | 'title' | 'playing' | 'paused' = 'loading';
   private last = 0;
   private acc = 0;
-  private attract = 0;
+  private menu!: MenuScene;
   private downTimer = 0;
   private hadLock = false;
   /** automated tests drive the simulation themselves */
@@ -65,6 +66,7 @@ export class Game {
       play: () => this.begin(false),
       story: () => this.begin(true),
       resume: () => this.resume(),
+      pause: () => this.pause(),
       restart: () => this.restart(),
       click: () => this.audio.play('ui'),
       course: (id) => this.startCourse(id),
@@ -74,11 +76,16 @@ export class Game {
   }
 
   async init() {
-    await loadCharacters((p) => this.ui.progress(p * 0.7));
+    await this.ui.stage('models');
+    await loadCharacters((p) => this.ui.progress(p));
+    this.ui.portraits(this.renderer);
+    await this.ui.stage('physics');
     await this.physics.init();
-    this.ui.progress(0.8);
+    await this.ui.stage('audio');
     this.audio.prepare();
+    await this.ui.stage('city');
     this.world = new WorldManager(this.scene, this.physics);
+    await this.ui.stage('sky');
     this.env = new Environment(this.scene);
     this.life = new Life(this.scene, this.world.city);
     this.fx = new EffectsManager(this.scene);
@@ -86,6 +93,7 @@ export class Game {
     this.post = new PostPipeline(this.renderer);
     this.camera = new CameraController(this.input, this.settings, this.physics);
 
+    await this.ui.stage('hero');
     const hero = new Character('hero');
     this.scene.add(hero.root);
     this.player = new PlayerController(hero, this.physics, this.input, {
@@ -108,6 +116,9 @@ export class Game {
     this.courses = new CourseManager(this.scene, this.player, this.camera, this.fx, this.audio, () => this.missions.abort());
     this.ui.setMap(this.world.city.sectors.flatMap((sector) => sector.boxes).filter((b) => b.y0 === 0));
 
+    this.ui.setWorld(this.world.city);
+
+    await this.ui.stage('streets');
     const s = this.world.city.start;
     this.player.teleport(new Vector3(s.x, s.y, s.z), s.yaw);
     this.camera.snap(this.player);
@@ -129,8 +140,13 @@ export class Game {
     });
     document.addEventListener('visibilitychange', () => { if (document.hidden && this.state === 'playing' && !this.manual) this.pause(); });
 
+    // the menu's view of the city, drawn once under the loading screen so that it opens warm
+    await this.ui.stage('frame');
+    this.menu = new MenuScene({ player: this.player, camera: this.camera.camera, physics: this.physics, world: this.world, env: this.env, life: this.life });
+    this.menu.update(0);
+    this.render();
+
     this.state = 'title';
-    this.ui.progress(1);
     this.ui.ready();
     requestAnimationFrame((t) => this.frame(t));
   }
@@ -409,24 +425,7 @@ export class Game {
       let n = 0;
       while (this.acc >= STEP && n++ < 4) { this.step(STEP); this.acc -= STEP; }
       if (n >= 4) this.acc = 0;
-    } else if (this.state === 'title') this.titleShot(dt);
+    } else if (this.state === 'title') { this.menu.update(dt); this.input.endStep(); }
     this.render();
-  }
-
-  /** slow orbit of the hero on the starting roof behind the title */
-  private titleShot(dt: number) {
-    this.attract += dt;
-    const p = this.player, a = Math.PI * 0.72 + Math.sin(this.attract * 0.08) * 0.5;
-    const cam = this.camera.camera;
-    cam.position.set(p.pos.x + Math.sin(a) * 5.5, p.pos.y + 2.2, p.pos.z + Math.cos(a) * 5.5);
-    cam.lookAt(p.pos.x - Math.cos(a) * 2.4, p.pos.y + 1.1, p.pos.z + Math.sin(a) * 2.4);
-    p.model.update(dt);
-    p.model.root.position.copy(p.pos);
-    p.model.root.rotation.set(0, p.yaw, 0);
-    this.world.update(dt, p.pos);
-    this.env.update(p.pos, cam.position);
-    soak.value = sky.wet;
-    this.life.update(dt, p.pos);
-    this.input.endStep();
   }
 }
