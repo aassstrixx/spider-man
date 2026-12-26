@@ -5,7 +5,8 @@ import type { Settings } from '../core/Settings';
 import { COURSES, formatTime, type Course } from '../missions/courses';
 import { BRIDGE_Z, BRIDGE2_Z, RIVER_HALF } from '../world/layout';
 import { desktop } from '../desktop/bridge';
-import { icon, logo, printMarks, type IconName } from './art';
+import { logo } from './art';
+import { mark } from './emblem';
 import { button, el } from './dom';
 import { guide } from './guide';
 import { focusFirst } from './nav';
@@ -51,30 +52,27 @@ export class TitleMenu {
     this.root = el('div', 'screen title hidden', parent);
     el('div', 'veil', this.root);
     const col = el('div', 'title-col', this.root);
-    el('div', 'issue', col, '<b>Выпуск №1</b> Разлом тиража');
+    el('div', 'title-mark', col, mark());
     el('h1', '', col, logo());
     el('div', 'tagline', col, 'Разлом измерений');
-    el('p', 'lede', col, 'Нико Вега, крыши большого города и трещина в небе.');
 
     const nav = el('nav', 'menu', col);
     nav.dataset.zone = 'nav';
-    const item = (id: string, glyph: IconName, name: string, note: string, fn: (b: HTMLButtonElement) => void) => {
-      const b = button('item', nav, `${icon(glyph)}<b>${name}</b><small>${note}</small>`, () => { this.actions.click(); fn(b); });
+    const item = (id: string, name: string, note: string, fn: (b: HTMLButtonElement) => void) => {
+      const b = button('item', nav, `<b>${name}</b><small>${note}</small>`, () => { this.actions.click(); fn(b); });
       b.id = id;
       b.addEventListener('pointerenter', () => b.focus({ preventScroll: true }));
       return b;
     };
-    item('btn-play', 'story', 'Сюжет', 'Разлом тиража', () => this.actions.story()).classList.add('primary');
-    item('btn-free', 'city', 'Свободный город', 'Крыши, дела, полёт', () => this.actions.play());
-    item('btn-course', 'timer', 'Трассы на время', `${COURSES.length} маршрута`, (b) => this.open('courses', b));
-    item('btn-settings', 'gear', 'Настройки', 'Картинка, звук, клавиши', (b) => this.open('settings', b));
-    item('btn-guide', 'guide', 'Как играть', 'Движения и удары', (b) => this.open('guide', b));
-    if (desktop) item('btn-quit', 'exit', 'Выход', 'Закрыть игру', () => desktop!.quit());
+    item('btn-play', 'Сюжет', 'Разлом тиража', () => this.actions.story()).classList.add('primary');
+    item('btn-free', 'Свободный город', 'Крыши, дела, полёт', () => this.actions.play());
+    item('btn-course', 'Трассы на время', `${COURSES.length} маршрута`, (b) => this.open('courses', b));
+    item('btn-settings', 'Настройки', 'Картинка, звук, клавиши', (b) => this.open('settings', b));
+    item('btn-guide', 'Как играть', 'Движения и удары', (b) => this.open('guide', b));
+    if (desktop) item('btn-quit', 'Выход', 'Закрыть игру', () => desktop!.quit());
 
     this.pages = el('div', 'pages', this.root);
     el('div', 'legend', this.root, '<span><kbd>↑</kbd><kbd>↓</kbd> выбор</span><span><kbd>Enter</kbd> принять</span><span><kbd>Esc</kbd> назад</span>');
-    el('div', 'caption', this.root, 'Тем временем на крышах у Площади Фонарей…');
-    this.root.insertAdjacentHTML('beforeend', printMarks());
   }
 
   get visible() { return !this.root.classList.contains('hidden'); }

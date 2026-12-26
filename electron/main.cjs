@@ -85,7 +85,7 @@ function open() {
   win = new BrowserWindow({
     width: 1600, height: 900, minWidth: 960, minHeight: 540,
     fullscreen: readPrefs().fullscreen ?? true,
-    backgroundColor: '#170d2b', title: 'The Broken Dimension', autoHideMenuBar: true,
+    backgroundColor: '#070506', title: 'The Broken Dimension', autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false, devTools: !app.isPackaged,

@@ -69,7 +69,7 @@ npm run dev
 | `src/character`, `src/traversal`, `src/camera` | управление героем, трос, камера |
 | `src/combat`, `src/abilities`, `src/missions` | бой, способности, задания (данные в `definitions.ts`), трассы (`courses.ts`) |
 | `src/fx`, `src/audio` | пост-обработка и эффекты, паутина (`WebStrand.ts`), синтез звука (`synth.ts`) |
-| `src/ui`, `electron` | меню, загрузка, карта и HUD в стиле печатного комикса; оболочка для Windows |
+| `src/ui`, `electron` | меню, загрузка, карта и HUD (чёрный и красный, знак с костюма — `emblem.ts`); оболочка для Windows |
 | `tools` | генератор моделей персонажей (`npm run models`) |
 
 ## Проверка

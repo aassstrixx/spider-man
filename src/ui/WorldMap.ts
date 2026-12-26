@@ -8,13 +8,12 @@ import type { Marker } from '../missions/MissionManager';
 import { FONT_FAMILY } from './lettering';
 import { COURSE_LINES, mapSource, type MapSource } from './mapData';
 import { button, el, keyName } from './dom';
-import { printMarks } from './art';
 
 export interface MapState { hero: Vector3; heading: number; district: string; markers: Marker[]; waypoint: { x: number; z: number } | null }
 export interface MapHooks { close(): void; click(): void; waypoint(at: { x: number; z: number } | null): void }
 
-const INK = '#170d2b', PAPER = '#fff1dc';
-const COURSE_COLOURS = ['#ffb648', '#46d9ee', '#ff5a9a', '#86f0dc'];
+const INK = '#070506', PAPER = '#f4eeea', RED = '#e0142f';
+const COURSE_COLOURS = ['#ff2e45', '#f4eeea', '#ff9aa2', '#c4868c'];
 const WATER_STEP = 4;
 
 export class WorldMap {
@@ -63,7 +62,6 @@ export class WorldMap {
     tool('◎', 'К герою', () => this.centre());
     tool('×', 'Закрыть', () => hooks.close());
     this.keysEl = el('div', 'legend', this.root);
-    this.root.insertAdjacentHTML('beforeend', printMarks());
     this.listen();
     addEventListener('resize', () => this.redraw());
   }
@@ -229,13 +227,13 @@ export class WorldMap {
     const z = this.zoom;
     g.setTransform(ratio, 0, 0, ratio, 0, 0);
     // beyond the boundary: hatched paper
-    g.fillStyle = '#1d1233';
+    g.fillStyle = '#0b0809';
     g.fillRect(0, 0, W, H);
     if (!this.hatch) {
       const t = document.createElement('canvas');
       t.width = t.height = 10;
       const h = t.getContext('2d')!;
-      h.strokeStyle = 'rgba(255,241,220,.08)';
+      h.strokeStyle = 'rgba(244,238,234,.06)';
       h.lineWidth = 1.4;
       h.beginPath();
       h.moveTo(-2, 12); h.lineTo(12, -2);
@@ -260,16 +258,16 @@ export class WorldMap {
     path(s.boundary, true);
     g.clip();
     // land, then water over it
-    g.fillStyle = '#3a2a5c';
+    g.fillStyle = '#1f191c';
     g.fillRect(this.bounds.x0, this.bounds.z0, this.bounds.x1 - this.bounds.x0, this.bounds.z1 - this.bounds.z0);
-    g.fillStyle = '#14466e';
+    g.fillStyle = '#050406';
     for (const [x, y, w] of this.water) if (y + WATER_STEP > vz0 && y < vz1) g.fillRect(x, y, w, WATER_STEP + 0.6 / z);
-    g.fillStyle = '#3a2a5c';
+    g.fillStyle = '#1f191c';
     for (const poly of s.land) { path(poly, true); g.fill(); }
     // streets
     g.lineCap = 'butt';
     for (const kind of ['road', 'avenue', 'walk'] as const) {
-      g.strokeStyle = kind === 'walk' ? '#8a6a86' : kind === 'avenue' ? '#7a6494' : '#56467a';
+      g.strokeStyle = kind === 'walk' ? '#5c3a40' : kind === 'avenue' ? '#4b4245' : '#342d30';
       g.beginPath();
       let width = 0;
       for (const r of s.roads) {
@@ -283,21 +281,21 @@ export class WorldMap {
     }
     // parks over the streets they swallow
     for (const q of s.greens) {
-      g.fillStyle = '#2c7a58';
+      g.fillStyle = '#1c2a20';
       g.fillRect(q.x0 + 6, q.z0 + 6, q.x1 - q.x0 - 12, q.z1 - q.z0 - 12);
-      g.strokeStyle = '#86f0dc';
+      g.strokeStyle = '#4f6b56';
       g.lineWidth = 1.5 / z;
       g.strokeRect(q.x0 + 6, q.z0 + 6, q.x1 - q.x0 - 12, q.z1 - q.z0 - 12);
     }
-    g.fillStyle = '#1f5f7e';
+    g.fillStyle = '#16232b';
     for (const p of s.ponds) { g.beginPath(); g.arc(p.x, p.z, p.r, 0, Math.PI * 2); g.fill(); }
     if (z > 0.55) {
-      g.fillStyle = '#4fae74';
+      g.fillStyle = '#3d5443';
       g.beginPath();
       for (const [x, y] of s.trees) if (seen(x, y, 3)) { g.moveTo(x + 2.6, y); g.arc(x, y, 2.6, 0, Math.PI * 2); }
       g.fill();
     }
-    g.fillStyle = '#a0704c';
+    g.fillStyle = '#5a4a47';
     for (const p of s.piers) g.fillRect(p.x - p.w / 2, p.z - p.d / 2, p.w, p.d);
     // buildings, taller ones paler, each with a printed shadow
     const boxes = s.buildings.filter((b) => seen(b.x, b.z, Math.max(b.w, b.d)));
@@ -309,7 +307,7 @@ export class WorldMap {
     if (z > 0.35) for (const b of boxes) block(b, Math.min(5, b.h / 30));
     for (const b of boxes) {
       const k = Math.min(1, Math.max(0, (b.h - 40) / 180));
-      g.fillStyle = `rgb(${Math.round(104 + 140 * k)}, ${Math.round(82 + 130 * k)}, ${Math.round(140 + 76 * k)})`;
+      g.fillStyle = `rgb(${Math.round(78 + 130 * k)}, ${Math.round(68 + 124 * k)}, ${Math.round(72 + 122 * k)})`;
       block(b, 0);
     }
     if (s.rail) {
@@ -323,10 +321,10 @@ export class WorldMap {
     for (const b of s.bridges) {
       path([b.a, b.b]);
       g.strokeStyle = INK; g.lineWidth = b.width + 8 / z; g.stroke();
-      g.strokeStyle = '#ffd9a0'; g.lineWidth = b.width; g.stroke();
+      g.strokeStyle = '#d6ccc8'; g.lineWidth = b.width; g.stroke();
     }
     path(s.boundary, true);
-    g.strokeStyle = '#ff8a52';
+    g.strokeStyle = RED;
     g.lineWidth = 3 / z;
     g.setLineDash([12 / z, 8 / z]);
     g.stroke();
@@ -343,7 +341,8 @@ export class WorldMap {
 
     // ---- everything below is drawn in screen pixels so that it keeps its size
     screen();
-    const taken: [number, number, number, number][] = [];
+    // no name is written under the heading
+    const taken: [number, number, number, number][] = [[0, 0, 330 * u, 108 * u]];
     /** write a name unless it would land on another */
     const label = (text: string, x: number, y: number, size: number, colour: string, force = false) => {
       g.font = `${size * u}px ${FONT_FAMILY}, "Arial Narrow", sans-serif`;
@@ -377,24 +376,24 @@ export class WorldMap {
     if (st.waypoint) {
       const [x, y] = this.toScreen(st.waypoint.x, st.waypoint.z);
       const [hx, hy] = this.toScreen(st.hero.x, st.hero.z);
-      g.strokeStyle = '#46d9ee'; g.lineWidth = 2 * u; g.setLineDash([4 * u, 6 * u]);
+      g.strokeStyle = PAPER; g.lineWidth = 2 * u; g.setLineDash([4 * u, 6 * u]);
       g.beginPath(); g.moveTo(hx, hy); g.lineTo(x, y); g.stroke(); g.setLineDash([]);
-      shape(x, y - 9 * u, 11, '#46d9ee', 4);
-      shape(x, y - 9 * u, 4, INK, 4);
-      label(`Метка · ${Math.round(Math.hypot(st.waypoint.x - st.hero.x, st.waypoint.z - st.hero.z))} м`, x, y - 24 * u, 16, '#46d9ee', true);
+      shape(x, y - 9 * u, 11, PAPER, 4);
+      shape(x, y - 9 * u, 5, RED, 4);
+      label(`Метка · ${Math.round(Math.hypot(st.waypoint.x - st.hero.x, st.waypoint.z - st.hero.z))} м`, x, y - 24 * u, 16, PAPER, true);
     }
     for (const m of st.markers) {
       const [x, y] = this.toScreen(m.pos.x, m.pos.z);
-      if (m.kind === 'enemy') shape(x, y, 5, '#ff4d6a', 8);
+      if (m.kind === 'enemy') shape(x, y, 5, '#ff9aa2', 8);
       else {
-        shape(x, y, 9, m.kind === 'goal' ? '#ffb648' : '#b69cff', 4);
-        if (m.label && z > 0.3) label(m.label, x, y - 12 * u, 15, m.kind === 'goal' ? '#ffb648' : '#d6c6ff');
+        shape(x, y, 9, m.kind === 'goal' ? RED : '#b7a9ac', 4);
+        if (m.label && z > 0.3) label(m.label, x, y - 12 * u, 15, m.kind === 'goal' ? '#ff5a6a' : '#d9cfd1');
       }
     }
     for (const p of s.places) {
       const [x, y] = this.toScreen(p.x, p.z);
-      if (p.kind === 'bridge') { label(p.name, x, y - 10 * u, 14, '#ffd9a0'); continue; }
-      shape(x, y, 8, p.kind === 'square' ? '#ff5a9a' : '#fff1dc', 10);
+      if (p.kind === 'bridge') { label(p.name, x, y - 10 * u, 14, '#d6ccc8'); continue; }
+      shape(x, y, 8, p.kind === 'square' ? RED : PAPER, 10);
       label(p.name, x, y + 22 * u, 15, PAPER);
     }
     COURSE_LINES().forEach((c, i) => {
@@ -405,13 +404,13 @@ export class WorldMap {
     if (z > 0.3) {
       for (const q of s.greens) {
         const [x, y] = this.toScreen((q.x0 + q.x1) / 2, (q.z0 + q.z1) / 2);
-        label(q.name, x, y, 13, '#b6ffe4');
+        label(q.name, x, y, 13, '#b9cfbd');
       }
     }
     for (const a of s.areas) {
       const [x, y] = this.toScreen(a.x, a.z);
       g.globalAlpha = a.big ? 0.75 : 0.7;
-      label(a.name.toUpperCase(), x, y, a.big ? 40 : 24, a.big ? '#ffb648' : '#d8c4ff');
+      label(a.name.toUpperCase(), x, y, a.big ? 40 : 24, a.big ? '#ff4a5c' : '#c9bec0');
       g.globalAlpha = 1;
     }
 
@@ -428,10 +427,10 @@ export class WorldMap {
       g.fill();
       g.restore();
     };
-    dart(-3, '#46d9ee', false); dart(3, '#e0337f', false); dart(0, PAPER, true);
+    dart(3, RED, false); dart(0, PAPER, true);
 
     // crosshair for setting a waypoint from the keyboard
-    g.strokeStyle = 'rgba(255,241,220,.55)';
+    g.strokeStyle = 'rgba(244,238,234,.55)';
     g.lineWidth = 1.5;
     g.beginPath();
     for (const [a, b] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) { g.moveTo(W / 2 + a * 5 * u, H / 2 + b * 5 * u); g.lineTo(W / 2 + a * 13 * u, H / 2 + b * 13 * u); }
@@ -441,10 +440,10 @@ export class WorldMap {
     const bx = 24 * u, by = H - 58 * u;
     g.fillStyle = INK;
     g.fillRect(bx - 4, by - 4, metres * z + 8, 7 * u + 8);
-    for (let i = 0; i < 4; i++) { g.fillStyle = i % 2 ? '#e0337f' : PAPER; g.fillRect(bx + (i * metres * z) / 4, by, (metres * z) / 4, 7 * u); }
+    for (let i = 0; i < 4; i++) { g.fillStyle = i % 2 ? RED : PAPER; g.fillRect(bx + (i * metres * z) / 4, by, (metres * z) / 4, 7 * u); }
     label(`${metres} м`, bx + (metres * z) / 2, by - 8 * u, 14, PAPER, true);
     const nx = bx + metres * z + 34 * u;
-    shape(nx, by - 6 * u, 16, '#ffb648', 3);
-    label('С', nx, by - 26 * u, 18, '#ffb648', true);
+    shape(nx, by - 6 * u, 16, RED, 3);
+    label('С', nx, by - 26 * u, 18, PAPER, true);
   }
 }

@@ -1,5 +1,5 @@
-// Pictures of the hero for the loading screen and the move guide, taken from the
-// game's own model at start-up, so that they follow every change made to him.
+// Pictures of the hero for the move guide, taken from the game's own model at
+// start-up, so that they follow every change made to him.
 import {
   Color, DirectionalLight, HemisphereLight, PerspectiveCamera, Scene, SRGBColorSpace, Vector3, WebGLRenderTarget, type WebGLRenderer,
 } from 'three';
@@ -24,17 +24,14 @@ export const POSES = {
 } satisfies Record<string, Pose>;
 
 export type PoseName = keyof typeof POSES;
-export type Portraits = Partial<Record<PoseName, string>> & {
-  /** where the upper hand is in the swinging picture, as fractions of its width and height */
-  hand?: [number, number];
-};
+export type Portraits = Partial<Record<PoseName, string>>;
 
 export function takePortraits(renderer: WebGLRenderer, size = 512): Portraits {
   const out: Portraits = {};
   const target = new WebGLRenderTarget(size, size, { samples: 4, colorSpace: SRGBColorSpace });
   const scene = new Scene(), camera = new PerspectiveCamera(30, 1, 0.1, 50);
-  const key = new DirectionalLight('#ffd2a0', 2.6), rim = new DirectionalLight('#6fd8ff', 2.2);
-  scene.add(new HemisphereLight('#9a8cff', '#c0583c', 1.5), key, rim);
+  const key = new DirectionalLight('#ffe4dc', 2.6), rim = new DirectionalLight('#ff2038', 3.2);
+  scene.add(new HemisphereLight('#b9a8ac', '#5a0a16', 1.4), key, rim);
   const clear = renderer.getClearColor(new Color()), alpha = renderer.getClearAlpha();
   const pixels = new Uint8Array(size * size * 4);
   const canvas = document.createElement('canvas');
@@ -71,12 +68,6 @@ export function takePortraits(renderer: WebGLRenderer, size = 512): Portraits {
       for (let y = 0; y < size; y++) image.data.set(pixels.subarray((size - 1 - y) * size * 4, (size - y) * size * 4), y * size * 4);
       ctx.putImageData(image, 0, 0);
       out[name] = canvas.toDataURL('image/png');
-      if (name === 'swing') {
-        camera.updateMatrixWorld();
-        const hands = ['handL', 'handR'].map((b) => hero!.worldPos(b).project(camera));
-        const top = hands[0].y > hands[1].y ? hands[0] : hands[1];
-        out.hand = [top.x * 0.5 + 0.5, 0.5 - top.y * 0.5];
-      }
     }
   } catch (e) {
     console.warn('portraits unavailable', e);

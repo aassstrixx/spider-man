@@ -8,7 +8,8 @@ import type { Marker, MissionUI } from '../missions/MissionManager';
 import { angleDiff } from '../core/math';
 import { formatTime, type CourseState } from '../missions/courses';
 import { Minimap, type MapBuilding, type MapMark } from './Minimap';
-import { paperGrain, tornEdges } from './art';
+import { paint } from './art';
+import { sign } from './emblem';
 import { el, keyName } from './dom';
 import { loadLettering } from './lettering';
 import { LoadingScreen, type Stage } from './LoadingScreen';
@@ -74,13 +75,12 @@ export class UI implements MissionUI {
   constructor(private settings: Settings, private input: Input, private actions: MenuActions) {
     this.root.id = 'ui';
     document.body.appendChild(this.root);
-    paperGrain();
-    tornEdges();
+    paint();
     void loadLettering();
 
     this.hud = el('div', 'hud hidden', this.root);
     const bars = el('div', 'bars', this.hud);
-    el('div', 'crest', bars, '<svg viewBox="0 0 40 46" aria-hidden="true"><path d="M20 2L38 12v22L20 44 2 34V12z"/><path class="split" d="M24 4l-9 16 9 5-10 19"/></svg>');
+    el('div', 'crest', bars, sign());
     const hp = el('div', 'gauge hp', bars), en = el('div', 'gauge en', bars);
     el('small', '', hp, 'Здоровье');
     this.hpBar = el('i', '', el('div', 'bar', hp));
@@ -138,15 +138,15 @@ export class UI implements MissionUI {
   /** how far through the current stage, 0..1 */
   progress(p: number) { this.loading.set(p); }
 
-  /** the models are in: take the hero's pictures for the loading screen and the guide */
+  /** the models are in: take the hero's pictures for the guide */
   portraits(renderer: WebGLRenderer) {
     this.portraitSet = takePortraits(renderer);
-    if (this.portraitSet.swing) this.loading.hero(this.portraitSet.swing, this.portraitSet.hand);
   }
 
   ready() {
     this.loading.done();
     this.title.show();
+    this.tint(true);
   }
 
   error(message: string) { this.loading.fail(message); }
@@ -161,13 +161,14 @@ export class UI implements MissionUI {
 
   showGame() {
     const fresh = this.title.visible;
+    this.tint(false);
     this.title.hide();
     this.map.hide();
     this.waypoint = null;
     (document.activeElement as HTMLElement | null)?.blur();
     this.hud.classList.remove('hidden');
     if (fresh) {
-      // a page of ink swept away
+      // a dark pane swept away
       const wipe = el('div', 'wipe', this.root);
       setTimeout(() => wipe.remove(), 800);
     }
@@ -184,7 +185,11 @@ export class UI implements MissionUI {
       this.input.consumeMouse();
     }
     this.root.classList.toggle('paused', open);
+    this.tint(open);
   }
+
+  /** the city is printed in black and red while a menu lies over it */
+  private tint(on: boolean) { document.body.classList.toggle('tinted', on); }
 
   private openMap(fromGame: boolean) {
     this.mapFromGame = fromGame;
