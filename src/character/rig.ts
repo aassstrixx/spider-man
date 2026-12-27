@@ -28,8 +28,8 @@ const HAND_ACROSS = flat([0, 0, 1], HAND_D, HAND_OUT);
 export const HAND_FRAME = { wrist: WRIST_L, d: HAND_D, out: HAND_OUT, across: HAND_ACROSS };
 
 /** Point on the left hand: distance down it, toward the thumb, out of its back. */
-/** the hero is drawn with large, expressive hands */
-export const HAND_SCALE = 1.2;
+/** a touch over life size, so that the hands read without looking like mittens */
+export const HAND_SCALE = 1.1;
 export function handPoint(along: number, across: number, out = 0): Vec3 {
   const k = HAND_SCALE;
   return add3(add3(add3(WRIST_L, mul3(HAND_D, along * k)), mul3(HAND_ACROSS, across * k)), mul3(HAND_OUT, out * k));
@@ -65,6 +65,11 @@ const half: BoneDef[] = [
   // helper joints that take half of a limb's rotation so shoulders and hips don't collapse
   { name: 'deltL', parent: 'shoulderL', pos: [0.199, 1.415, -0.01] },
   { name: 'groinL', parent: 'hips', pos: [0.095, 0.93, 0.0] },
+  // half-way joints inside the elbow and knee, and a share of the wrist's turn
+  // along the forearm (posed by the runtime, see Character.joints)
+  { name: 'elbowL', parent: 'upperArmL', pos: [0.333, 1.152, -0.02] },
+  { name: 'kneeL', parent: 'thighL', pos: [0.11, 0.52, 0.01] },
+  { name: 'twistL', parent: 'foreArmL', pos: [0.3875, 1.0335, -0.007] },
   ...fingerBones,
 ];
 

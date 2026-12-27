@@ -1,12 +1,11 @@
 import {
-  AnimationClip, AnimationMixer, BackSide, Bone, Color, Euler, Group, LoopOnce, LoopRepeat, Matrix4, Mesh,
+  AnimationClip, AnimationMixer, Bone, Color, Euler, Group, LoopOnce, LoopRepeat, Matrix4, Mesh,
   MeshBasicMaterial, MeshToonMaterial, Object3D, Quaternion, SkinnedMesh, Vector2, Vector3, Vector4,
   type AnimationAction, type WebGLRenderer,
 } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { toonGradient } from '../fx/toon';
-import { GLSL_SKY, skyUniform } from '../world/sky';
 import heroUrl from '../assets/models/hero.glb?url';
 import echoUrl from '../assets/models/echo.glb?url';
 import gruntUrl from '../assets/models/grunt.glb?url';
@@ -70,97 +69,10 @@ export const comic = { ink: { value: 1 }, dots: { value: 1 }, film: { value: 1 }
 
 /** how rain-soaked the figures look, 0..1 (the weather may drive it) */
 export const soak = { value: 1 };
-/** size in pixels of the surface being drawn to, so line and dot sizes hold steady on screen */
+/** size in pixels of the surface being drawn to, so dot sizes hold steady on screen */
 const view = { value: new Vector2(1280, 720) };
 const viewport = new Vector4();
 const measure = (renderer: WebGLRenderer) => { renderer.getCurrentViewport(viewport); view.value.set(viewport.z, viewport.w); };
-
-/** ink line: the back faces pushed out by a constant number of pixels */
-function inkMaterial(uniforms: Record<string, { value: unknown }>, weight: number, drawn = false): MeshBasicMaterial {
-  const mat = new MeshBasicMaterial({ color: '#0c0618', side: BackSide });
-  mat.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, uniforms, { uView: view, uInk: comic.ink, uFilm: comic.film, uWeight: { value: weight } });
-    s.vertexShader = 'uniform vec2 uView; uniform float uInk; uniform float uWeight; uniform float uFilm; uniform float uTime;\n' + s.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
-      #ifdef USE_SKINNING
-        // (three flips the normal for back faces; flip it back)
-        vec2 inkDir = -transformedNormal.xy;
-        inkDir /= max(length(inkDir), 1e-4);
-        // about 2.3 px at 1080p, thinning only when the figure is far away
-        float inkPx = min(uView.y * 0.0021, 0.022 * projectionMatrix[1][1] * uView.y * 0.5 / max(gl_Position.w, 0.1)) * uWeight * uInk;
-        ${drawn ? `// a pen line: swelling and thinning along the contour, holding still on the body
-        float pen = sin(position.x * 31.0 + position.y * 17.0) * sin(position.y * 23.0 - position.z * 29.0);
-        inkPx *= 1.0 + uFilm * (0.15 + 1.1 * pen);` : ''}
-        gl_Position.xy += inkDir * max(inkPx, 0.0) * 2.0 / uView * gl_Position.w;
-      #endif`);
-    s.fragmentShader = 'uniform float uCamo; uniform vec3 uRim;\n' + s.fragmentShader.replace('#include <opaque_fragment>', `
-      outgoingLight = mix(outgoingLight, uRim * 0.6, uCamo);
-      diffuseColor.a *= 1.0 - uCamo * 0.8;
-      #include <opaque_fragment>`);
-  };
-  mat.customProgramCacheKey = () => `char-ink-${drawn}`;
-  return mat;
-}
-
-/**
- * A pale edge just outside the pen line, so that the black figure stands off dark
- * streets and lit walls alike. Warm by day, a cool moonlit white after dark; it
- * grows a little as he gets smaller on screen.
- */
-function haloMaterial(uniforms: Record<string, { value: unknown }>): MeshBasicMaterial {
-  const mat = new MeshBasicMaterial({ color: '#ffffff', side: BackSide, polygonOffset: true, polygonOffsetFactor: 4, polygonOffsetUnits: 16 });
-  mat.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, uniforms, { uView: view, uInk: comic.ink, uSky: skyUniform });
-    s.vertexShader = 'uniform vec2 uView; uniform float uInk;\n' + s.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
-      #ifdef USE_SKINNING
-        vec2 haloDir = -transformedNormal.xy;
-        haloDir /= max(length(haloDir), 1e-4);
-        float near = 0.022 * projectionMatrix[1][1] * uView.y * 0.5 / max(gl_Position.w, 0.1);
-        float inkPx = min(uView.y * 0.0021, near) * uInk;
-        float edgePx = min(uView.y * 0.0024, near * 1.2) * mix(0.8, 1.2, smoothstep(5.0, 14.0, gl_Position.w));
-        gl_Position.xy += haloDir * (inkPx + edgePx) * 2.0 / uView * gl_Position.w;
-      #endif`);
-    s.fragmentShader = GLSL_SKY + 'uniform float uCamo;\n' + s.fragmentShader.replace('#include <opaque_fragment>', `
-      if (uCamo > 0.3) discard;
-      outgoingLight = mix(vec3(0.92, 0.84, 0.72), vec3(0.42, 0.66, 1.0), NIGHT);
-      #include <opaque_fragment>`);
-  };
-  mat.customProgramCacheKey = () => 'char-halo';
-  return mat;
-}
-
-/**
- * Misregistered colour behind the contour, one shade to each side, which drags
- * out into jagged streaks behind a fast figure.
- */
-function fringeMaterial(uniforms: Record<string, { value: unknown }>, color: string, side: 1 | -1): MeshBasicMaterial {
-  const mat = new MeshBasicMaterial({ color, side: BackSide, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 8 });
-  mat.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, uniforms, { uView: view, uFilm: comic.film, uSide: { value: side } });
-    s.vertexShader = 'uniform vec2 uView; uniform float uFilm; uniform float uSide; uniform float uTime; uniform vec3 uSmear;\n' + s.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
-      #ifdef USE_SKINNING
-        vec2 outDir = -transformedNormal.xy;
-        outDir /= max(length(outDir), 1e-4);
-        // (thinner with distance, or the colours would swallow the black figure)
-        float scale = min(1.0, 2.0 * projectionMatrix[1][1] / max(gl_Position.w, 0.1)) * uView.y / 1080.0;
-        vec2 shift = outDir * 2.6 + vec2(uSide * 3.4, uSide * 1.0);
-        // smear: what trails the motion is pulled back in uneven strokes
-        vec3 way = (viewMatrix * vec4(uSmear, 0.0)).xyz;
-        float behind = max(0.0, -dot(-transformedNormal, way));
-        float stroke = step(0.45, fract(sin(dot(floor(position * vec3(22.0, 14.0, 22.0)), vec3(12.99, 78.23, 37.72)) ) * 43758.5));
-        shift -= way.xy * behind * stroke * (19.0 + uSide * 4.0);
-        // the strokes lie behind the figure, never across him
-        vec4 deeper = projectionMatrix * (mvPosition - vec4(0.0, 0.0, 0.3 + 0.6 * step(0.05, behind * stroke), 0.0));
-        gl_Position.z = deeper.z / deeper.w * gl_Position.w;
-        gl_Position.xy += shift * scale * uFilm * 2.0 / uView * gl_Position.w;
-        if (uFilm <= 0.0) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
-      #endif`);
-    s.fragmentShader = 'uniform float uCamo;\n' + s.fragmentShader.replace('#include <opaque_fragment>', `
-      if (uCamo > 0.3) discard;
-      #include <opaque_fragment>`);
-  };
-  mat.customProgramCacheKey = () => 'char-fringe';
-  return mat;
-}
 
 /**
  * The hero is painted like an animation cel: three stepped tones with a brushed
@@ -200,80 +112,84 @@ const PAINT = `
 `;
 
 /**
- * The cut and cloth of the hero's own suit, worked out on the figure at rest so
- * that it moves with him: knitted side and limb panels, raised boots and
- * bracers, and fine stitched seams with a pale edge where the light catches.
+ * The colouring of the hero's own suit, worked out on the figure at rest so that
+ * it moves with him: black latex, a red shard down each flank and red boots, all
+ * cut in straight facets like the rift spider. No seams or stripes on the black.
  */
 const CLOTH = `
-  float seamLine(float d, float w) { float a = fwidth(d) * 1.2 + 1e-5; return 1.0 - smoothstep(w, w + a, abs(d)); }
   float inside(float d) { float a = fwidth(d) + 1e-5; return smoothstep(-a, a, d); }
-  /** x: panel cloth, y: seam, z: the lit lip beside a seam */
-  vec3 suitCut(vec3 p) {
-    float ax = abs(p.x), y = p.y, panel = 0.0, seam = 0.0, lip = 0.0;
-    // the line of the forearm in the rest pose, elbow to wrist
-    vec3 elbow = vec3(0.333, 1.152, -0.02), wrist = vec3(0.442, 0.915, 0.006);
-    vec3 q = vec3(ax, y, p.z), bone = wrist - elbow;
-    float t = dot(q - elbow, bone) / dot(bone, bone);
-    float off = length(q - elbow - bone * clamp(t, 0.0, 1.0));
-    bool arm = ax > 0.19 && y > 0.72 && y < 1.43;
-    #define CUT(d, mask) { float m_ = (mask); float d_ = (d); seam = max(seam, seamLine(d_, 0.0016) * m_); lip = max(lip, seamLine(d_ - 0.0045, 0.0017) * m_); }
-    if (arm) {
-      if (off < 0.07 && t > 0.0) {
-        // bracer: a slanted cuff below the elbow to the wrist
-        float top = 0.34 + (p.z - 0.0) * 2.2;
-        panel = max(panel, inside(t - top) * inside(0.96 - t));
-        CUT((t - top) * 0.26, 1.0) CUT((t - 0.96) * 0.26, 1.0) CUT((t - top - 0.16) * 0.26, inside(p.z))
-      }
-      CUT((t + 0.62 - p.z * 1.6) * 0.26, step(t, 0.0) * step(1.2, y))
-    } else {
-      // the flanks: a panel that opens from the waist to under the arm
-      if (y > 0.98 && y < 1.37) {
-        float edge = 0.064 + (y - 0.98) * 0.19;
-        panel = max(panel, inside(ax - edge) * inside(y - 1.05));
-        CUT(ax - edge, step(1.05, y))
-      }
-      // the yoke, dipping to the breastbone, and across the shoulder blades
-      if (y > 1.3 && ax < 0.19) CUT(y - 1.372 - ax * 0.55, 1.0)
-      // the belt
-      if (y > 0.97 && y < 1.09) { CUT(y - 1.048 + ax * 0.12, 1.0) CUT(y - 1.018 + ax * 0.12, 1.0) panel = max(panel, inside(y - 1.018 + ax * 0.12) * inside(1.048 - ax * 0.12 - y)); }
-      // thighs: an inner panel and a long slanted seam
-      if (y > 0.56 && y < 0.93) {
-        float inner = 0.062 + (0.93 - y) * 0.045;
-        panel = max(panel, inside(inner - ax) * inside(0.88 - y));
-        CUT(ax - inner, step(y, 0.88)) CUT((y - 0.77 - (ax - 0.11) * 1.3) * 0.6, step(inner, ax) * step(0.0, p.z))
-      }
-      // knees
-      float knee = (abs(ax - 0.11) / 0.036 + abs(y - 0.515) / 0.066 - 1.0) * 0.033;
-      if (p.z > 0.01 && y > 0.4 && y < 0.62) { panel = max(panel, inside(-knee)); CUT(knee, 1.0) }
-      // boots, their tops cut to a point at the shin
-      float boot = 0.305 + p.z * 0.75 - abs(ax - 0.112) * 0.5;
-      if (y < 0.42) {
-        panel = max(panel, inside(boot - y));
-        CUT(y - boot, 1.0) CUT(y - boot + 0.022, 1.0) CUT(y - 0.024, 1.0)
-        CUT(ax - 0.112 - p.z * 0.05, inside(p.z - 0.02) * step(0.05, y) * step(y, boot))
-      }
-    }
-    return vec3(panel, seam, lip);
-  }
-  /** a fine knit: rows of small diamonds, fading out before it can shimmer */
-  float knit(vec3 p) {
-    vec2 g = vec2(p.x + p.z * 0.7, p.y) / 0.0085;
-    float far = max(fwidth(g.x), fwidth(g.y));
-    float d = abs(fract(g.x + g.y) - 0.5) + abs(fract(g.x - g.y) - 0.5);
-    return (smoothstep(0.55, 0.75, d) - 0.35) * (1.0 - smoothstep(0.18, 0.55, far));
+  /** straight from (x0, y0) to (x1, y1), for x between them */
+  float facet(float x, float x0, float y0, float x1, float y1) { return mix(y0, y1, clamp((x - x0) / (x1 - x0), 0.0, 1.0)); }
+  /**
+   * x: red, y: the darker red of the boot's own lines. No branches: an edge found
+   * inside one leaves a hairline of wrong pixels where the branch begins.
+   */
+  vec2 suitCut(vec3 p) {
+    float ax = abs(p.x), y = p.y;
+    // the flanks: from under the arm to the waist, the inner edge broken twice
+    float edge = y < 1.09 ? facet(y, 0.985, 0.118, 1.09, 0.083) : y < 1.19 ? facet(y, 1.09, 0.083, 1.19, 0.114) :
+      y < 1.235 ? facet(y, 1.19, 0.114, 1.235, 0.096) : facet(y, 1.235, 0.096, 1.345, 0.156);
+    float flank = min(min(ax - edge, 0.19 - ax), min(y - 0.99 - (ax - 0.11) * 0.6, 1.305 + (ax - 0.13) * 1.5 - y));
+    // the boots: over the ankle to low on the shin, the top cut into shards
+    // (the way round the leg: 0 in front, positive to the outside, pi behind)
+    float round_ = atan(ax - 0.112, p.z + 0.005);
+    float t = abs(round_);
+    float top = round_ >= 0.0
+      ? (t < 0.75 ? facet(t, 0.0, 0.362, 0.75, 0.292) : t < 1.6 ? facet(t, 0.75, 0.292, 1.6, 0.338) : facet(t, 1.6, 0.338, 3.1416, 0.27))
+      : (t < 0.95 ? facet(t, 0.0, 0.362, 0.95, 0.284) : facet(t, 0.95, 0.284, 3.1416, 0.27));
+    float boot = inside(top - y);
+    // the boot's own lines: along its top, round the sole, and down the front
+    float stripe = min(min(0.0042 - abs(ax - 0.112 - p.z * 0.05), p.z - 0.02), y - 0.05);
+    float dark = boot * max(max(inside(y - top + 0.017), inside(0.022 - y)), inside(stripe));
+    return vec2(max(inside(flank), boot), dark);
   }
 `;
 
+/**
+ * Gloss that answers to the light as a real surface does: the sun, the sky above,
+ * the street below and a bright band along the horizon mirrored in it. Expects
+ * `base` (colour) and `rough`.
+ */
+const GLOSS = `
+  vec3 view = normalize(vViewPosition);
+  #if NUM_DIR_LIGHTS > 0
+    vec3 sunDir = directionalLights[0].direction, sunCol = directionalLights[0].color;
+  #else
+    vec3 sunDir = vec3(0.6, 0.5, 0.6), sunCol = vec3(2.0, 1.5, 1.0);
+  #endif
+  #if NUM_HEMI_LIGHTS > 0
+    vec3 skyCol = hemisphereLights[0].skyColor, groundCol = hemisphereLights[0].groundColor, upDir = hemisphereLights[0].direction;
+  #else
+    vec3 skyCol = vec3(0.6, 0.6, 0.8), groundCol = vec3(0.25, 0.2, 0.2), upDir = vec3(0.0, 1.0, 0.0);
+  #endif
+  vec3 n = normal;
+  float nv = clamp(dot(view, n), 0.02, 1.0);
+  float ndl = max(dot(n, sunDir), 0.0);
+  vec3 sky = mix(groundCol, skyCol, dot(n, upDir) * 0.5 + 0.5);
+  // diffuse, with a little light from the camera's side so the shape always reads
+  vec3 painted = base * (sunCol * ndl * 0.32 + sky * 0.36 + (sunCol + skyCol) * 0.05 * nv);
+  vec3 hv = normalize(sunDir + view);
+  float a2 = rough * rough * rough * rough;
+  float nh = max(dot(n, hv), 0.0), vh = max(dot(view, hv), 0.0), k = rough * rough * 0.5;
+  float D = a2 / (3.14159 * pow(nh * nh * (a2 - 1.0) + 1.0, 2.0));
+  float F = 0.045 + 0.955 * pow(1.0 - vh, 5.0);
+  float G = 0.25 / ((ndl * (1.0 - k) + k) * (nv * (1.0 - k) + k));
+  painted += sunCol * D * F * G * ndl;
+  // what the skin mirrors
+  vec3 rw = inverseTransformDirection(reflect(-view, n), viewMatrix);
+  vec3 env = mix(groundCol * 0.35, skyCol, smoothstep(-0.2, 0.5, rw.y));
+  env += (skyCol + sunCol * 0.2) * exp(-pow((rw.y - 0.1) / 0.13, 2.0)) * 0.9;
+  env += skyCol * exp(-pow((rw.y - 0.72) / 0.1, 2.0)) * 0.6;
+  painted += env * (0.022 + 0.34 * pow(1.0 - nv, 4.0));
+`;
+
 const SHADING: Record<Exclude<Surface, 'glow'>, string> = {
-  // the emblem: flat cel red in two facets, holding its colour after dark
-  mark: `${PAINT}
-    halfLit = smoothstep(-0.3, -0.24, dot(normal, key));
-    lit = smoothstep(0.42, 0.47, dot(normal, key));
-    painted = mix(mix(albedo * vec3(0.42, 0.22, 0.45), albedo * vec3(0.78, 0.7, 0.8), halfLit), albedo * mix(vec3(1.06), tint * 1.2, 0.35), lit);
-    painted += albedo * 0.1;
-    // (on the red only: on a dark edge the glint reads as a brown smudge)
-    painted += vec3(0.16, 0.05, 0.04) * smoothstep(0.02, 0.2, albedo.r) * smoothstep(0.93, 0.99, dot(reflect(-view, normal), normalize(vec3(-0.3, 0.6, 0.7))));
-    painted *= 1.0 - 0.2 * dots * (1.0 - halfLit);
+  // the emblem and lenses: the same gloss in red, holding their colour after dark
+  mark: `
+    vec3 base = diffuseColor.rgb;
+    float rough = 0.3;
+    ${GLOSS}
+    painted += base * 0.2;
     outgoingLight = painted;`,
   // the enemies' woven coats
   woven: `
@@ -283,54 +199,23 @@ const SHADING: Record<Exclude<Surface, 'glow'>, string> = {
     float weave = sin(wv.x + wv.y) * sin(wv.x - wv.y);
     outgoingLight *= 1.0 + 0.09 * weave * (1.0 - smoothstep(0.6, 2.2, fwidth(wv.x)));
     outgoingLight += uRim * step(0.72, 1.0 - nv) * 0.2;`,
-  // glossy black latex: deep violet shadow and three clean tones, one hard-edged
-  // shape of gloss, then a rim that is the sun on one side and cool sky on the other
-  latex: `${PAINT}
-    vec3 refl = reflect(-view, normal);
-    // crisp cel edges: no brush grain on polished latex
-    float clean = dot(normal, key);
-    halfLit = smoothstep(-0.14, -0.11, clean);
-    lit = smoothstep(0.5, 0.53, clean);
-    float grey = dot(albedo, vec3(0.33));
-    vec3 black = mix(albedo, vec3(grey), 0.65);
-    vec3 deep = black * vec3(0.36, 0.3, 0.48) + vec3(0.0016, 0.001, 0.0035);
-    vec3 half_ = black * 0.75 + vec3(0.0034, 0.003, 0.006);
-    vec3 full_ = black * mix(vec3(1.0), tint * 1.25, 0.5) + vec3(0.008, 0.008, 0.014) + tint * 0.007;
-    painted = mix(mix(deep, half_, halfLit), full_, lit);
-    painted += vec3(0.022, 0.008, 0.05) * dots * (1.0 - halfLit);
-    float k1 = length(vec2((refl.x - 0.52) / 0.17, (refl.y - 0.42) / 0.46)) + brush * 0.03;
-    float k2 = length(vec2((refl.x + 0.8) / 0.1, (refl.y - 0.06) / 0.5)) + brush * 0.03;
-    painted += mix(vec3(0.1, 0.11, 0.15), tint * 0.18, 0.4) * smoothstep(1.0, 0.9, k1);
-    painted += vec3(0.28, 0.29, 0.33) * smoothstep(0.46, 0.38, k1);
-    painted += vec3(0.07, 0.03, 0.09) * smoothstep(1.0, 0.86, k2);
-    // (a narrower rim than on skin: thin limbs seen at a slant must not wash out)
+  // black latex, lit as a real surface, with a soft rim kept from the comic look
+  latex: `
+    vec3 base = diffuseColor.rgb;
+    float rough = 0.38;
+    if (uSuit > 0.5) {
+      vec2 cut = suitCut(vRest);
+      base = mix(base, vec3(0.45, 0.009, 0.018), cut.x);
+      base = mix(base, vec3(0.15, 0.003, 0.009), cut.y);
+    }
+    ${GLOSS}
     // far from the camera the rim widens and brightens, or he would sink into dark walls
     float far = smoothstep(5.0, 14.0, length(vViewPosition));
-    float rim = smoothstep(0.71 - 0.2 * far, 0.76 - 0.2 * far, 1.0 - nv);
-    painted += rim * mix(uRim * 0.34, mix(vec3(1.0, 0.45, 0.12), tint, 0.35) * 0.75, sunSide) * (1.0 + 0.45 * far);
+    painted += smoothstep(0.62 - 0.14 * far, 0.95, 1.0 - nv) * uRim * (0.1 + 0.22 * far);
     // rain: thin runs creeping down the latex and beads that catch the light
     float run = paintNoise(vec3(vRest.x * 70.0, vRest.y * 11.0 + uTime * 0.7, vRest.z * 70.0));
     float bead = paintNoise(vRest * 130.0 + vec3(0.0, uTime * 0.25, 0.0));
-    float glint = smoothstep(0.73, 0.8, run) * 0.6 + smoothstep(0.8, 0.86, bead);
-    painted += mix(uRim * 0.16, tint * 0.2, 0.4) * glint * (0.25 + 0.75 * halfLit) * uSoak;
-    // a bright coloured edge off the lamps and signs: warm one side, the district's colour the other
-    float edgeLine = smoothstep(0.84, 0.9, 1.0 - nv + brush * 0.05);
-    painted += edgeLine * mix(uRim * 0.9 + vec3(0.02, 0.05, 0.1), vec3(1.0, 0.2, 0.42), sunSide) * 0.3 * uFilm * (1.0 - 0.85 * far);
-    // finer screen dots spilling from the shadow toward the half tone
-    float fine = 1.0 - smoothstep(0.18, 0.3, length(fract(mat2(0.9659, 0.2588, -0.2588, 0.9659) * gl_FragCoord.xy / max(3.0, uView.y * 0.0036)) - 0.5));
-    painted += vec3(0.05, 0.008, 0.07) * fine * (1.0 - smoothstep(-0.55, 0.05, dot(normal, key))) * uFilm * uDots;
-    if (uSuit > 0.5) {
-      vec3 cut = suitCut(vRest);
-      float near = 1.0 - smoothstep(7.0, 16.0, length(vViewPosition));
-      // panels are a matte blue-charcoal knit against the gloss of the rest
-      vec3 cloth = mix(vec3(0.0075, 0.0085, 0.016), vec3(0.028, 0.03, 0.048), 0.45 * halfLit + 0.55 * lit);
-      cloth *= 1.0 + knit(vRest) * 1.1;
-      painted = mix(painted, max(cloth, painted * 0.9), cut.x * (1.0 - rim));
-      painted *= 1.0 + knit(vRest * 1.7) * 0.35 * (1.0 - cut.x);
-      painted = mix(painted, vec3(0.0015, 0.0012, 0.004), cut.y * near);
-      // his own trim: a thin cold teal beside the seams, like light off a broken edge
-      painted += vec3(0.012, 0.13, 0.135) * cut.z * (0.35 + 0.65 * halfLit) * (0.3 + 0.7 * near);
-    }
+    painted += (skyCol + sunCol * 0.2) * 0.022 * (smoothstep(0.73, 0.8, run) * 0.6 + smoothstep(0.8, 0.86, bead)) * uSoak;
     outgoingLight = painted;`,
   skin: `${PAINT}
     // faces take broader, gentler steps than cloth, without the brush grain, so features don't break up
@@ -375,7 +260,7 @@ export class Character {
   /** the share each clip has in the pose now, what it is heading for, and how fast (per second) */
   private weights = new Map<AnimationAction, { now: number; to: number; rate: number }>();
   private materials: (MeshToonMaterial | MeshBasicMaterial)[] = [];
-  readonly uniforms = { uRim: { value: new Color('#5fd0ff') }, uCamo: { value: 0 }, uTime: { value: 0 }, uFlash: { value: 0 }, uSmear: { value: new Vector3() } };
+  readonly uniforms = { uRim: { value: new Color('#5fd0ff') }, uCamo: { value: 0 }, uTime: { value: 0 }, uFlash: { value: 0 } };
   /** each aimed arm as it was last posed */
   private aimed = { L: { upper: new Quaternion(), fore: new Quaternion(), at: -1 }, R: { upper: new Quaternion(), fore: new Quaternion(), at: -1 } };
   /** the line is in the left hand: clips drawn for the right are played mirrored */
@@ -420,37 +305,6 @@ export class Character {
       mesh.castShadow = !glow;
       mesh.frustumCulled = false;
       mesh.onBeforeRender = measure;
-      // no lines around lights or eyes; hair gets a fine one so brows and curls don't clot
-      if (!glow && surface !== 'eye' && surface !== 'mark') {
-        const line = inkMaterial(this.uniforms, surface === 'hair' ? 0.45 : surface === 'skin' ? 0.7 : 1, this.kind === 'hero');
-        const ink = new SkinnedMesh(mesh.geometry, line);
-        ink.name = 'ink';
-        ink.bind(mesh.skeleton, mesh.bindMatrix);
-        ink.frustumCulled = false;
-        ink.onBeforeRender = measure;
-        mesh.add(ink); // a child, so it hides together with a swapped mask
-        this.materials.push(line);
-        if (this.kind === 'hero') {
-          const halo = haloMaterial(this.uniforms);
-          const glowEdge = new SkinnedMesh(mesh.geometry, halo);
-          glowEdge.name = 'halo';
-          glowEdge.bind(mesh.skeleton, mesh.bindMatrix);
-          glowEdge.frustumCulled = false;
-          glowEdge.onBeforeRender = measure;
-          mesh.add(glowEdge);
-          this.materials.push(halo);
-        }
-        if (this.kind === 'hero') for (const [color, side] of [['#d02c6c', -1], ['#22a6c0', 1]] as const) {
-          const fringe = fringeMaterial(this.uniforms, color, side);
-          const echo = new SkinnedMesh(mesh.geometry, fringe);
-          echo.name = 'fringe';
-          echo.bind(mesh.skeleton, mesh.bindMatrix);
-          echo.frustumCulled = false;
-          echo.onBeforeRender = measure;
-          mesh.add(echo);
-          this.materials.push(fringe);
-        }
-      }
     }
     this.mixer = new AnimationMixer(model);
     for (const c of t.clips) this.actions.set(c.name, this.mixer.clipAction(c));
@@ -599,6 +453,33 @@ export class Character {
     }
   }
 
+  /**
+   * The joints nothing animates by itself: half-way bones inside elbows, knees,
+   * shoulders and hips, and the share of the wrist's turn carried up the forearm.
+   * Call after anything has posed the limbs, or bent joints pinch.
+   */
+  joints() {
+    for (const side of ['L', 'R']) {
+      for (const [helper, of, swell] of [['elbow', 'foreArm', 0.09], ['knee', 'shin', 0.07], ['delt', 'upperArm', 0], ['groin', 'thigh', 0]] as const) {
+        const h = this.bones.get(`${helper}${side}`), b = this.bones.get(`${of}${side}`);
+        if (!h || !b) continue;
+        h.quaternion.identity().slerp(b.quaternion, 0.5);
+        if (swell) {
+          const k = 1 + swell * Math.min(1, (2 * Math.acos(Math.min(1, Math.abs(b.quaternion.w)))) / 2.4);
+          h.scale.set(k, 1, k);
+        }
+      }
+      const twist = this.bones.get(`twist${side}`), hand = this.bones.get(`hand${side}`);
+      if (!twist || !hand) continue;
+      // the part of the hand's rotation that is about the forearm's own length
+      const axis = hand.position.clone().normalize(), q = hand.quaternion;
+      const d = q.x * axis.x + q.y * axis.y + q.z * axis.z;
+      const about = new Quaternion(axis.x * d, axis.y * d, axis.z * d, q.w);
+      if (about.lengthSq() < 1e-8) about.identity(); else about.normalize();
+      twist.quaternion.identity().slerp(about, 0.55);
+    }
+  }
+
   update(dt: number) {
     this.uniforms.uTime.value += dt;
     // the mixer only writes bones whose value changed, so hand them back first
@@ -607,6 +488,7 @@ export class Character {
     // every frame is posed: nothing is held over, whatever the move
     this.settle(dt);
     this.mixer.update(dt);
+    this.joints();
   }
 
   setCamo(amount: number) {

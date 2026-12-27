@@ -4,12 +4,14 @@
 //   &frame=head|hand|torso|feet|full (single close-up framing per pose)
 //   &bg=sunset|night|grey  &aim=R (aim that arm up, as the rope does)  &pitch=0.9 (look down on the figure)
 import * as THREE from 'three';
-import { Character, loadCharacters, soak } from '../src/character/CharacterModel.ts';
+import { Character, loadCharacters, soak, comic } from '../src/character/CharacterModel.ts';
 const q = new URLSearchParams(location.search);
 const poses = (q.get('poses') || 'idle:0:0,idle:0:1.57,idle:0:3.14,run:0.2:1.57').split(',');
 const W = innerWidth, H = innerHeight;
 await loadCharacters(() => {});
-if (q.has('soak')) soak.value = +q.get('soak');
+// as the game draws them: no ink lines or dots, dry unless asked for rain
+comic.ink.value = comic.dots.value = 0;
+soak.value = +(q.get('soak') ?? 0);
 const r = new THREE.WebGLRenderer({ antialias: true }); r.setSize(W, H); document.body.appendChild(r.domElement);
 const bg = q.get('bg') || 'sunset';
 const scene = new THREE.Scene();

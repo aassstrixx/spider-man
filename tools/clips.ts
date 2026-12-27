@@ -223,8 +223,8 @@ export function buildClips(): AnimationClip[] {
   // The perch: a very low, animal crouch. Hips down by the heels, knees wide,
   // weight on the balls of the feet, chest forward, head up and watching.
   const CROUCH: Pose = P({
-    root: [0, -0.555, -0.17], hips: [0.55, 0, 0], spine: [0.26, 0, 0], chest: [0.1, 0, 0], neck: [-0.34, 0, 0], head: [-0.6, 0, 0],
-    kL: [0.21, 0.2, 0.12], kR: [0.2, 0.2, 0.09], pL: 0.75, pR: 0.8, yL: 0.98, yR: 0.92, splay: 0.42, gL: 0.3, gR: 0.35, oL: 0.8, oR: 0.6,
+    root: [0, -0.555, -0.17], hips: [0.26, 0, 0], spine: [0.4, 0, 0], chest: [0.25, 0, 0], neck: [-0.34, 0, 0], head: [-0.6, 0, 0],
+    kL: [0.21, 0.21, 0.12], kR: [0.2, 0.225, 0.09], pL: 0.3, pR: 0.34, yL: 0.72, yR: 0.68, splay: 0.3, gL: 0.3, gR: 0.35, oL: 0.8, oR: 0.6,
   });
   const C = (o: Pose): Pose => ({ ...CROUCH, ...o });
   // one hand down between the feet, the other forearm resting over its knee
@@ -237,7 +237,7 @@ export function buildClips(): AnimationClip[] {
     [1, down],
   ]);
   // forearms across the knees, hands hanging loose, sitting a little taller
-  const rest: Pose = C({ root: [0, -0.53, -0.19], hips: [0.36, 0, 0], spine: [0.2, 0, 0], aL: [0.46, -0.6, 0.66], fL: [-0.42, -0.34, 0.84], aR: [0.46, -0.62, 0.63], fR: [-0.36, -0.42, 0.83], gL: 0.45, gR: 0.5, head: [-0.45, 0, 0] });
+  const rest: Pose = C({ root: [0, -0.53, -0.19], hips: [0.14, 0, 0], spine: [0.3, 0, 0], aL: [0.46, -0.6, 0.66], fL: [-0.42, -0.34, 0.84], aR: [0.46, -0.62, 0.63], fR: [-0.36, -0.42, 0.83], gL: 0.45, gR: 0.5, head: [-0.45, 0, 0] });
   cycle('perch_knees', 4.8, [
     [0, rest],
     [0.3, { ...rest, chest: [0.04, 0.2, 0], head: [-0.4, 0.75, 0.06] }],
@@ -258,7 +258,7 @@ export function buildClips(): AnimationClip[] {
     [1, pole],
   ]);
   // leaning out over the edge to look down into the street, both hands on the lip
-  const peer: Pose = C({ root: [0, -0.53, -0.07], hips: [0.82, 0, 0], spine: [0.3, 0, 0], chest: [0.12, 0, 0], neck: [-0.3, 0, 0], head: [-0.42, 0, 0], hL: [0.12, 0.06, 0.4], hR: [0.1, 0.06, 0.37], gL: 0.5, gR: 0.5 });
+  const peer: Pose = C({ root: [0, -0.53, -0.07], hips: [0.4, 0, 0], spine: [0.56, 0, 0], chest: [0.28, 0, 0], neck: [-0.3, 0, 0], head: [-0.42, 0, 0], hL: [0.12, 0.06, 0.4], hR: [0.1, 0.06, 0.37], gL: 0.5, gR: 0.5 });
   cycle('perch_peer', 4.2, [
     [0, peer],
     [0.3, { ...peer, root: [0.04, -0.53, -0.06], chest: [0.12, 0.2, 0], head: [-0.2, 0.55, 0.1] }],

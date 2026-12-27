@@ -79,7 +79,9 @@ function legJoints(tu: Vector3, tl: Vector3, s: number, thigh: Vector3, shin: Ve
   const out = clampTo(wanted.x * s, -0.45, 0.82);
   let sag = Math.atan2(wanted.z, -wanted.y);
   if (sag < -2.4) sag += Math.PI * 2;
-  sag = clampTo(sag, -0.86, 2.45);
+  // (flexed and stretched as far as they go, two poses must still be under half a
+  // turn apart, or a blend between them swings the leg round the wrong way)
+  sag = clampTo(sag, -0.7, 2.18);
   const reach = Math.sqrt(1 - out * out);
   const t = new Vector3(out * s, -Math.cos(sag) * reach, Math.sin(sag) * reach);
   // where the kneecap faces with no roll of the hip

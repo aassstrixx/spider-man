@@ -38,20 +38,22 @@ export function column(bone: string, rows: [number, number, number, number, numb
 export function neckPrims(): Prim[] {
   const a: Vec3 = [0, 1.45, -0.018], u = unit([0, 0.17, 0.022]);
   const out: Prim[] = [tube('neck', a, u, [1, 0, 0], perp([0, 0, 1], u), [
-    [0, 0.067, 0.056, 0.058, 0, 0, 2], [0.04, 0.057, 0.052, 0.055, 0, 0, 2], [0.09, 0.052, 0.051, 0.053, 0, 0, 2],
-    [0.14, 0.051, 0.05, 0.052, 0, 0, 2], [0.175, 0.047, 0.047, 0.049, 0, 0, 2],
+    [0, 0.071, 0.058, 0.063, 0, 0, 2], [0.04, 0.0595, 0.053, 0.06, 0, 0, 2], [0.09, 0.055, 0.052, 0.057, 0, 0, 2],
+    [0.14, 0.053, 0.05, 0.054, 0, 0, 2], [0.175, 0.047, 0.047, 0.049, 0, 0, 2],
   ], 0.02)];
-  for (const s of SIDES) out.push(cone('neck', [0.044 * s, 1.592, -0.01], [0.012 * s, 1.475, 0.03], 0.0105, 0.0085, 0.022));
-  out.push(cone('neck', [0, 1.536, 0.036], [0, 1.522, 0.036], 0.0075, 0.007, 0.014)); // Adam's apple
+  // the two cords running from behind the ears down to the breastbone
+  for (const s of SIDES) out.push(cone('neck', [0.046 * s, 1.594, -0.012], [0.013 * s, 1.476, 0.036], 0.012, 0.0095, 0.02));
+  out.push(cone('neck', [0, 1.536, 0.036], [0, 1.524, 0.036], 0.0065, 0.006, 0.014)); // Adam's apple
   return out;
 }
 
 export function forearmTube(s: number): Prim {
   const S = s > 0 ? 'L' : 'R';
+  // thick below the elbow where the muscles sit, flat and narrow at the wrist
   return limb(`foreArm${S}`, joint('foreArm', s), joint('hand', s), s, [
-    [-0.022, 0.027, 0.027, 0.029, 0, 0, 2], [0, 0.031, 0.031, 0.033, 0, 0, 2], [0.045, 0.038, 0.0375, 0.0375, 0.0012, 0, 2],
-    [0.09, 0.0368, 0.0368, 0.0352, 0.001, 0, 2], [0.16, 0.0282, 0.0312, 0.0296, 0, 0, 2.1], [0.22, 0.0228, 0.0288, 0.0272, 0, 0, 2.2],
-    [0.2626, 0.0214, 0.0312, 0.03, 0, 0, 2.3], [0.285, 0.0205, 0.0308, 0.0298, 0, 0, 2.3],
+    [-0.025, 0.03, 0.03, 0.032, 0, 0, 2], [0, 0.036, 0.034, 0.0375, 0, 0, 2], [0.045, 0.0445, 0.0405, 0.04, 0.0025, 0.001, 2],
+    [0.085, 0.0415, 0.0395, 0.0375, 0.002, 0.001, 2], [0.145, 0.0318, 0.0338, 0.0315, 0.0005, 0, 2.1], [0.21, 0.0245, 0.029, 0.027, 0, 0, 2.3],
+    [0.2626, 0.022, 0.031, 0.0295, 0, 0, 2.4], [0.285, 0.021, 0.0305, 0.0292, 0, 0, 2.4],
   ], 0.004);
 }
 
@@ -59,26 +61,32 @@ export function forearmTube(s: number): Prim {
 const H = HAND_SCALE;
 export const handDir = (s: number) => flip(HAND_FRAME.d, s);
 export const fingerPoints = (f: Finger, s: number) => FINGER_JOINTS[f].map((j) => flip(handPoint(...j), s)) as [Vec3, Vec3, Vec3];
-/** squared-off, chunky fingers read from far away */
+/** slender, tapering fingers with a little more at the root */
 export const RADII: Record<Finger, [number, number, number]> = {
-  thumb: [0.0192, 0.0147, 0.0112], index: [0.0122, 0.0112, 0.0092], middle: [0.0124, 0.0114, 0.0094],
-  ring: [0.0119, 0.011, 0.0091], pinky: [0.0107, 0.0098, 0.0082],
+  thumb: [0.0168, 0.0128, 0.0098], index: [0.0112, 0.01, 0.0082], middle: [0.0114, 0.0102, 0.0084],
+  ring: [0.0109, 0.0098, 0.0081], pinky: [0.0097, 0.0087, 0.0073],
 };
 
 export function palmPrims(s: number): Prim[] {
   const bone = `hand${s > 0 ? 'L' : 'R'}`;
   const at = (a: number, c: number, o = 0) => flip(handPoint(a, c, o), s);
   const rows: Station[] = [
-    [-0.004, 0.022, 0.017, 0.0175, 0, 0, 2], [0.015, 0.0285, 0.017, 0.018, 0.001, -0.001, 2.4], [0.04, 0.0365, 0.0152, 0.0165, 0.001, -0.001, 2.8],
-    [0.07, 0.041, 0.0128, 0.0128, 0, 0, 3.1], [0.087, 0.0405, 0.0114, 0.0108, -0.001, 0, 3.1], [0.097, 0.033, 0.007, 0.0062, -0.002, -0.001, 2.7],
+    [-0.004, 0.0215, 0.017, 0.0175, 0, 0, 2], [0.015, 0.027, 0.0155, 0.017, 0.001, -0.001, 2.4], [0.04, 0.035, 0.0132, 0.0148, 0.001, -0.001, 2.8],
+    [0.07, 0.0398, 0.0112, 0.0114, 0, 0, 3.1], [0.087, 0.0395, 0.01, 0.0096, -0.001, 0, 3.1], [0.097, 0.033, 0.0062, 0.0056, -0.002, -0.001, 2.7],
   ];
-  return [
+  const out: Prim[] = [
     tube(bone, flip(HAND_FRAME.wrist, s), handDir(s), flip(HAND_FRAME.across, s), flip(HAND_FRAME.out, s),
       rows.map(([d, w, f, b, x, y, n]) => [d * H, w * H, f * H, b * H, x * H, y * H, n]), 0.006),
-    cone(bone, at(0.022, 0.016, -0.007), at(0.05, 0.038, -0.013), 0.0182, 0.0154, 0.011), // ball of the thumb
-    cone(bone, at(0.02, -0.018, -0.007), at(0.07, -0.028, -0.006), 0.0142, 0.0115, 0.009), // heel of the hand
-    cone(bone, at(0.05, 0.044, -0.013), at(0.076, 0.028, -0.004), 0.0086, 0.0072, 0.008), // web
+    cone(bone, at(0.022, 0.016, -0.006), at(0.05, 0.037, -0.012), 0.0165, 0.0138, 0.01), // ball of the thumb
+    cone(bone, at(0.02, -0.018, -0.006), at(0.07, -0.028, -0.005), 0.0128, 0.0102, 0.008), // heel of the hand
+    cone(bone, at(0.05, 0.043, -0.012), at(0.074, 0.028, -0.004), 0.0076, 0.0064, 0.008), // web
   ];
+  // knuckles standing a little proud of the back of the hand
+  for (const f of ['index', 'middle', 'ring', 'pinky'] as const) {
+    const [a] = FINGER_JOINTS[f];
+    out.push(ellipsoid(bone, at(a[0] - 0.004, a[1], 0.0055), [0.009, 0.009, 0.0075], 0.004));
+  }
+  return out;
 }
 
 export function fingerPrims(f: Finger, s: number): Prim[] {
@@ -86,9 +94,11 @@ export function fingerPrims(f: Finger, s: number): Prim[] {
   const [a, b, c] = fingerPoints(f, s);
   const [ra, rb, rc] = RADII[f];
   const root = add(a, mul(unit(sub(b, a)), -0.012));
+  const mid = lerp(a, b, 0.55);
   return [
     cone(`hand${S}`, root, a, ra, ra, 0.0028),
-    cone(`${f}1${S}`, a, b, ra, rb, 0.0024),
+    cone(`${f}1${S}`, a, mid, ra, ra * 0.86, 0.0022),
+    cone(`${f}1${S}`, mid, b, ra * 0.86, rb, 0.0022), // the joint swells a little past the waist
     cone(`${f}2${S}`, b, c, rb, rc, 0.002),
   ];
 }
@@ -96,75 +106,137 @@ export function fingerPrims(f: Finger, s: number): Prim[] {
 export const handPrims = (s: number): Prim[] => [forearmTube(s), ...palmPrims(s), ...FINGERS.flatMap((f) => fingerPrims(f, s))];
 
 // ---------------------------------------------------------------- the suited body
-// Designed like a film character: a clear V from broad shoulders to a narrow
-// waist and hips, long legs with a bold calf over a thin ankle, big hands and feet.
+// A gymnast's build: a clear shoulder line, a chest that narrows to a firm waist
+// without pinching it, long legs with real knees and calves, lean rather than big.
+// The forms are read through the suit: each muscle group is its own soft volume,
+// parted from its neighbours by shallow grooves.
 const TORSO: [number, number, number, number, number, number][] = [
   // y, half width, front, back, centre z, squareness
-  [0.858, 0.043, 0.032, 0.042, -0.012, 2], [0.885, 0.099, 0.056, 0.068, -0.012, 2.2], [0.93, 0.125, 0.072, 0.079, -0.012, 2.3],
-  [0.99, 0.12, 0.077, 0.075, -0.006, 2.3], [1.05, 0.113, 0.076, 0.068, 0.002, 2.3], [1.11, 0.114, 0.076, 0.066, 0.006, 2.35],
-  [1.18, 0.129, 0.081, 0.072, 0.003, 2.4], [1.25, 0.153, 0.09, 0.088, -0.004, 2.5], [1.32, 0.174, 0.097, 0.096, -0.01, 2.6],
-  [1.38, 0.18, 0.096, 0.096, -0.014, 2.5], [1.42, 0.17, 0.081, 0.086, -0.018, 2.2], [1.455, 0.126, 0.064, 0.072, -0.019, 2],
-  [1.49, 0.064, 0.049, 0.055, -0.017, 2], [1.51, 0.038, 0.036, 0.042, -0.014, 2],
+  [0.855, 0.045, 0.034, 0.044, -0.012, 2], [0.885, 0.104, 0.06, 0.07, -0.012, 2.2], [0.93, 0.137, 0.075, 0.08, -0.012, 2.3],
+  [0.99, 0.138, 0.081, 0.077, -0.008, 2.3], [1.05, 0.132, 0.081, 0.069, -0.002, 2.35], [1.11, 0.13, 0.081, 0.067, 0.002, 2.4],
+  [1.18, 0.139, 0.087, 0.074, 0.002, 2.45], [1.25, 0.149, 0.095, 0.086, -0.005, 2.5], [1.31, 0.162, 0.1, 0.094, -0.01, 2.55],
+  [1.37, 0.167, 0.097, 0.093, -0.015, 2.5], [1.42, 0.158, 0.083, 0.084, -0.019, 2.25], [1.455, 0.122, 0.064, 0.072, -0.02, 2],
+  [1.49, 0.066, 0.05, 0.056, -0.018, 2], [1.51, 0.04, 0.037, 0.043, -0.014, 2],
 ];
 
 function torsoPrims(): Prim[] {
   const out: Prim[] = [column('chest', TORSO)];
   for (const s of SIDES) {
     out.push(
-      cone('chest', [0.022 * s, 1.482, -0.032], [0.178 * s, 1.432, -0.022], 0.022, 0.031, 0.028), // trapezius
-      cone('chest', [0.017 * s, 1.453, 0.036], [0.162 * s, 1.446, 0.008], 0.0055, 0.0065, 0.026), // collarbone
-      ellipsoid('chest', [0.076 * s, 1.33, -0.083], [0.048, 0.078, 0.02], 0.045), // shoulder blade
-      ellipsoid('hips', [0.052 * s, 0.922, -0.043], [0.055, 0.07, 0.047], 0.02), // glute
+      // the slope from neck to shoulder, then the collarbone under it
+      cone('chest', [0.026 * s, 1.505, -0.032], [0.168 * s, 1.437, -0.024], 0.025, 0.028, 0.032),
+      cone('chest', [0.015 * s, 1.452, 0.036], [0.158 * s, 1.448, 0.006], 0.0058, 0.0068, 0.02),
+      // chest: a broad, fairly flat plate with a clean lower edge
+      ellipsoid('chest', [0.07 * s, 1.345, 0.053], [0.082, 0.055, 0.038], 0.018),
+      cone('chest', [0.06 * s, 1.385, 0.052], [0.168 * s, 1.377, 0.008], 0.024, 0.022, 0.02),
+      // the back of the V: from under the arm down into the waist
+      cone('chest', [0.128 * s, 1.325, -0.048], [0.062 * s, 1.11, -0.046], 0.04, 0.018, 0.028),
+      cone('chest', [0.148 * s, 1.35, -0.028], [0.098 * s, 1.2, -0.02], 0.026, 0.012, 0.022),
+      ellipsoid('chest', [0.074 * s, 1.345, -0.079], [0.046, 0.07, 0.022], 0.026), // shoulder blade
+      cone('spine', [0.032 * s, 1.0, -0.056], [0.036 * s, 1.27, -0.079], 0.02, 0.023, 0.024), // the columns beside the spine
+      // obliques, over the hip bone
+      ellipsoid('spine', [0.098 * s, 1.052, 0.012], [0.032, 0.05, 0.042], 0.022),
+      // seat
+      ellipsoid('hips', [0.059 * s, 0.918, -0.046], [0.068, 0.08, 0.056], 0.022),
+      // three soft pairs of the stomach wall
+      ellipsoid('spine', [0.029 * s, 1.19, 0.071], [0.027, 0.023, 0.016], 0.012),
+      ellipsoid('spine', [0.029 * s, 1.142, 0.068], [0.027, 0.023, 0.015], 0.012),
+      ellipsoid('spine', [0.028 * s, 1.093, 0.067], [0.026, 0.024, 0.014], 0.012),
+      // the fold under the seat, and where the leg meets the belly
+      carve(cone('hips', [0.02 * s, 0.852, -0.104], [0.11 * s, 0.868, -0.09], 0.01, 0.008, 0.02)),
+      carve(cone('hips', [0.105 * s, 0.975, 0.082], [0.028 * s, 0.892, 0.07], 0.005, 0.005, 0.02)),
     );
   }
+  out.push(
+    carve(cone('chest', [0, 1.415, 0.1], [0, 1.3, 0.112], 0.008, 0.008, 0.016)), // breastbone
+    carve(cone('spine', [0, 1.235, 0.098], [0, 1.085, 0.088], 0.005, 0.004, 0.012)), // midline of the stomach
+    carve(cone('spine', [0, 1.02, -0.082], [0, 1.25, -0.103], 0.008, 0.008, 0.022)), // the spine's furrow
+    carve(cone('chest', [0, 1.25, -0.108], [0, 1.4, -0.11], 0.007, 0.006, 0.02)),
+    carve(ellipsoid('hips', [0, 0.9, -0.108], [0.01, 0.07, 0.03], 0.014)),
+  );
   return out;
 }
 
 function armPrims(s: number): Prim[] {
   const S = s > 0 ? 'L' : 'R';
-  const sho = joint('upperArm', s), elb = joint('foreArm', s);
+  const sho = joint('upperArm', s), elb = joint('foreArm', s), wr = joint('hand', s);
+  const u = unit(sub(elb, sho));
+  const e1 = perp([s, 0, 0], u), e2 = perp([0, 0, 1], u, e1);
+  /** a point beside the upper arm: along it, out from it, in front of it */
+  const up = (t: number, o: number, f: number): Vec3 => add(add(add(sho, mul(u, t)), mul(e1, o)), mul(e2, f));
+  const fu = unit(sub(wr, elb));
+  const g1 = perp([s, 0, 0], fu), g2 = perp([0, 0, 1], fu, g1);
+  const low = (t: number, o: number, f: number): Vec3 => add(add(add(elb, mul(fu, t)), mul(g1, o)), mul(g2, f));
   return [
-    ellipsoid(`upperArm${S}`, add(sho, [-0.002 * s, -0.01, -0.001]), [0.058, 0.06, 0.057], 0.026), // shoulder cap
     limb(`upperArm${S}`, sho, elb, s, [
-      [-0.03, 0.022, 0.022, 0.022, -0.002, 0, 2], [0, 0.044, 0.045, 0.045, -0.002, 0, 2], [0.042, 0.054, 0.052, 0.052, 0.004, 0, 2],
-      [0.095, 0.0455, 0.047, 0.046, 0.002, 0, 2], [0.145, 0.0355, 0.04, 0.038, 0, 0.002, 2], [0.19, 0.0355, 0.041, 0.038, 0, 0.002, 2],
-      [0.245, 0.031, 0.033, 0.034, 0, 0, 2], [0.296, 0.0295, 0.029, 0.031, 0, 0, 2], [0.314, 0.026, 0.026, 0.027, 0, 0, 2],
+      [-0.03, 0.028, 0.03, 0.03, -0.002, 0, 2], [0, 0.047, 0.048, 0.049, -0.002, 0, 2], [0.06, 0.0485, 0.049, 0.049, 0.001, 0, 2],
+      [0.13, 0.0435, 0.045, 0.046, 0.001, 0, 2], [0.2, 0.0375, 0.039, 0.041, 0, 0.001, 2], [0.26, 0.0355, 0.035, 0.038, 0, 0, 2],
+      [0.296, 0.0345, 0.032, 0.035, 0, 0, 2.1], [0.318, 0.028, 0.027, 0.029, 0, 0, 2],
     ], 0.012),
-    ellipsoid(`foreArm${S}`, add(elb, [0, 0.002, -0.02]), [0.015, 0.022, 0.015], 0.014), // point of the elbow
+    // the shoulder: one rounded cap tapering to a point a third of the way down
+    cone(`upperArm${S}`, up(-0.004, 0.006, 0), up(0.118, 0.022, 0.003), 0.05, 0.019, 0.018),
+    ellipsoid(`upperArm${S}`, up(0.02, 0.004, 0.022), [0.03, 0.04, 0.028], 0.016),
+    ellipsoid(`upperArm${S}`, up(0.025, 0.004, -0.022), [0.028, 0.04, 0.027], 0.016),
+    cone(`upperArm${S}`, up(0.11, -0.002, 0.02), up(0.21, 0, 0.018), 0.028, 0.021, 0.012), // biceps
+    cone(`upperArm${S}`, up(0.07, 0.002, -0.024), up(0.19, 0.004, -0.02), 0.027, 0.02, 0.012), // triceps
+    ellipsoid(`foreArm${S}`, add(elb, [0, 0.002, -0.022]), [0.014, 0.019, 0.013], 0.016), // point of the elbow
     forearmTube(s),
+    cone(`foreArm${S}`, low(-0.02, 0.018, 0.01), low(0.1, 0.012, 0.012), 0.025, 0.016, 0.012), // the ridge of muscle on the thumb side
+    cone(`foreArm${S}`, low(0.02, -0.016, -0.004), low(0.14, -0.008, -0.004), 0.024, 0.015, 0.012),
+    ellipsoid(`foreArm${S}`, low(0.268, 0.018, -0.012), [0.007, 0.009, 0.007], 0.008), // the knob of the wrist
   ];
 }
+
+/** the leg drawn fuller by these factors: runner's thighs and calves, sound knees and ankles */
+const fuller = <T extends number[]>(rows: T[], k: number): T[] => rows.map((r) => r.map((v, i) => (i >= 1 && i <= 3 ? v * k : v)) as T);
 
 function legPrims(s: number): Prim[] {
   const S = s > 0 ? 'L' : 'R';
   const hip = joint('thigh', s), knee = joint('shin', s), ank = joint('foot', s);
   const x = ank[0] + 0.003 * s;
+  const u = unit(sub(knee, hip));
+  const e1 = perp([s, 0, 0], u), e2 = perp([0, 0, 1], u, e1);
+  const th = (t: number, o: number, f: number): Vec3 => add(add(add(hip, mul(u, t)), mul(e1, o)), mul(e2, f));
+  const lu = unit(sub(ank, knee));
+  const g1 = perp([s, 0, 0], lu), g2 = perp([0, 0, 1], lu, g1);
+  const sh = (t: number, o: number, f: number): Vec3 => add(add(add(knee, mul(lu, t)), mul(g1, o)), mul(g2, f));
   const foot: Station[] = ([
     // z, half width, top, sole, outward offset, centre height, squareness
-    [-0.086, 0.004, 0.006, 0.008, 0, 0.038, 2], [-0.083, 0.02, 0.024, 0.024, 0, 0.038, 2], [-0.072, 0.033, 0.042, 0.032, 0, 0.036, 2.5],
-    [-0.05, 0.038, 0.06, 0.032, 0, 0.036, 2.7], [-0.02, 0.041, 0.078, 0.032, 0, 0.036, 2.6], [0.022, 0.045, 0.058, 0.032, 0, 0.036, 2.5],
-    [0.07, 0.049, 0.038, 0.03, 0.001, 0.034, 2.6], [0.12, 0.054, 0.028, 0.027, 0.002, 0.031, 2.8], [0.162, 0.051, 0.022, 0.024, 0.002, 0.028, 2.7],
-    [0.19, 0.041, 0.017, 0.02, 0.001, 0.027, 2.4], [0.205, 0.031, 0.012, 0.016, 0.002, 0.027, 2.1], [0.213, 0.014, 0.007, 0.009, 0, 0.027, 2],
-    [0.216, 0.003, 0.002, 0.003, 0, 0.027, 2],
+    [-0.074, 0.004, 0.006, 0.008, 0, 0.038, 2], [-0.071, 0.019, 0.024, 0.024, 0, 0.038, 2], [-0.06, 0.031, 0.042, 0.032, 0, 0.036, 2.4],
+    [-0.04, 0.035, 0.06, 0.032, 0, 0.036, 2.6], [-0.012, 0.037, 0.072, 0.032, 0, 0.036, 2.5], [0.026, 0.04, 0.052, 0.032, 0, 0.036, 2.4],
+    [0.07, 0.044, 0.035, 0.03, 0.001, 0.034, 2.5], [0.115, 0.048, 0.025, 0.027, 0.002, 0.031, 2.7], [0.15, 0.045, 0.02, 0.023, 0.002, 0.028, 2.6],
+    [0.172, 0.037, 0.016, 0.02, 0.001, 0.027, 2.3], [0.186, 0.027, 0.011, 0.015, 0.001, 0.027, 2.1], [0.193, 0.013, 0.006, 0.009, 0, 0.027, 2],
+    [0.196, 0.003, 0.002, 0.003, 0, 0.027, 2],
   ] as [number, number, number, number, number, number, number][]).map(([z, w, t, b, o, y, n]) => [z, w, t, b, o * s, y, n]);
   return [
-    limb(`thigh${S}`, hip, knee, s, [
-      [-0.03, 0.042, 0.05, 0.056, -0.004, 0, 2], [0.02, 0.062, 0.071, 0.072, -0.005, -0.002, 2], [0.09, 0.071, 0.078, 0.071, -0.002, 0, 2.1],
-      [0.17, 0.066, 0.074, 0.064, 0.001, 0.004, 2], [0.26, 0.052, 0.059, 0.05, 0.001, 0.006, 2], [0.33, 0.042, 0.047, 0.04, 0, 0.004, 2],
-      [0.38, 0.038, 0.04, 0.036, 0, 0.002, 2], [0.41, 0.0385, 0.0405, 0.036, 0, 0, 2.2], [0.43, 0.035, 0.037, 0.035, 0, 0, 2],
-    ], 0.022),
-    limb(`shin${S}`, knee, ank, s, [
-      [-0.02, 0.036, 0.039, 0.035, 0, 0, 2], [0, 0.0385, 0.0405, 0.036, 0, 0, 2.2], [0.05, 0.039, 0.035, 0.044, 0.001, -0.002, 2],
-      [0.115, 0.049, 0.033, 0.064, 0.001, -0.005, 2], [0.175, 0.046, 0.031, 0.058, 0, -0.004, 2], [0.25, 0.032, 0.0285, 0.035, 0, -0.001, 2],
-      [0.33, 0.0228, 0.024, 0.025, 0, 0, 2], [0.385, 0.0225, 0.0245, 0.027, 0, 0, 2], [0.427, 0.026, 0.027, 0.03, 0, 0, 2],
-      [0.45, 0.023, 0.026, 0.028, 0, 0, 2],
-    ], 0.004),
-    ellipsoid(`shin${S}`, add(knee, [0, 0.006, 0.026]), [0.021, 0.028, 0.016], 0.018), // kneecap
-    ellipsoid(`shin${S}`, add(ank, [0.017 * s, 0.004, 0]), [0.011, 0.016, 0.013], 0.012),
-    ellipsoid(`shin${S}`, add(ank, [-0.016 * s, 0.012, 0.002]), [0.011, 0.016, 0.013], 0.012),
-    cone(`foot${S}`, add(ank, [0, 0.04, -0.002]), add(ank, [0, -0.03, -0.006]), 0.0245, 0.033, 0.018),
+    limb(`thigh${S}`, hip, knee, s, fuller([
+      [-0.03, 0.053, 0.059, 0.065, -0.004, 0, 2], [0.03, 0.076, 0.078, 0.078, -0.003, -0.002, 2], [0.1, 0.078, 0.078, 0.072, 0, 0, 2.05],
+      [0.19, 0.066, 0.069, 0.061, 0.001, 0.003, 2], [0.28, 0.05, 0.054, 0.048, 0.001, 0.004, 2], [0.35, 0.044, 0.047, 0.043, 0, 0.002, 2],
+      [0.41, 0.046, 0.046, 0.042, 0, 0.002, 2.25], [0.435, 0.04, 0.04, 0.038, 0, 0, 2],
+    ], 1.08), 0.022),
+    cone(`thigh${S}`, th(0.04, 0.018, 0.038), th(0.3, 0.008, 0.033), 0.033, 0.021, 0.022), // front of the thigh
+    cone(`thigh${S}`, th(0.08, 0.04, 0.01), th(0.33, 0.028, 0.006), 0.033, 0.018, 0.022), // outer sweep
+    ellipsoid(`thigh${S}`, th(0.33, -0.02, 0.022), [0.025, 0.046, 0.026], 0.016), // the drop-shaped muscle above the knee
+    cone(`thigh${S}`, th(0.06, -0.01, -0.042), th(0.33, -0.022, -0.026), 0.032, 0.018, 0.022), // hamstrings
+    cone(`thigh${S}`, th(0.08, 0.02, -0.042), th(0.33, 0.024, -0.024), 0.028, 0.016, 0.022),
+    cone(`thigh${S}`, th(0.02, -0.042, 0.004), th(0.2, -0.026, -0.002), 0.032, 0.02, 0.026), // inner thigh
+    carve(cone(`thigh${S}`, th(0.08, -0.012, 0.09), th(0.33, 0.01, 0.063), 0.006, 0.004, 0.02)),
+    limb(`shin${S}`, knee, ank, s, fuller([
+      [-0.02, 0.043, 0.042, 0.038, 0, 0, 2], [0, 0.045, 0.043, 0.04, 0, 0, 2.2], [0.05, 0.043, 0.038, 0.044, 0.001, -0.002, 2],
+      [0.12, 0.046, 0.036, 0.052, 0.001, -0.004, 2], [0.19, 0.04, 0.033, 0.047, 0, -0.003, 2], [0.27, 0.031, 0.031, 0.034, 0, -0.001, 2],
+      [0.34, 0.0275, 0.029, 0.029, 0, 0, 2], [0.385, 0.028, 0.03, 0.031, 0, 0, 2], [0.427, 0.031, 0.032, 0.035, 0, 0, 2],
+      [0.45, 0.028, 0.03, 0.032, 0, 0, 2],
+    ], 1.14), 0.008),
+    ellipsoid(`shin${S}`, sh(0.11, -0.019, -0.039), [0.033, 0.078, 0.033], 0.02), // calf, the inner head lower
+    ellipsoid(`shin${S}`, sh(0.09, 0.021, -0.037), [0.031, 0.07, 0.031], 0.02),
+    cone(`shin${S}`, sh(0.05, 0.016, 0.026), sh(0.23, 0.008, 0.02), 0.016, 0.009, 0.014), // beside the shin bone
+    cone(`shin${S}`, sh(0.22, 0, -0.033), sh(0.39, 0, -0.026), 0.014, 0.011, 0.016), // heel cord
+    ellipsoid(`shin${S}`, add(knee, [0, 0.004, 0.03]), [0.023, 0.029, 0.016], 0.022), // kneecap
+    ellipsoid(`shin${S}`, add(ank, [0.022 * s, 0.002, -0.004]), [0.012, 0.018, 0.015], 0.012), // ankle bones
+    ellipsoid(`shin${S}`, add(ank, [-0.021 * s, 0.012, -0.002]), [0.012, 0.018, 0.015], 0.012),
+    cone(`foot${S}`, add(ank, [0, 0.04, -0.002]), add(ank, [0, -0.03, -0.006]), 0.028, 0.033, 0.018),
     tube(`foot${S}`, [x, 0, 0], [0, 0, 1], [1, 0, 0], [0, 1, 0], foot, 0.016),
-    carve(ellipsoid(`foot${S}`, [x - 0.045 * s, -0.008, 0.035], [0.027, 0.025, 0.052], 0.012)), // arch
+    carve(ellipsoid(`foot${S}`, [x - 0.042 * s, -0.008, 0.035], [0.027, 0.025, 0.05], 0.012)), // arch
   ];
 }
 
@@ -206,11 +278,18 @@ export function bodyWeights(p: Vec3): Map<string, number> {
       rest = Math.max(0, 1 - 2 * alpha);
       put(`delt${S}`, alpha < 0.5 ? 2 * alpha : 2 * (1 - alpha));
       const upper = Math.max(0, 2 * alpha - 1);
-      const fore = smoothstep(-0.045, 0.045, dot(sub(p, elb), unit(sub(wr, elb))));
+      const along = dot(sub(p, elb), unit(sub(wr, elb)));
+      // the middle of the elbow goes with a joint bent half as far, so it keeps its girth
+      const fore = smoothstep(-0.06, 0.06, along);
+      const half = 0.9 * (1 - Math.abs(2 * fore - 1));
+      const lower = fore - half / 2;
       const hand = smoothstep(-0.028, 0.018, dot(sub(p, wr), handDir(s)));
-      put(`upperArm${S}`, upper * (1 - fore));
-      put(`foreArm${S}`, upper * fore * (1 - hand));
-      put(`hand${S}`, upper * fore * hand);
+      const turn = smoothstep(0.06, 0.22, along);
+      put(`upperArm${S}`, upper * (1 - fore - half / 2));
+      put(`elbow${S}`, upper * half);
+      put(`foreArm${S}`, upper * lower * (1 - hand) * (1 - turn));
+      put(`twist${S}`, upper * lower * (1 - hand) * turn);
+      put(`hand${S}`, upper * lower * hand);
     }
   }
   // legs: pelvis -> helper -> thigh, split left/right through the crotch
@@ -228,10 +307,13 @@ export function bodyWeights(p: Vec3): Map<string, number> {
       put('spine', have * Math.max(0, 1 - 2 * alpha) * smoothstep(0.99, 1.09, y));
       put(`groin${Q}`, have * (alpha < 0.5 ? 2 * alpha : 2 * (1 - alpha)));
       const thigh = have * Math.max(0, 2 * alpha - 1);
-      const shin = smoothstep(-0.052, 0.052, dot(sub(p, knee), unit(sub(ank, knee))));
+      const bent = smoothstep(-0.07, 0.07, dot(sub(p, knee), unit(sub(ank, knee))));
+      const half = 0.9 * (1 - Math.abs(2 * bent - 1));
+      const shin = bent - half / 2;
       const foot = 1 - smoothstep(0.075, 0.15, y);
       const toe = smoothstep(0.09, 0.13, z) * (y < 0.09 ? 1 : 0);
-      put(`thigh${Q}`, thigh * (1 - shin));
+      put(`thigh${Q}`, thigh * (1 - bent - half / 2));
+      put(`knee${Q}`, thigh * half);
       put(`shin${Q}`, thigh * shin * (1 - foot));
       put(`foot${Q}`, thigh * shin * foot * (1 - toe));
       put(`toe${Q}`, thigh * shin * foot * toe);
