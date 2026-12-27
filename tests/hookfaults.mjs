@@ -57,6 +57,13 @@ const r = await page.evaluate(() => {
     g.camera.snap(p);
     g.camera.yaw = Math.atan2(dir.x, dir.z);
     g.step(1 / 60);
+    // is there anything at all to hang a long line from? (none under 30 m: there are no short swings)
+    let exists = false;
+    for (let i = 0; i < 72 && !exists; i++) for (const el of [0.3, 0.45, 0.6, 0.75, 0.9, 1.05, 1.2, 1.35, 1.45]) {
+      const a = (i / 72) * Math.PI * 2;
+      const h = g.physics.raycast(p.chest, new V(Math.sin(a) * Math.cos(el), Math.sin(el), Math.cos(a) * Math.cos(el)), 95);
+      if (h && h.distance >= 31 && h.normal.y < 0.9 && h.point.y - p.chest.y >= Math.max(8, 0.42 * h.distance)) { exists = true; break; }
+    }
     g.input.simulate('Mouse0', true);
     let attached = -1, lasted = 0, maxUp = 0, vyWas = p.vel.y, hopped = false, pulled = false, modes = [];
     let lenWas = null, anchorWas = null, reel = 0;
@@ -71,9 +78,19 @@ const r = await page.evaluate(() => {
       if (p.anchor?.haul) pulled = true;
       if (modes.at(-1) !== p.mode) modes.push(p.mode);
     }
+    // with nothing high enough for a long line he falls on, and catches as soon as something is
+    let late = -1;
+    for (let i = 45; attached < 0 && i < 240 && p.mode !== 'ground'; i++) {
+      const vy = p.vel.y;
+      g.step(1 / 60);
+      if (p.mode === 'swing') late = +(i / 60).toFixed(1);
+      if (p.mode !== 'swing' && late < 0 && p.vel.y > 2 && p.vel.y > vy) hopped = true;
+      if (late >= 0) break;
+    }
+    if (attached < 0) (out.waits ||= []).push({ k, late, mode: p.mode, y: +p.pos.y.toFixed(0) });
     g.input.simulate('Mouse0', false);
     out.total++;
-    if (attached < 0) out.noAttach++;
+    if (attached < 0) { if (exists && late < 0) out.noAttach++; if (!exists) out.bare = (out.bare || 0) + 1; }
     else if (lasted < 15) out.short++;
     if (hopped) out.hop++;
     if (pulled || reel > 16) out.pulled++;
@@ -87,7 +104,8 @@ let failed = 0;
 const check = (name, ok, detail) => { if (!ok) failed++; console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}  ${detail}`); };
 check('the hook button never reels the hero in', r.pulled === 0, `${r.pulled} of ${r.total} reeled (taking in more than 16 m of line a second)`);
 check('nothing lifts him without a line', r.hop === 0, `${r.hop} of ${r.total} hopped`);
-check('a press beside a wall gets a line', r.noAttach <= r.total * 0.03 && r.short <= r.total * 0.03, `${r.noAttach} without a line, ${r.short} lost within a quarter second`);
+check('a press beside a wall gets a line', r.noAttach <= r.total * 0.03 && r.short <= r.total * 0.03, `${r.noAttach} without a line, ${r.short} lost within a quarter second (${r.bare || 0} more had nothing 30 m off to hang from)`);
 check('no page errors', !errors.length, errors.join(' | '));
+if (r.waits) console.log(`presses with no long line in reach at once: ${JSON.stringify(r.waits)}`);
 if (failed) console.log(JSON.stringify(r.samples));
 process.exit(failed ? 1 : 0);

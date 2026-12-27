@@ -27,6 +27,8 @@ export const AIMED_SLOPE = 0.25;
 export const MIN_SWING = 30;
 /** the length a swing is happiest with */
 const EASY_SWING = 50;
+/** how hard the line can brake a fall caught on it, m/s a second: under four a frame, so never a jerk */
+const CATCH = 200;
 /** how fast a swinger takes line in: slowly, so that it is never felt as a pull */
 export const REEL = 6;
 /** how far the weight may be tipped toward the middle of the street (sine of the angle) */
@@ -46,8 +48,6 @@ export interface Anchor {
   reel: number;
   /** how far the line is drawn beyond its length just now: it keeps its length, so none */
   stretch?: number;
-  /** line still free to run out while a fast catch is being taken up, metres */
-  give?: number;
   /** the spot is on something that moves: where it is now */
   follow?: (out: Vector3) => boolean;
 }
@@ -59,6 +59,8 @@ export interface Search {
   probe?: boolean;
   /** last resort: look all the way round, and lower */
   wide?: boolean;
+  /** nothing found yet: any long line will do, flatter or back over the shoulder */
+  desperate?: boolean;
   /** every usable spot is added here with its score, best not necessarily first */
   list?: { hit: Hit; score: number }[];
 }
@@ -85,13 +87,13 @@ export function findAnchor(physics: Physics, from: Vector3, heading: Vector3, ai
   const base = Math.atan2(flat.x, flat.z);
   const weigh = (h: Hit, bonus: number): boolean => {
     const rise = h.point.y - from.y;
-    if (rise < MIN_RISE || rise < h.distance * MIN_SLOPE || h.distance < MIN_SWING || h.normal.y > 0.9) return false;
+    if (rise < MIN_RISE || rise < h.distance * (search.desperate ? AIMED_SLOPE : MIN_SLOPE) || h.distance < MIN_SWING || h.normal.y > 0.9) return false;
     // nothing past the boundary of the city takes a line
     if (playEdge(h.point.x, h.point.z).d < -1) return false;
     const dx = h.point.x - from.x, dz = h.point.z - from.z;
     const ahead = dx * flat.x + dz * flat.z, across = dx * flat.z - dz * flat.x;
     // (the pendulum must lie ahead: a line thrown back over the shoulder drags the wrong way)
-    if (ahead < -0.3 * h.distance) return false;
+    if (ahead < -0.3 * h.distance && !search.desperate) return false;
     // (well up and not far out to the side: an arc that runs on down the street)
     let score = bonus - Math.abs(h.distance - EASY_SWING) * 0.03 + Math.min(rise, 40) * 0.035 - Math.max(0, rise - 56) * 0.025 + clamp(ahead / 16, -1.3, 1)
       - Math.max(0, Math.abs(across) - rise * 0.45) * 0.05;
@@ -103,10 +105,10 @@ export function findAnchor(physics: Physics, from: Vector3, heading: Vector3, ai
   let lifted = 0;
   const consider = (dir: Vector3, bonus: number) => {
     const h = physics.raycast(from, dir, MAX_RANGE);
-    if (!h || weigh(h, bonus) || Math.abs(h.normal.y) > 0.3 || h.distance > 24 || lifted >= 14) return;
+    if (!h || weigh(h, bonus) || Math.abs(h.normal.y) > 0.3 || h.distance >= MIN_SWING || lifted >= (search.wide ? 40 : 14)) return;
     // a wall too close at hand to swing from: the same face, further up it
     lifted++;
-    for (const up of [12, 22]) {
+    for (const up of [12, 22, 34, 46]) {
       const to = h.point.clone();
       to.y += up;
       to.addScaledVector(h.normal, -0.05).sub(from);
@@ -235,33 +237,30 @@ export function swingStep(dt: number, mass: Vector3, velocity: Vector3, anchor: 
       anchor.length = next;
     }
 
-    const taut = dist > anchor.length - 0.05;
+    // what is left of a fall's speed along the line when it comes taut is taken up over a few
+    // steps, never at once: the silk runs out meanwhile, and does not come back
     const out = velocity.dot(n);
-    if (taut && out > 0) {
-      if (anchor.give && anchor.give > 0) {
-        // the catch: silk runs out while the fall is turned along the arc, and does not come back
-        velocity.addScaledVector(n, -out * Math.min(1, 6 * h));
-      } else velocity.addScaledVector(n, -out);
+    let braking = false;
+    if (dist > anchor.length - 0.05 && out > 0) {
+      const cut = Math.min(out, CATCH * h);
+      velocity.addScaledVector(n, -cut);
+      braking = out > cut;
     }
     pos.addScaledVector(velocity, h);
     n.copy(pos).sub(c);
     dist = n.length();
     n.divideScalar(dist || 1);
     if (dist > anchor.length) {
-      if (anchor.give && anchor.give > 0) {
-        const run = Math.min(anchor.give, dist - anchor.length);
-        anchor.length += run;
-        anchor.give -= run;
-      }
-      if (dist > anchor.length) {
+      if (braking) anchor.length = dist;
+      else {
         // back onto the sphere, the speed carried round with it
         pos.copy(c).addScaledVector(n, anchor.length);
         const speed = velocity.length();
-        if (!anchor.give && velocity.dot(n) > 0) velocity.addScaledVector(n, -velocity.dot(n)).setLength(speed);
+        if (velocity.dot(n) > 0) velocity.addScaledVector(n, -velocity.dot(n)).setLength(speed);
       }
     } else if (dist < anchor.length - 0.05) {
       // riding inside it: the loose silk is drawn in, which never pulls on him
-      anchor.length = Math.max(dist, anchor.length - 16 * h, MIN_SWING);
+      anchor.length = Math.max(dist, anchor.length - 16 * h, MIN_SWING * 0.8);
     }
   }
   anchor.stretch = 0;

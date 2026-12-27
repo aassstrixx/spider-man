@@ -177,6 +177,8 @@ export class PlayerController {
   private swingAge = 0;
   /** how long since the hook button was last down: while on the hook nothing takes him onto a wall */
   private sinceHook = 9;
+  /** this flight has been on a line: until he lands, only steering into a wall takes hold of it */
+  private webbed = false;
   /** walls met in quick succession on this line */
   private knocks = 0;
   private knockClock = 0;
@@ -194,6 +196,8 @@ export class PlayerController {
   }
 
   teleport(p: Vector3, yaw: number) {
+    this.webbed = false;
+    this.sinceHook = 9;
     this.pos.copy(p);
     this.safe.copy(p);
     this.vel.set(0, 0, 0);
@@ -402,9 +406,15 @@ export class PlayerController {
     let hit: Aim | null = chosen;
     let anchor = hit && this.hang_from(hit, mass, heading, drop);
     if (!anchor) ({ hit, anchor } = this.pickAnchor(mass, heading, usable, drop) ?? { hit: null, anchor: null });
-    if (!anchor) {
-      hit = findAnchor(this.physics, mass, heading, null, { side: -this.lastSide, wide: true });
-      anchor = hit && makeAnchor(this.physics, hit, mass, this.vel, heading, drop, true);
+    // (look further: every long line there is, best first, before giving up)
+    for (const desperate of [false, true]) {
+      if (anchor) break;
+      const list: { hit: Hit; score: number }[] = [];
+      findAnchor(this.physics, mass, heading, null, { side: -this.lastSide, wide: true, desperate, list });
+      for (const c of list.sort((a, b) => b.score - a.score).slice(0, 16)) {
+        anchor = makeAnchor(this.physics, c.hit, mass, this.vel, heading, drop, true);
+        if (anchor) { hit = c.hit; break; }
+      }
     }
     if (!hit || !anchor) return false;
     anchor.follow = hit.follow;
@@ -417,9 +427,8 @@ export class PlayerController {
     // the faster the change of course, the longer it is taken over
     const over = clamp(turned.distanceTo(this.vel) / 85, 0.2, 0.55);
     this.swerve(turned, over);
-    const out = this.vel.dot(mass.clone().sub(anchor.pivot).normalize());
-    anchor.give = clamp(out * over * 0.4, 0, 4);
     this.knocks = 0;
+    this.webbed = true;
     this.lastSide = Math.sign((hit.point.x - mass.x) * heading.z - (hit.point.z - mass.z) * heading.x) || -this.lastSide;
     this.takeLine();
     // out of a dive the legs have to swing through from overhead first
@@ -858,13 +867,13 @@ export class PlayerController {
   }
 
   /** hitting a wall in flight without taking hold: kick off it, keeping the run of the flight */
-  private bounce(n: Vector3, velocity: Vector3) {
+  private bounce(n: Vector3, velocity: Vector3, lift = true) {
     const flat = new Vector3(n.x, 0, n.z).normalize();
     const approach = -velocity.dot(flat);
     const out = clamp(approach * 0.55, 9, 18);
     this.ease = null;
     this.vel.copy(velocity).addScaledVector(flat, approach + out).multiplyScalar(0.96);
-    this.vel.y = Math.max(velocity.y * 0.35, approach > 8 ? 9 : 4);
+    this.vel.y = lift ? Math.max(velocity.y * 0.35, approach > 8 ? 9 : 4) : Math.min(velocity.y * 0.5, 1.5);
     // met square on, the kick goes off to the side the wish or the open air is on
     const side = new Vector3().crossVectors(UP, flat);
     const along = velocity.dot(side);
@@ -978,9 +987,11 @@ export class PlayerController {
         if (Math.abs(n.y) > 0.3) continue;
         const flat = new Vector3(n.x, 0, n.z).normalize();
         const approach = -before.dot(flat);
-        const going = !hooked && wish.dot(flat) < -0.6;
+        // (a jump or a fall flown square at a wall still takes hold of it by itself)
+        const square = !this.webbed && approach > 0.8 * Math.hypot(before.x, before.z) && approach > 2 && approach <= 24;
+        const going = !hooked && (wish.dot(flat) < -0.6 || square);
         if (!going) {
-          if (approach > (hooked ? 2 : 24)) { this.bounce(flat, before); return; }
+          if (approach > (hooked ? 2 : 24)) { this.bounce(flat, before, !hooked); return; }
           // a graze on the hook: pushed clear, so that he never rides along the face
           if (hooked) this.vel.addScaledVector(flat, 4);
           continue;
@@ -1024,6 +1035,7 @@ export class PlayerController {
   }
 
   private touchDown(fall: number, hspeed: number) {
+    this.webbed = false;
     const a = this.action;
     const botched = !!a && isTrick(a.name) && a.t / a.dur < 0.72;
     this.mode = 'ground';
@@ -1052,7 +1064,6 @@ export class PlayerController {
       a.pivot.add(now.clone().sub(a.point));
       a.point.copy(now);
     }
-    if (!this.ease) a.give = 0;
     const wish = this.wish();
     const forward = this.input.held('forward') || this.input.held('sprint');
     const diving = this.input.held('dive');
@@ -1302,6 +1313,8 @@ export class PlayerController {
     const flat0 = Math.hypot(this.vel.x, this.vel.z);
     let v = Math.hypot(flat0, this.vel.y + sink);
     let gamma = v > 0.01 ? Math.asin(clamp((this.vel.y + sink) / v, -1, 1)) : 0;
+    // (all but still in the air, there is no climb to carry on with)
+    if (flat0 < 6) gamma = Math.min(gamma, 0);
     let heading = flat0 > 1 ? Math.atan2(this.vel.x, this.vel.z) : this.camYaw;
     const turn = (input.held('left') ? 1 : 0) - (input.held('right') ? 1 : 0);
     // the view steers the wing, except back out over the edge of the city
@@ -1327,12 +1340,14 @@ export class PlayerController {
     const flat = v * Math.cos(gamma);
     this.vel.set(Math.sin(heading) * flat, v * Math.sin(gamma) - sink, Math.cos(heading) * flat);
     if (this.tetherWanted || (!input.held('sprint') && !input.held('dive'))) steerClear(this.physics, this.pos, this.vel, dt, 0.9);
+    if (auto) this.vel.y = Math.min(this.vel.y, 1.5);
     this.face(this.vel, dt, 6);
     const res = this.integrate(dt);
     if (res.grounded) this.touchDown(Math.max(7, -this.vel.y), flat);
   }
 
   private enterWall(n: Vector3, mode: 'wall' | 'wallrun') {
+    this.webbed = false;
     this.wallNormal.set(n.x, 0, n.z).normalize();
     this.mode = mode;
     this.action = null;

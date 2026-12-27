@@ -74,17 +74,17 @@ const r = await page.evaluate(() => {
     for (let i = 0; i < span; i++) {
       const was = bones.map((b) => b.quaternion.clone());
       p.model.update(1 / 144);
-      if (i > 3) { posed++; if (bones.every((b, k) => b.quaternion.angleTo(was[k]) === 0)) heldPose++; }
+      if (i > 3) { posed++; if (bones.every((b, k) => b.quaternion.angleTo(was[k]) === 0)) { heldPose++; (window.heldAt ||= []).push(clip + ':' + i); } }
     }
   }
-  return { out, heldPose, posed };
+  return { out, heldPose, posed, at: (window.heldAt || []).slice(0, 30) };
 });
 
 for (const o of r.out) {
   check(`${o.name}: he moves every frame`, o.stood === 0, `${o.stood} still frames of ${o.frames}`);
   check(`${o.name}: speed runs on evenly`, o.p99 < 0.12, `95 in 100 frames within ${(o.p99 * 100).toFixed(1)}% of the last`);
 }
-check('tricks and strikes are posed every frame', r.posed > 50 && r.heldPose === 0, `${r.heldPose} held of ${r.posed}`);
+check('tricks and strikes are posed every frame', r.posed > 50 && r.heldPose === 0, `${r.heldPose} held of ${r.posed} ${r.at.join(' ')}`);
 check('no page errors', !errors.length, errors.slice(0, 3).join(' | '));
 await browser.close();
 process.exit(failed ? 1 : 0);
