@@ -184,10 +184,16 @@ export function solvePose(p: Pose): { q: Record<string, Quaternion>; hips: Vecto
     if (plant) {
       const yaw = new Quaternion().setFromAxisAngle(Y, s * (pick(p.yL, p.yR) ?? 0.08));
       const root = at(hips, q.hips, hipRest, bonePos('hips'));
-      // knees point where the toes do, and ride up when the leg is thrown forward
-      // bent right over (crawling), they drop toward the surface and splay a little
+      // Knees point where the toes do: square to the line from hip to ankle, on its
+      // forward side, wherever the foot goes (under the body, folded up behind in a
+      // stride or thrown out ahead). Bent right over (crawling), they drop toward the
+      // surface and splay a little.
       const over = clampTo((Y.clone().applyQuaternion(q.hips).angleTo(Y) - 0.7) / 0.5, 0, 1);
-      const pole = new Vector3((0.06 + (p.splay ?? 0)) * s, 0.55, 1).lerp(new Vector3(0.45 * s, -1, 0.5), over).applyQuaternion(yaw);
+      const line = v(side(plant, s)).sub(root).applyQuaternion(yaw.clone().invert()).normalize();
+      const ahead = new Vector3(0, line.z, -line.y);
+      if (ahead.lengthSq() < 0.05) ahead.set(0, 0.55, 1);
+      ahead.normalize().x = (0.015 + (p.splay ?? 0)) * s;
+      const pole = ahead.lerp(new Vector3(0.45 * s, -1, 0.5), over).applyQuaternion(yaw);
       const k = twoBone(root, v(side(plant, s)), pole, tu.length(), tl.length());
       const leg = legJoints(tu, tl, s, k.mid.clone().sub(root).applyQuaternion(toHips), k.end.clone().sub(k.mid).applyQuaternion(toHips));
       q[`thigh${S}`].copy(leg.thigh);

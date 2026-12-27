@@ -5,6 +5,9 @@
 //   &bg=sunset|night|grey  &aim=R (aim that arm up, as the rope does)  &pitch=0.9 (look down on the figure)
 import * as THREE from 'three';
 import { Character, loadCharacters, soak, comic } from '../src/character/CharacterModel.ts';
+// the materials read the look's switches out of the fog uniforms, as in the game
+import '../src/world/atmosphere.ts';
+import { skyData } from '../src/world/sky.ts';
 const q = new URLSearchParams(location.search);
 const poses = (q.get('poses') || 'idle:0:0,idle:0:1.57,idle:0:3.14,run:0.2:1.57').split(',');
 const W = innerWidth, H = innerHeight;
@@ -22,6 +25,9 @@ const LOOKS = {
 };
 const look = LOOKS[bg];
 scene.background = new THREE.Color(look.back);
+scene.fog = new THREE.Fog(look.back, 1e4, 2e4);
+skyData.set([0, 0.6, 0], 19 * 3); // the game's own style: comic with realism
+skyData[20 * 3] = 1;
 scene.add(new THREE.HemisphereLight(look.sky, look.ground, look.hemi));
 const sunLight = new THREE.DirectionalLight(look.sun, look.power); sunLight.position.set(...look.from); scene.add(sunLight);
 const frames = { full: [0.95, 2.1, 1.3], head: [1.675, 0.36, 0.34], torso: [1.28, 0.75, 0.6], hand: [0.85, 0.3, 0.3], feet: [0.1, 0.36, 0.42], upper: [1.45, 0.9, 0.75] };
