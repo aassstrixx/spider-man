@@ -220,11 +220,56 @@ export function buildClips(): AnimationClip[] {
     [0.84, stand({ aL: [0.75, -0.62, 0.1], fL: [0.45, -0.85, 0.3], aR: [0.75, -0.62, 0.1], fR: [0.45, -0.85, 0.3], head: [0.06, 0, 0] })],
     [1, stand({})],
   ]);
-  cycle('perch', 4, [
-    [0, P({ ...SQUAT, root: [0, -0.47, -0.04], kL: [0.19, 0.17, 0.05], kR: [0.17, 0.17, -0.02], pL: 0.65, pR: 0.7, yL: 0.5, yR: 0.45, hL: [0.05, 0.1, 0.36], aR: [0.32, -0.72, 0.62], fR: [-0.6, -0.2, 0.76], head: [-0.5, 0.2, 0], gL: 0.1 })],
-    [0.3, P({ ...SQUAT, root: [0.02, -0.46, -0.03], kL: [0.19, 0.17, 0.05], kR: [0.17, 0.17, -0.02], pL: 0.65, pR: 0.7, yL: 0.5, yR: 0.45, hL: [0.05, 0.1, 0.36], aR: [0.32, -0.72, 0.62], fR: [-0.6, -0.2, 0.76], chest: [0.16, 0.14, 0], head: [-0.42, 0.55, 0.06], gL: 0.1 })],
-    [0.65, P({ ...SQUAT, root: [-0.02, -0.48, -0.05], kL: [0.19, 0.17, 0.05], kR: [0.17, 0.17, -0.02], pL: 0.65, pR: 0.7, yL: 0.5, yR: 0.45, hL: [0.05, 0.1, 0.36], aR: [0.32, -0.72, 0.62], fR: [-0.6, -0.2, 0.76], chest: [0.18, -0.12, 0], head: [-0.55, -0.45, -0.05], gL: 0.1 })],
-    [1, P({ ...SQUAT, root: [0, -0.47, -0.04], kL: [0.19, 0.17, 0.05], kR: [0.17, 0.17, -0.02], pL: 0.65, pR: 0.7, yL: 0.5, yR: 0.45, hL: [0.05, 0.1, 0.36], aR: [0.32, -0.72, 0.62], fR: [-0.6, -0.2, 0.76], head: [-0.5, 0.2, 0], gL: 0.1 })],
+  // The perch: a very low, animal crouch. Hips down by the heels, knees wide,
+  // weight on the balls of the feet, chest forward, head up and watching.
+  const CROUCH: Pose = P({
+    root: [0, -0.555, -0.17], hips: [0.55, 0, 0], spine: [0.26, 0, 0], chest: [0.1, 0, 0], neck: [-0.34, 0, 0], head: [-0.6, 0, 0],
+    kL: [0.21, 0.2, 0.12], kR: [0.2, 0.2, 0.09], pL: 0.75, pR: 0.8, yL: 0.98, yR: 0.92, splay: 0.42, gL: 0.3, gR: 0.35, oL: 0.8, oR: 0.6,
+  });
+  const C = (o: Pose): Pose => ({ ...CROUCH, ...o });
+  // one hand down between the feet, the other forearm resting over its knee
+  const down: Pose = C({ hL: [0.04, 0.07, 0.34], aR: [0.5, -0.5, 0.7], fR: [-0.24, -0.36, 0.9], gL: 0.05, oL: 1 });
+  cycle('perch', 4.4, [
+    [0, down],
+    [0.28, { ...down, root: [0.02, -0.545, -0.16], chest: [0.12, 0.16, 0], head: [-0.55, 0.6, 0.08] }],
+    [0.6, { ...down, root: [-0.01, -0.565, -0.18], chest: [0.14, -0.14, 0], head: [-0.62, -0.55, -0.08] }],
+    [0.82, { ...down, root: [0, -0.54, -0.17], spine: [0.23, 0, 0], head: [-0.5, -0.1, 0] }],
+    [1, down],
+  ]);
+  // forearms across the knees, hands hanging loose, sitting a little taller
+  const rest: Pose = C({ root: [0, -0.53, -0.19], hips: [0.36, 0, 0], spine: [0.2, 0, 0], aL: [0.46, -0.6, 0.66], fL: [-0.42, -0.34, 0.84], aR: [0.46, -0.62, 0.63], fR: [-0.36, -0.42, 0.83], gL: 0.45, gR: 0.5, head: [-0.45, 0, 0] });
+  cycle('perch_knees', 4.8, [
+    [0, rest],
+    [0.3, { ...rest, chest: [0.04, 0.2, 0], head: [-0.4, 0.75, 0.06] }],
+    [0.55, { ...rest, root: [0, -0.515, -0.19], spine: [0.14, 0, 0], head: [-0.6, 0.15, 0] }],
+    [0.8, { ...rest, chest: [0.12, -0.18, 0], head: [-0.3, -0.7, -0.06] }],
+    [1, rest],
+  ]);
+  // on a pole or an antenna: turned side on, feet one behind the other, an arm out for balance
+  const pole: Pose = C({
+    root: [0, -0.58, -0.02], hips: [0.34, 0.85, 0], spine: [0.22, -0.2, 0], chest: [0.1, -0.3, 0], neck: [-0.25, -0.2, 0], head: [-0.45, -0.3, 0],
+    kL: [0.02, 0.19, 0.11], kR: [0.02, 0.19, -0.12], yL: 1.1, yR: -0.3, splay: 0, aL: [0.94, -0.12, 0.32], fL: [0.9, 0.18, 0.4], hR: [-0.03, 0.09, 0.16], gL: 0.2, gR: 0.2, oL: 1,
+  });
+  cycle('perch_pole', 3.8, [
+    [0, pole],
+    [0.25, { ...pole, roll: 0.05, aL: [0.96, 0.1, 0.26], fL: [0.88, 0.4, 0.3], head: [-0.4, 0.2, 0] }],
+    [0.5, { ...pole, roll: -0.04, aL: [0.9, -0.32, 0.3], fL: [0.86, -0.1, 0.5], head: [-0.5, -0.7, 0] }],
+    [0.75, { ...pole, roll: 0.02, chest: [0.14, -0.26, 0] }],
+    [1, pole],
+  ]);
+  // leaning out over the edge to look down into the street, both hands on the lip
+  const peer: Pose = C({ root: [0, -0.53, -0.07], hips: [0.82, 0, 0], spine: [0.3, 0, 0], chest: [0.12, 0, 0], neck: [-0.3, 0, 0], head: [-0.42, 0, 0], hL: [0.12, 0.06, 0.4], hR: [0.1, 0.06, 0.37], gL: 0.5, gR: 0.5 });
+  cycle('perch_peer', 4.2, [
+    [0, peer],
+    [0.3, { ...peer, root: [0.04, -0.53, -0.06], chest: [0.12, 0.2, 0], head: [-0.2, 0.55, 0.1] }],
+    [0.65, { ...peer, root: [-0.03, -0.54, -0.07], chest: [0.14, -0.18, 0], head: [-0.25, -0.5, -0.1] }],
+    [1, peer],
+  ]);
+  // getting up from it: the hips rise first, the chest follows
+  keys('perch_rise', 0.34, [
+    [0, down],
+    [0.45, P({ root: [0, -0.34, -0.06], hips: [0.55, 0, 0], spine: [0.2, 0, 0], head: [-0.4, 0, 0], kL: [0.17, ANKLE + 0.02, 0.03], kR: [0.16, ANKLE + 0.02, -0.02], yL: 0.4, yR: 0.4, aL: [0.4, -0.8, 0.4], fL: [0.2, -0.7, 0.65], aR: [0.4, -0.8, 0.4], fR: [0.2, -0.7, 0.65] })],
+    [1, stand({})],
   ]);
 
   // ---------------------------------------------------------------- walking and running
@@ -317,6 +362,71 @@ export function buildClips(): AnimationClip[] {
       tL: [0.1, -0.78, 0.6 + 0.08 * q], sL: [0, -0.5, -0.87 + 0.06 * w], tR: [0.08, -1, -0.12 - 0.07 * q], sR: [0, -0.74 + 0.08 * w, -0.66], pL: 0.8, pR: 0.9,
     });
   });
+  // ------------------------------------------------ point pull: throw, haul, fly, land, spring
+  // both arms whip out to throw the lines, then haul back and down as the body comes after them
+  keys('zip_throw', 0.18, [
+    [0, P({ hips: [0.1, 0, 0], chest: [-0.06, 0, 0], head: [-0.2, 0, 0], aL: [0.45, -0.5, 0.45], fL: [0.2, -0.3, 0.9], aR: [0.45, -0.5, 0.45], fR: [0.2, -0.3, 0.9], tL: [0.1, -0.95, 0.2], sL: [0.02, -0.9, -0.4], tR: [0.08, -1, -0.1], sR: [0.02, -0.85, -0.5], pL: 0.6, pR: 0.6, gL: 0.6, gR: 0.6 })],
+    [0.45, P({ hips: [-0.04, 0, 0], spine: [-0.08, 0, 0], chest: [-0.1, 0, 0], head: [-0.1, 0, 0], aL: [0.1, 0.22, 1], fL: [0.02, 0.2, 1], aR: [0.1, 0.22, 1], fR: [0.02, 0.2, 1], tL: [0.1, -0.78, 0.6], sL: [0.02, -0.8, -0.6], tR: [0.08, -1, -0.22], sR: [0.02, -0.9, -0.45], pL: 0.7, pR: 0.8, gL: 0.2, gR: 0.2, oL: 0.5, oR: 0.5 })],
+    [1, P({ hips: [0.3, 0, 0], spine: [0.08, 0, 0], chest: [0.06, 0, 0], head: [-0.4, 0, 0], aL: [0.3, -0.25, 0.9], fL: [0, 0.25, 0.95], aR: [0.3, -0.25, 0.9], fR: [0, 0.25, 0.95], tL: [0.12, -0.6, 0.78], sL: [0.02, -0.75, -0.65], tR: [0.1, -0.95, -0.2], sR: [0.02, -0.7, -0.7], pL: 0.8, pR: 0.8, gL: 1.3, gR: 1.3 })],
+  ]);
+  // far and level: stretched out flat like a thrown dart, the hauling arms swept back past the hips
+  loop('zip_dart', 0.7, (t) => {
+    const w = wave(t), q = wave(t, 2, 0.2);
+    return P({
+      hips: [1.3 + 0.03 * w, 0, 0], roll: 0.1 * w, spine: [-0.1, 0, 0], chest: [-0.16, 0.05 * w, 0], neck: [-0.34, 0, 0], head: [-0.68, 0, 0],
+      aL: [0.3, -0.95, -0.14 - 0.03 * q], fL: [0.16, -0.98, -0.08], aR: [0.3, -0.95, -0.14 + 0.03 * q], fR: [0.16, -0.98, -0.08], gL: 0.7, gR: 0.7,
+      tL: [0.05, -1, -0.04], sL: [0.02, -0.98, -0.18 - 0.04 * q], tR: [0.07, -0.96, 0.24 + 0.04 * w], sR: [0.02, -0.84, -0.54], pL: 1.0, pR: 0.85,
+    });
+  }, { lag: 0.3 });
+  // up to something high: body upright and long, arms pulled down to the sides, one knee leading
+  loop('zip_rise', 0.8, (t) => {
+    const w = wave(t), q = wave(t, 2, 0.3);
+    return P({
+      hips: [0.05, 0.12 + 0.03 * w, 0], spine: [-0.08, 0, 0], chest: [-0.12, -0.1, 0], neck: [-0.16, 0, 0], head: [-0.42, 0, 0],
+      aL: [0.34, -0.93, -0.12], fL: [0.08, -0.94, 0.3 + 0.03 * q], aR: [0.3, -0.95, -0.05], fR: [0.05, -0.9, 0.42], gL: 1.3, gR: 1.3,
+      tL: [0.14, -0.4 + 0.04 * w, 0.91], sL: [-0.02, -0.96, -0.28], tR: [0.06, -1, -0.1 - 0.03 * w], sR: [0.01, -0.95, -0.3], pL: 0.7, pR: 1.0,
+    });
+  });
+  // down on to something far below: head first along the line, arms back
+  loop('zip_stoop', 0.7, (t) => {
+    const w = wave(t), q = wave(t, 2, 0.2);
+    return P({
+      hips: [2.2 + 0.03 * w, 0, 0], roll: 0.12 * w, spine: [-0.08, 0, 0], chest: [-0.14, 0, 0], neck: [-0.4, 0, 0], head: [-0.75, 0, 0],
+      aL: [0.34, -0.93, -0.18], fL: [0.2, -0.98, -0.06 + 0.04 * q], aR: [0.34, -0.93, -0.18], fR: [0.2, -0.98, -0.06 - 0.04 * q], gL: 0.3, gR: 0.3, oL: 0.6, oR: 0.6,
+      tL: [0.08, -0.99, -0.08], sL: [0.02, -0.97, -0.24], tR: [0.08, -0.95, 0.3], sR: [0.02, -0.75, -0.66], pL: 1.0, pR: 0.9,
+    });
+  }, { lag: 0.3 });
+  // a short hop: tucked up light, one hand on the line ahead, the other out for balance
+  loop('zip_hop', 0.6, (t) => {
+    const w = wave(t);
+    return P({
+      hips: [0.34, -0.2, 0.06 * w], spine: [0.12, 0, 0], chest: [0.08, 0.14, 0], head: [-0.42, 0, 0],
+      aL: [0.85, -0.3, -0.4], fL: [0.7, -0.5, 0.05], aR: [0.15, -0.05, 1], fR: [0.02, 0.2, 0.98], gL: 0.3, gR: 1.3,
+      tL: [0.18, -0.35, 0.92], sL: [-0.02, -0.72, -0.7], tR: [0.12, -0.68, 0.72 + 0.04 * w], sR: [0, -0.6, -0.8], pL: 0.5, pR: 0.7,
+    });
+  });
+  // the last instant: feet swung through ahead to take the landing, arms out wide
+  loop('zip_reach', 0.5, (t) => {
+    const w = wave(t);
+    return P({
+      hips: [-0.16, 0, 0], spine: [0.16, 0, 0], chest: [0.14, 0.04 * w, 0], head: [0.04, 0, 0],
+      aL: [0.86, -0.12, -0.4], fL: [0.8, 0.2, 0.16], aR: [0.8, -0.3, -0.38], fR: [0.74, 0.02, 0.3], gL: 0.15, gR: 0.15, oL: 0.7, oR: 0.7,
+      tL: [0.2, -0.58, 0.79], sL: [0.02, -0.96, 0.08 + 0.03 * w], tR: [0.22, -0.7, 0.68], sR: [0.02, -0.98, -0.14], pL: -0.1, pR: 0,
+    });
+  });
+  // down into the crouch on the point, a hand touching between the feet, and settle
+  keys('zip_perch', 0.34, [
+    [0, P({ root: [0, -0.2, 0], hips: [0.1, 0, 0], spine: [0.14, 0, 0], head: [-0.15, 0, 0], kL: [0.19, 0.12, 0.06], kR: [0.17, 0.12, -0.02], yL: 0.4, yR: 0.4, aL: [0.8, -0.5, 0.2], fL: [0.7, -0.35, 0.55], aR: [0.8, -0.5, 0.2], fR: [0.7, -0.35, 0.55] })],
+    [0.45, P({ ...SQUAT, root: [0, -0.56, -0.02], chest: [0.24, 0, 0], head: [-0.6, 0, 0], kL: [0.19, 0.17, 0.05], kR: [0.17, 0.17, -0.02], pL: 0.65, pR: 0.7, yL: 0.5, yR: 0.45, hL: [0.04, 0.08, 0.34], aR: [0.9, -0.3, -0.2], fR: [0.9, 0.1, 0.2], gL: 0.1 })],
+    [1, P({ ...SQUAT, root: [0, -0.47, -0.04], kL: [0.19, 0.17, 0.05], kR: [0.17, 0.17, -0.02], pL: 0.65, pR: 0.7, yL: 0.5, yR: 0.45, hL: [0.05, 0.1, 0.36], aR: [0.32, -0.72, 0.62], fR: [-0.6, -0.2, 0.76], head: [-0.5, 0.2, 0], gL: 0.1 })],
+  ]);
+  // the spring off a point: folded, then everything driven straight out behind
+  keys('zip_launch', 0.42, [
+    [0, P({ root: [0, -0.3, 0], hips: [0.8, 0, 0], spine: [0.3, 0, 0], chest: [0.2, 0, 0], head: [-0.9, 0, 0], aL: [0.3, -0.5, 0.8], fL: [0, -0.2, 1], aR: [0.3, -0.5, 0.8], fR: [0, -0.2, 1], tL: [0.2, -0.2, 0.96], sL: [0, -0.8, -0.6], tR: [0.18, -0.35, 0.94], sR: [0, -0.7, -0.7], gL: 1.2, gR: 1.2 })],
+    [0.3, P({ hips: [0.95, 0, 0], spine: [-0.16, 0, 0], chest: [-0.24, 0, 0], neck: [-0.2, 0, 0], head: [-0.5, 0, 0], aL: [0.42, -0.86, -0.3], fL: [0.3, -0.94, -0.16], aR: [0.42, -0.86, -0.3], fR: [0.3, -0.94, -0.16], tL: [0.06, -0.98, -0.18], sL: [0.02, -0.98, -0.2], tR: [0.08, -0.97, -0.22], sR: [0.02, -0.94, -0.34], pL: 1.1, pR: 1.1, gL: 0.2, gR: 0.2, oL: 0.6, oR: 0.6 })],
+    [0.66, P({ hips: [0.85, 0.2, 0], roll: 0.3, spine: [-0.14, 0, 0], chest: [-0.18, 0.1, 0], head: [-0.46, 0, 0], aL: [0.7, -0.6, -0.4], fL: [0.6, -0.75, -0.2], aR: [0.5, -0.8, -0.3], fR: [0.35, -0.92, 0], tL: [0.1, -0.95, 0.28], sL: [0.02, -0.7, -0.72], tR: [0.1, -0.97, -0.2], sR: [0.02, -0.9, -0.44], pL: 0.9, pR: 1, gL: 0.2, gR: 0.2 })],
+    [1, P({ hips: [0.5, 0, 0], spine: [0, 0, 0], head: [-0.25, 0, 0], aL: [0.75, -0.5, 0.2], fL: [0.6, -0.3, 0.6], aR: [0.75, -0.5, 0.2], fR: [0.6, -0.3, 0.6], tL: [0.14, -0.8, 0.56], sL: [0.02, -0.8, -0.6], tR: [0.1, -0.95, 0.1], sR: [0.02, -0.85, -0.5], pL: 0.7, pR: 0.8 })],
+  ]);
   loop('glide', 1.8, (t) => {
     const w = wave(t), c = wave(t, 1, 0.25), q = wave(t, 3);
     return P({
@@ -637,6 +747,41 @@ export function buildClips(): AnimationClip[] {
   trick('torpedo', 1.0, [[0, reach], [0.25, flying], [0.75, flying], [1, out]], rollR(2, 1.45));
   trick('flare', 1.1, [[0, out], [0.25, { ...splitShape, tL: [0.7, -0.5, 0.5], sL: [0.65, -0.55, 0.5], tR: [0.7, -0.6, -0.39], sR: [0.65, -0.65, -0.39] }], [0.75, { ...starShape }], [1, out]], (a, t) => ({ hips: [0.9 * sin(TAU * a) * sin(Math.PI * t), TAU * 1 * a, 0.9 * (1 - cos(TAU * a)) * 0.5] }));
   trick('kickout', 1.0, [[0, reach], [0.3, tuckShape], [0.55, { ...openShape, tL: [0.1, -0.1, 0.99], sL: [0.02, -0.1, 0.99], tR: [0.1, -0.95, -0.3], sR: [0.02, -0.4, -0.92] }], [0.8, archShape], [1, out]], flipX(-1));
+  // ---------------------------------------------------------------- called tricks
+  // The hero's own set, done when the player asks for them.
+  // the nail: one rigid line from crown to toes, turning end over end
+  const nail = AIR({ spine: [-0.04, 0, 0], head: [0, 0, 0], aL: [0.16, -0.99, 0], fL: [0.05, -1, 0], aR: [0.16, -0.99, 0], fR: [0.05, -1, 0], tL: [0.01, -1, 0], sL: [0, -1, -0.02], tR: [0.01, -1, 0], sR: [0, -1, -0.02], pL: 1.15, pR: 1.15, gL: 0.05, gR: 0.05, oL: 0, oR: 0 });
+  trick('st_nail', 1.0, [[0, reach], [0.2, nail], [0.8, nail], [1, out]], flipX(1), { stiffness: 1.9 });
+  // the hook: half a turn about himself, then folded hard, hands to the shins
+  const hook: Pose = { ...pikeShape, spine: [0.72, 0, 0], chest: [0.5, 0, 0], aL: [0.2, -0.2, 0.96], fL: [-0.1, -0.35, 0.93], aR: [0.2, -0.2, 0.96], fR: [-0.1, -0.35, 0.93] };
+  trick('st_hook', 1.1, [[0, reach], [0.24, wrapShape], [0.55, hook], [0.75, hook], [1, out]], (a) => ({ hips: [TAU * a, Math.PI * smooth(a * 2.2) + Math.PI * smooth((a - 0.62) * 2.6), 0] }));
+  // the sail: the whole body bowed to the wind, hung there, then thrown round
+  const sail: Pose = { ...archShape, spine: [-0.45, 0, 0], chest: [-0.42, 0, 0], head: [-0.5, 0, 0], aL: [0.62, 0.35, -0.7], fL: [0.45, 0.2, -0.87], aR: [0.62, 0.35, -0.7], fR: [0.45, 0.2, -0.87], tL: [0.22, -0.74, -0.63], sL: [0.05, -0.3, -0.95], tR: [0.18, -0.82, -0.54], sR: [0.04, -0.45, -0.89], oL: 1.2, oR: 1.2 };
+  trick('st_sail', 1.35, [[0, reach], [0.2, sail], [0.62, sail], [0.8, tuckShape], [1, out]],
+    (_, t) => ({ hips: [-TAU * curve([[0, 0], [0.22, 0.03], [0.6, 0.12], [0.82, 0.75], [0.93, 1.02], [1, 1]])(t), 0, 0] }));
+  // the shard: a backward turn with the body broken into sharp angles
+  const shard = AIR({ spine: [-0.2, 0.2, 0], chest: [-0.24, 0.25, 0], head: [-0.2, -0.2, 0], aL: [0.3, 0.95, 0.05], fL: [0.12, 0.99, 0.05], aR: [0.95, -0.28, -0.14], fR: [0.1, -0.2, 0.97], tL: [0.14, -0.1, 0.99], sL: [0, -1, -0.02], tR: [0.2, -0.86, -0.47], sR: [0.02, -0.7, -0.71], pL: 1.1, pR: 1.1, gL: 0.05, gR: 1.3, oL: 0.2 });
+  trick('st_shard', 1.05, [[0, reach], [0.3, shard], [0.68, shard], [1, out]], (a) => ({ hips: [-TAU * a, 0.6 * sin(Math.PI * a), 0] }));
+  // the top: upright and tight, one foot drawn to the other knee, whipped round and flung open
+  const top = (s: number): Pose => {
+    const leg = { t: [0.5, -0.55, 0.67] as Vec3, sh: [-0.75, -0.66, -0.05] as Vec3 };
+    return AIR({ spine: [-0.1, 0, 0], chest: [-0.1, 0, 0], head: [-0.1, 0, 0], aL: [0.45, 0.88, 0.14], fL: [-0.62, 0.76, 0.2], aR: [0.45, 0.88, 0.1], fR: [-0.62, 0.76, 0.16], tL: s > 0 ? leg.t : [0.03, -1, 0], sL: s > 0 ? leg.sh : [0, -1, -0.04], tR: s > 0 ? [0.03, -1, 0] : leg.t, sR: s > 0 ? [0, -1, -0.04] : leg.sh, pL: 1.1, pR: 1.1, gL: 0.2, gR: 0.2 });
+  };
+  for (const [n, s] of [['st_top_l', 1], ['st_top_r', -1]] as const) trick(n, 1.05, [[0, out], [0.22, top(s)], [0.76, top(s)], [1, out]], (a) => ({ hips: [0, s * TAU * 3 * a, 0] }), { stiffness: 1.8 });
+  // the blade: laid on his side, legs cutting wide, wheeling across the sky
+  const blade: Pose = { ...splitShape, aL: [0.25, 0.97, 0], fL: [0.1, 0.99, 0.06], aR: [0.9, -0.4, 0.1], fR: [0.75, -0.65, 0.12] };
+  for (const [n, s] of [['st_blade_l', 1], ['st_blade_r', -1]] as const) trick(n, 1.1, [[0, out], [0.26, blade], [0.74, blade], [1, out]], (a, t) => ({ hips: [0.35 * sin(Math.PI * t), s * 0.9 * sin(Math.PI * t), -s * TAU * a] }));
+  // the armchair: sits back in the empty air, ankle on knee, hands behind his head, and drifts round
+  const chair = AIR({ root: [0, -0.04, 0], hips: [-0.55, 0, 0], spine: [0.06, 0, 0], chest: [0.02, 0, 0], head: [0.3, 0.2, 0], aL: [0.85, 0.5, 0.15], fL: [-0.85, 0.4, -0.35], aR: [0.85, 0.5, 0.15], fR: [-0.85, 0.4, -0.35], tL: [0.12, 0.05, 0.99], sL: [0, -0.92, 0.4], tR: [0.62, 0.3, 0.72], sR: [-0.96, -0.22, 0.14], pL: 0.3, pR: 0.6, gL: 0.5, gR: 0.5 });
+  trick('st_chair', 1.5, [[0, out], [0.22, chair], [0.45, { ...chair, head: [0.25, -0.3, 0.1] }], [0.76, chair], [1, out]], (a, t) => ({ hips: [-0.15 * sin(Math.PI * t), TAU * smooth((a - 0.12) / 0.8), 0.12 * sin(TAU * t)] }));
+  // the empty-air handstand: over onto one hand, legs straight to the sky, held, and on round
+  const stack: Pose = AIR({ spine: [-0.08, 0, 0], head: [-0.6, 0, 0], neck: [-0.3, 0, 0], aL: [0.12, 1, 0.08], fL: [0.03, 1, 0.04], aR: [0.95, 0.1, 0.1], fR: [0.9, 0.3, 0.2], tL: [0.08, -1, 0], sL: [0, -1, -0.02], tR: [0.45, -0.89, 0.05], sR: [0, -1, -0.04], pL: 1.15, pR: 1.15, gL: 0, gR: 0.2, oL: 1.2 });
+  trick('st_stand', 1.35, [[0, reach], [0.3, stack], [0.68, { ...stack, tL: [0.3, -0.95, 0.05], tR: [0.2, -0.98, 0] }], [0.84, tuckShape], [1, out]],
+    (_, t) => ({ hips: [TAU * curve([[0, 0], [0.12, 0.04], [0.32, 0.5], [0.68, 0.5], [0.86, 0.9], [1, 1]])(t), 0, 0], roll: TAU * 0.5 * smooth((t - 0.34) / 0.3) + TAU * 0.5 * smooth((t - 0.68) / 0.24) }));
+  // the burst: folded to a ball and snapped open corner to corner
+  const burst = AIR({ spine: [-0.24, 0.16, 0], chest: [-0.28, 0.2, 0], head: [-0.3, -0.3, 0], aL: [0.55, 0.83, 0.1], fL: [0.5, 0.86, 0.12], aR: [0.55, -0.8, -0.24], fR: [0.5, -0.84, -0.2], tL: [0.66, -0.74, -0.1], sL: [0.6, -0.78, -0.16], tR: [0.2, -0.4, 0.89], sR: [0.02, -0.97, -0.24], pL: 1.1, pR: 1.1, gL: 0, gR: 0, oL: 1.3, oR: 1.3 });
+  trick('st_burst', 0.95, [[0, reach], [0.24, tuckShape], [0.42, burst], [0.74, burst], [1, out]], (a, t) => ({ hips: [0.4 * sin(Math.PI * t), TAU * smooth((a - 0.05) / 0.45), -0.5 * sin(Math.PI * t)] }));
+
   // short ones, for when there is only a moment
   trick('snap_twist', 0.48, [[0, out], [0.4, wrapShape], [1, out]], yawY(1, 0.1));
   trick('snap_tuck', 0.5, [[0, reach], [0.45, tuckShape], [1, out]], flipX(1), { stiffness: 2 });

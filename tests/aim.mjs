@@ -90,9 +90,15 @@ const result = await page.evaluate(() => {
     if (!want) continue;
     const dist = want.hit.point.distanceTo(p.chest);
     if (dist < 3.5 || dist > 94 || (want.hit.normal.y > 0.7 && want.hit.point.y < p.pos.y + 0.6)) continue;
-    // the hook button swings, so it takes the aimed spot only when that stands well above
+    // the hook button swings, so it takes the aimed spot only when that stands well above;
+    // the zip button takes the spot its marker shows
     if (!zip && !swings(want.hit)) continue;
     const expected = want.hit.point.clone();
+    if (zip) {
+      g.step(1 / 60);
+      if (!p.perchAim) continue;
+      expected.copy(p.perchAim.bite);
+    }
     g.input.simulate(zip ? 'Mouse2' : 'Mouse0', true);
     g.step(1 / 60);
     const got = zip ? p.zipPoint : p.anchor?.point;

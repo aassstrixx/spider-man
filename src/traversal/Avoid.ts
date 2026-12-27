@@ -15,10 +15,10 @@ function blocked(physics: Physics, pos: Vector3, dir: Vector3, dist: number): Hi
   return best;
 }
 
-/** how far a body can go toward `dir` (flat, unit) before a wall, and that wall's face */
+/** how far the way is open toward `dir` (flat, unit), up to `dist`, for a body's width */
 export function room(physics: Physics, pos: Vector3, dir: Vector3, dist: number): { free: number; normal: Vector3 | null } {
   const hit = blocked(physics, pos, dir, dist);
-  return { free: hit?.distance ?? dist, normal: hit?.normal ?? null };
+  return hit ? { free: hit.distance, normal: hit.normal } : { free: dist, normal: null };
 }
 
 /**

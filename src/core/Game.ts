@@ -107,7 +107,7 @@ export class Game {
       release: () => { this.audio.play('release'); this.camera.kick(3); },
       jump: () => this.audio.play('jump'),
       land: (impact) => this.landed(impact),
-      zip: () => this.audio.play('zip'),
+      zip: () => { this.audio.play('zip'); this.camera.kick(5); },
       trick: () => { this.audio.play('trick'); this.abilities.gain(6); },
       trickDone: (chain, auto) => { this.abilities.gain(3 + 2 * Math.min(chain, 5)); if (chain > 1 && !auto) this.ui.notify(`Связка трюков ×${chain}`); },
       splash: (at) => { this.audio.play('splash'); this.fx.burst(at.setY(-2.5), '#bfe6ff', 60, 12, 0.4); this.ui.notify('Вода! Возврат на твёрдую поверхность'); },
@@ -335,6 +335,7 @@ export class Game {
     this.life.update(h, p.pos);
     this.audio.surroundings(h, this.life.sound, (x, z) => this.panOf(new Vector3(x, p.pos.y, z)));
     this.silk();
+    this.fx.perchMark(p.mode === 'zip' || p.frozen || this.missions.inCinematic ? null : p.perchAim?.bite ?? null);
     if (p.mode === 'glide') {
       this.fx.glider((['L', 'R'] as const).map((s) => ({ wrist: p.model.worldPos(`hand${s}`), shoulder: p.model.worldPos(`upperArm${s}`), hip: p.model.worldPos(`thigh${s}`) })));
     } else this.fx.glider(null);
@@ -343,7 +344,7 @@ export class Game {
     this.fx.update(h, cam.position);
 
     const u = this.post.uniforms;
-    u.uStreak.value += ((airborne ? smoothstep(28, 62, p.speed) : 0) - u.uStreak.value) * damp(5, dt);
+    u.uStreak.value += ((airborne ? smoothstep(24, 56, p.speed) : 0) - u.uStreak.value) * damp(5, dt);
     if (u.uStreak.value > 0.01) {
       // the streaks pour out of the point ahead, or the middle of the view when heading away from it
       const ahead = cam.position.clone().addScaledVector(p.vel, 100 / Math.max(p.speed, 1)).project(cam);
@@ -409,7 +410,7 @@ export class Game {
       // always a taut straight line; it draws thinner as the load on it grows
       this.fx.tether(hand, p.grip(p.tetherHand), p.anchor.point, p.anchor.normal, 0, Math.max(0, p.load) * 1.4);
       this.fx.tether(hand === 0 ? 1 : 0, null, null);
-    } else if (p.mode === 'zip') {
+    } else if (p.mode === 'zip' && p.zipLines) {
       this.fx.tether(1, p.grip('R'), p.zipPoint, p.zipFace);
       this.fx.tether(0, p.grip('L'), p.zipPoint, p.zipFace);
     } else {

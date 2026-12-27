@@ -15,7 +15,7 @@ export interface SettingsData {
 export const DEFAULT_BINDINGS: Record<string, string> = {
   forward: 'KeyW', back: 'KeyS', left: 'KeyA', right: 'KeyD',
   sprint: 'ShiftLeft', jump: 'Space', tether: 'Mouse0', zip: 'Mouse2', dive: 'ControlLeft',
-  interact: 'KeyE', power: 'KeyQ', camo: 'KeyC', attack: 'KeyF', dodge: 'KeyV', trick: 'KeyR', restart: 'KeyT', map: 'KeyM', pause: 'Escape',
+  interact: 'KeyE', power: 'KeyQ', camo: 'KeyC', attack: 'KeyF', dodge: 'KeyV', trick: 'KeyR', stunt: 'KeyX', restart: 'KeyT', map: 'KeyM', pause: 'Escape',
 };
 
 const KEY = 'broken-dimension.settings.v1';

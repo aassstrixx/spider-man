@@ -6,6 +6,7 @@ import {
 import type { Quality } from '../core/Settings';
 import { SpeedFX } from './SpeedFX';
 import { WebStrands } from './WebStrand';
+import { PerchMarker } from './PerchMarker';
 
 const MAX = 900;
 
@@ -25,6 +26,7 @@ export class EffectsManager {
   private bolts: { line: LineSegments; t: number; from: () => Vector3; to: () => Vector3; jitter: number }[] = [];
   private wings: Mesh;
   private strands: WebStrands;
+  private marker: PerchMarker;
   private speedFx: SpeedFX;
 
   constructor(private scene: Scene) {
@@ -41,6 +43,7 @@ export class EffectsManager {
     scene.add(this.points);
 
     this.strands = new WebStrands(scene);
+    this.marker = new PerchMarker(scene);
     this.speedFx = new SpeedFX(scene);
 
     const wg = new BufferGeometry().setAttribute('position', new BufferAttribute(new Float32Array(4 * 3 * 3), 3));
@@ -85,6 +88,9 @@ export class EffectsManager {
     this.strands.set(hand, from, to, normal, spare, stretch);
   }
 
+  /** mark the spot the zip button would take, or none */
+  perchMark(at: Vector3 | null) { this.marker.set(at); }
+
   /** speed streaks and glints around a fast, airborne hero */
   speed(dt: number, velocity: Vector3, airborne: boolean) {
     this.speedFx.update(dt, velocity, airborne);
@@ -112,6 +118,7 @@ export class EffectsManager {
 
   update(dt: number, camera: Vector3) {
     this.strands.update(dt);
+    this.marker.update(dt);
     for (let k = 0; k < MAX; k++) {
       if (this.life[k] <= 0) { this.size[k] = 0; continue; }
       this.life[k] -= dt;
