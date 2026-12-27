@@ -66,7 +66,7 @@ const r = await page.evaluate(() => {
   // every move is posed every frame, tricks and strikes included
   g.manual = true;
   let heldPose = 0, posed = 0;
-  for (const clip of ['corkscrew', 'punch1', 'kick', 'wallflip', 'layout']) {
+  for (const clip of ['corkscrew_l', 'punch1', 'kick', 'wallflip', 'gainer']) {
     if (!p.model.has?.(clip) && !p.model.duration(clip)) continue;
     p.model.play(clip, { once: true, restart: true, fade: 0.02 });
     const bones = ['upperArmL', 'thighR', 'spine', 'foreArmR'].map((n) => p.model.bones.get(n));
