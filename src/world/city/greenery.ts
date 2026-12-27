@@ -323,6 +323,27 @@ function roofs(chunk: CityChunk, out: Planting) {
 // ---------------------------------------------------------------- the small parks
 
 interface ParkFill { props: Prop[]; spots: Spot[]; walks: { line: P[]; width: number }[] }
+/** climbing towers and swings on a playground, with grown-ups standing by; returns where they are */
+export function playground(ring: P[], r: () => number, height: (x: number, z: number) => number, at: (x: number, z: number) => { props: Prop[]; spots: Spot[] }): P[] {
+  let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+  for (const [x, z] of ring) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
+  const edge = inland(ring, x0, x1, z0, z1);
+  const want = Math.min(8, 1 + Math.floor(((x1 - x0) * (z1 - z0)) / 420));
+  const placed: P[] = [];
+  for (let t = 0; t < want * 14 && placed.length < want; t++) {
+    const x = x0 + r() * (x1 - x0), z = z0 + r() * (z1 - z0);
+    if (edge(x, z) < 3 || placed.some(([u, v]) => Math.hypot(u - x, v - z) < 7)) continue;
+    const kind = placed.length % 2 ? 'swings' : 'playset', y = height(x, z);
+    placed.push([x, z]);
+    at(x, z).props.push({ kind, x, y, z, rot: r() * 6.283, sx: 1, sy: 1, sz: 1, variant: 0 });
+    for (let k = 0, n = (r() * 3) | 0; k < n; k++) {
+      const u = r() * 6.283, sx = x + Math.sin(u) * 3.6, sz = z + Math.cos(u) * 3.6;
+      if (edge(sx, sz) > 0.4) at(sx, sz).spots.push({ x: sx, y: height(sx, sz), z: sz, yaw: u + Math.PI, act: 'watch' });
+    }
+  }
+  return placed;
+}
+
 /** what one park puts into each chunk it lies in */
 const parkDone = new Map<number, Map<string, ParkFill>>();
 let parkIndex: Map<string, number[]> | null = null;
@@ -385,6 +406,7 @@ function parkPlan(n: number): Map<string, ParkFill> {
   const at = (x: number, z: number) => (out!.get(chunkKey(x, z)) ?? out!.set(chunkKey(x, z), { props: [], spots: [], walks: [] }).get(chunkKey(x, z))!);
   const park = data.index.parks[n];
   const hard = /Plaza|Playground|Courts|Institutions|Waterfront/.test(park.kind);
+  const toys: P[] = /Playground/.test(park.kind) ? park.rings.flatMap((ring, m) => playground(ring, rng(3571 + n * 17 + m), () => 0, at)) : [];
   park.rings.forEach((ring, m) => {
       const r = rng(7919 + n * 131 + m);
       let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity, area = 0, mx = 0, mz = 0;
@@ -444,7 +466,7 @@ function parkPlan(n: number): Map<string, ParkFill> {
         for (let x = x0 + 2; x < x1; x += gap) {
           const px = x + (r() - 0.5) * gap * 0.8, pz = z + (r() - 0.5) * gap * 0.8;
           const d = edge(px, pz);
-          if (d < 1.6 || onWalk(px, pz) || inSquare(px, pz)) continue;
+          if (d < 1.6 || onWalk(px, pz) || inSquare(px, pz) || toys.some(([u, v]) => Math.hypot(u - px, v - pz) < 4.5)) continue;
           const roll = r();
           if (hard) {
             if (roll < 0.4) at(px, pz).props.push(tree(px, pz, pick(STREET_SPECIES, r), 8 + r() * 14, r, 0.85));

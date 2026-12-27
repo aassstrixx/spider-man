@@ -72,6 +72,9 @@ const SHAPES: Partial<Record<PropKind, Shape>> = {
   kiosk: { boxes: [[2.6, 0.22, 1.9, 0, 2.4, 0.1]] },
   stall: { boxes: [[3.2, 1.06, 1, 0, 0.53, 0.55], [3, 2.1, 0.12, 0, 1.05, -0.75], [3.4, 0.5, 2.1, 0, 2.66, 0.1], ...[-1.5, 1.5].flatMap((x): BoxSpec[] => [-0.75, 0.95].map((z) => [0.1, 2.6, 0.1, x, 1.3, z]))] },
   shed: { boxes: [[6.1, 0.15, 2.4, 0, 2.8, 1.3], [6.1, 1, 0.1, 0, 3.35, 2.45]] },
+  // the two decks of the climbing tower and the top bar of the swings
+  playset: { boxes: [[1.5, 0.12, 1.5, -0.9, 1.39, 0], [1.45, 0.12, 1.5, 0.55, 0.99, 0]] },
+  swings: { boxes: [[4.2, 0.16, 0.16, 0, 2.5, 0]] },
   halal: { boxes: [[2.4, 1.35, 1.2, 0, 0.68, 0], [2.6, 0.15, 1.5, 0, 2.3, 0]] },
   fruitstand: { boxes: [[2.5, 0.85, 0.85, 0, 0.43, 0.45]], thin: true },
   flowerstand: { boxes: [[2.1, 0.75, 0.9, 0, 0.38, 0.45]], thin: true },

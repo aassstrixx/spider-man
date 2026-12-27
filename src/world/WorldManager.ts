@@ -10,6 +10,7 @@ import type { Physics } from '../physics/Physics';
 import { Grapple } from '../traversal/Grapple';
 import type { MapSource } from '../ui/mapData';
 import { buildBridge } from './bridge';
+import { Crowd, lean, type Piece, type Placed } from './crowd';
 import { Harbour } from './boats';
 import { parkFill, parkGround, parkSolids, parkSquares, parkWall, parkWater } from './city/park';
 import { Quads, roofAt, shellGeometry, trim } from './city/buildings';
@@ -49,7 +50,7 @@ const RANGE: Partial<Record<PropKind, number>> = {
   skylight: 200, duct: 220, bulkhead: 420, water: 800, antenna: 900, sign: 210, vsign: 230, awning: 190, stoop: 140, escape: 260,
   signal: 230, treepit: 80, flag: 220, clockpost: 220, planter: 130, cafe: 140, barrier: 110, cone: 80, kiosk: 170,
   shop_a: 150, shop_b: 140, shop_c: 140, shop_d: 150, fruitstand: 100, flowerstand: 90, halal: 160, menuboard: 70, hatch: 80, shed: 240,
-  areaway: 90, binstore: 90, bike: 80, bikedock: 120, pipes: 90, litter: 42, freight: 90,
+  areaway: 90, binstore: 90, playset: 260, swings: 200, bike: 80, bikedock: 120, pipes: 90, litter: 42, freight: 90,
   shrub: 95, yew: 120, hedge: 90, bed: 65, bedwild: 70, ivywall: 150, planterbox: 95, vegbed: 90, reeds: 120, rock: 220,
 };
 /** what has leaves, drawn with the foliage material */
@@ -57,7 +58,7 @@ const LEAFY = new Set<PropKind>(['tree', 'shrub', 'yew', 'hedge', 'bed', 'bedwil
 /** small things that are many: gathered in hundred-metre squares and dropped with distance */
 const PLANTS: PropKind[] = ['shrub', 'yew', 'hedge', 'bed', 'bedwild', 'ivywall', 'planterbox', 'vegbed', 'reeds', 'rock'];
 /** what stands along the shop fronts */
-const KIT: PropKind[] = ['shop_a', 'shop_b', 'shop_c', 'shop_d', 'fruitstand', 'flowerstand', 'halal', 'menuboard', 'hatch', 'shed', 'bike', 'bikedock', 'pipes', 'litter', 'freight', 'areaway', 'binstore'];
+const KIT: PropKind[] = ['shop_a', 'shop_b', 'shop_c', 'shop_d', 'fruitstand', 'flowerstand', 'halal', 'menuboard', 'hatch', 'shed', 'bike', 'bikedock', 'pipes', 'litter', 'freight', 'areaway', 'binstore', 'playset', 'swings'];
 const SMALL = new Set<PropKind>([...PLANTS, ...KIT]);
 /** of those, what a line may still take hold of */
 const HOLDS = new Set<PropKind>(['shed', 'halal']);
@@ -94,6 +95,23 @@ function crownGeometry(lumps: 1 | 2) {
   return g;
 }
 
+/** a tree as seen from afar: where, how big (k) and how broad for its height (w) */
+interface Crowned { x: number; y: number; z: number; k: number; w: number }
+
+function crownMaterial(leafAt: { value: Vector3 }) {
+  const m = partMaterial(), compile = m.onBeforeCompile.bind(m), key = m.customProgramCacheKey.bind(m);
+  m.onBeforeCompile = (s, renderer) => {
+    compile(s, renderer);
+    s.uniforms.uLeafAt = leafAt;
+    s.vertexShader = 'uniform vec3 uLeafAt;\n' + s.vertexShader.replace('#include <project_vertex>', `#ifdef USE_INSTANCING
+      if (length(max(abs(uLeafAt.xy - (floor(instanceMatrix[3].xz / ${CANOPY}.0) + 0.5) * ${CANOPY}.0) - ${CANOPY / 2}.0, 0.0)) < uLeafAt.z) transformed = vec3(0.0);
+      #endif
+      #include <project_vertex>`);
+  };
+  m.customProgramCacheKey = () => `${key()}|crown`;
+  return m;
+}
+
 /** distance from a point to a square of given half size */
 const away = (px: number, pz: number, x: number, z: number, half: number) => Math.hypot(Math.max(Math.abs(px - x) - half, 0), Math.max(Math.abs(pz - z) - half, 0));
 
@@ -107,13 +125,18 @@ export class WorldManager {
   private styles = propStyles();
   private facade = facadeMaterial(true);
   private propMat = partMaterial();
+  /** where leaves are drawn: x, z and how far */
+  private leafAt = { value: new Vector3(1e9, 1e9, 0) };
   /** the same for trees near at hand, whose leaves are cut out of their cards */
   private treeMat = partMaterial(true);
   private signMat: MeshBasicMaterial;
   private plane = signPlane();
   private ground = [0, 1, 2, 3, 4].map((layer) => cityGroundMaterial(layer));
   private tiles: Tile[] = [];
-  private canopy: { x: number; z: number; key: string; mesh: InstancedMesh; chunk: CityChunk }[] = [];
+  /** the crowns seen from afar, one mesh to a square of the city */
+  private canopy = new Map<CityChunk, { mesh: InstancedMesh | null; trees: Crowned[]; /** in the great park: seen from further off */ wood: boolean }>();
+  /** like propMat, but folds away the crowns of squares where the trees stand in full leaf */
+  private crownMat = crownMaterial(this.leafAt);
   /** grass and walks laid over bare ground, by square */
   private turf: { x: number; z: number; meshes: Mesh[] }[] = [];
   private grown = new Set<CityChunk>();
@@ -126,6 +149,8 @@ export class WorldManager {
   private crown = crownGeometry(2);
   private crownFar = crownGeometry(1);
   private near = new Map<CityChunk, Near>();
+  /** the small fittings of the dressed squares, one batch to a material: those that cast shadows, the rest, the leaved */
+  private crowds!: Record<'shaded' | 'plain' | 'leafy', Crowd>;
   private pinned = new Set<CityChunk>();
   private screenGroups: { x: number; z: number; group: Group }[] = [];
   private squareProps: Group | null = null;
@@ -147,6 +172,12 @@ export class WorldManager {
       s.vertexShader = 'attribute vec4 aCell;\n' + s.vertexShader.replace('#include <uv_vertex>', '#include <uv_vertex>\n#ifdef USE_MAP\n  vMapUv = aCell.xy + uv * aCell.zw;\n#endif');
     };
     this.solids = new Solids(physics);
+    this.crowds = { shaded: new Crowd(this.propMat), plain: new Crowd(this.propMat), leafy: new Crowd(this.treeMat) };
+    for (const [name, crowd] of Object.entries(this.crowds)) {
+      crowd.castShadow = name === 'shaded';
+      crowd.receiveShadow = true;
+      scene.add(crowd);
+    }
     this.fleet = new Fleet(scene, this.propMat);
     // (what a line takes hold of, on a parked car)
     this.styles.car = { geometry: vehicles.sedan.near.body, shadow: true };
@@ -366,6 +397,7 @@ export class WorldManager {
     this.scene.add(mesh);
     this.grapple.addMesh(mesh);
     const group = this.buildProps(square.props);
+    this.place(group);
     this.scene.add(group);
     this.detail.add(square.props);
     this.hook(square.props);
@@ -395,11 +427,18 @@ export class WorldManager {
   private buildProps(props: Prop[]): Group {
     const g = new Group();
     const groups = new Map<string, Prop[]>();
+    // signs and trees have meshes of their own; all else goes into the batches (see place)
+    const pieces: [keyof WorldManager['crowds'], Piece][] = (g.userData.pieces = []);
     for (const p of props) {
       // (trees are gathered in hundred-metre squares too, so that only those close by are drawn in full leaf)
       const square = (side = 100) => `@${Math.floor(p.x / side)},${Math.floor(p.z / side)}`;
       const key = p.kind === 'sign' || p.kind === 'vsign' || p.kind === 'clock' ? 'signs:' + p.kind
-        : p.kind === 'tree' ? `tree${p.variant || ''}${square()}` : SMALL.has(p.kind) ? p.kind + square(CHUNK / 3) : p.kind === 'cafe' && p.variant ? 'cafe1' : p.kind;
+        : p.kind === 'tree' ? `tree${p.variant || ''}${square()}` : null;
+      if (!key) {
+        const piece = this.piece(p);
+        if (piece) pieces.push(piece);
+        continue;
+      }
       let list = groups.get(key);
       if (!list) groups.set(key, (list = []));
       list.push(p);
@@ -439,6 +478,30 @@ export class WorldManager {
       if (kind === 'tree') mesh.userData.cell = `${Math.floor(list[0].x / CANOPY)},${Math.floor(list[0].z / CANOPY)}`;
     }
     return g;
+  }
+
+  /** a fitting as a piece of one of the batches */
+  private piece(p: Prop): [keyof WorldManager['crowds'], Piece] | null {
+    const style = this.styles[p.kind === 'cafe' && p.variant ? 'cafe1' : p.kind];
+    if (!style) return null;
+    const leaved = LEAFY.has(p.kind), simple = this.treeFar.get(style.geometry);
+    const matrix = new Matrix4().compose(new Vector3(p.x, p.y, p.z), new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), p.rot), new Vector3(p.sx, p.sy, p.sz));
+    // (a range is from the thing itself, a little beyond the old one that went by its whole square)
+    const range = (RANGE[p.kind] ?? 300) + (SMALL.has(p.kind) ? 30 : 100);
+    return [leaved ? 'leafy' : style.shadow ? 'shaded' : 'plain',
+      { geometry: style.geometry, plain: simple ?? (leaved ? undefined : lean(style.geometry)), matrix, color: p.color, range, swap: simple ? 30 : p.kind === 'cafe' ? 34 : 48 }];
+  }
+
+  /** hand a group's pieces to the batches; take them back with unplace */
+  private place(group: Group) {
+    const placed: Record<string, Placed[]> = { shaded: [], plain: [], leafy: [] };
+    for (const [name, piece] of group.userData.pieces as [keyof WorldManager['crowds'], Piece][]) placed[name].push(this.crowds[name].place(piece));
+    group.userData.pieces = [];
+    group.userData.placed = placed;
+  }
+
+  private unplace(group: Group) {
+    for (const [name, list] of Object.entries((group.userData.placed ?? {}) as Record<keyof WorldManager['crowds'], Placed[]>)) this.crowds[name as keyof WorldManager['crowds']].take(list);
   }
 
   private hook(props: Prop[]) {
@@ -539,7 +602,11 @@ export class WorldManager {
     yield;
 
     const q = new Quads();
-    for (const b of chunk.buildings) trim(q, b);
+    for (let i = 0; i < chunk.buildings.length; i++) {
+      trim(q, chunk.buildings[i]);
+      if (i % 30 === 29) yield;
+    }
+    yield;
     kerbs(q, chunk);
     yield;
     // shop signs hang with the other props; painted walls and roof boards are screens
@@ -560,6 +627,7 @@ export class WorldManager {
       this.scene.add(edges);
     }
     this.scene.add(group);
+    this.place(group);
     if (boards) group.add(...boards.children);
     const lampAt = props.filter((p) => p.kind === 'lamp').map((p) => ({ x: p.x + Math.sin(p.rot) * 1.5, y: 6.2, z: p.z + Math.cos(p.rot) * 1.5 }));
     const lamps = lampAt.length ? lampCones(lampAt) : null;
@@ -573,6 +641,7 @@ export class WorldManager {
   private undress(chunk: CityChunk) {
     const n = this.near.get(chunk)!;
     this.scene.remove(n.group);
+    this.unplace(n.group);
     n.group.traverse((o) => {
       if (!(o instanceof InstancedMesh)) return;
       if (o.userData.own) o.geometry.dispose();
@@ -635,6 +704,7 @@ export class WorldManager {
     bakeSunShade(focus.x, focus.z);
     this.stream(focus, 1);
     const k = this.detailRadius / 260;
+    for (const crowd of Object.values(this.crowds)) crowd.scaleRange = k;
     const view = this.detailRadius < 200 ? VIEW.low : this.detailRadius < 300 ? VIEW.medium : VIEW.high;
     this.nightLights.update(focus, view, worldUniforms.uNight.value);
     for (const t of this.tiles) {
@@ -648,11 +718,9 @@ export class WorldManager {
         const mesh = o as InstancedMesh, kind = mesh.userData.kind as PropKind;
         mesh.visible = d < (RANGE[kind] ?? 300) * k;
         mesh.castShadow = d < 60 && !!this.styles[kind]?.shadow;
-        // small planting goes by its own patch, not by the whole square
         const s = mesh.boundingSphere;
         const near = s ? Math.hypot(s.center.x - focus.x, s.center.z - focus.z) - s.radius : d;
-        if (SMALL.has(kind)) mesh.visible = near < (RANGE[kind] ?? 100) * k;
-        else if (mesh.userData.cell) {
+        if (mesh.userData.cell) {
           const [i, j] = (mesh.userData.cell as string).split(',').map(Number);
           mesh.visible = away(focus.x, focus.z, (i + 0.5) * CANOPY, (j + 0.5) * CANOPY, CANOPY / 2) < LEAF_RANGE * k;
         }
@@ -678,9 +746,12 @@ export class WorldManager {
     this.traffic?.(this.fleet);
     this.fleet.end();
     this.lightSignals(focus);
-    for (const f of this.canopy) {
-      const d = away(focus.x, focus.z, f.x, f.z, CANOPY / 2);
-      f.mesh.visible = d < view * 0.7 && !(d < LEAF_RANGE * k && this.near.has(f.chunk));
+    this.leafAt.value.set(focus.x, focus.z, LEAF_RANGE * k);
+    for (const [chunk, f] of this.canopy) {
+      if (!f.mesh) continue;
+      const d = away(focus.x, focus.z, chunk.x, chunk.z, CHUNK / 2);
+      f.mesh.visible = d < view * (f.wood ? 1.1 : 0.7);
+      f.mesh.material = this.near.has(chunk) ? this.crownMat : this.propMat;
       // (one lump to a tree far off)
       f.mesh.geometry = d < 420 ? this.crown : this.crownFar;
     }
@@ -702,33 +773,31 @@ export class WorldManager {
     for (const chunk of data.chunks) {
       this.crowns(chunk, [
         ...chunk.trees.filter((t) => !inPark(t.x, t.z)).map((t) => ({ x: t.x, y: 0, z: t.z, k: 0.62 + Math.min(t.trunk, 36) / 44, w: 1 })),
-        ...(parkFill(chunk.i, chunk.j)?.props ?? []).filter((p) => p.kind === 'tree').map((p) => ({ x: p.x, y: p.y, z: p.z, k: p.sy, w: p.variant === 1 ? 0.8 : 1 })),
+        // (the park's crowns as broad as they are close to, so that its woods close over from the air)
+        ...(parkFill(chunk.i, chunk.j)?.props ?? []).filter((p) => p.kind === 'tree').map((p) => ({ x: p.x, y: p.y, z: p.z, k: p.sy, w: (p.sx / p.sy) * (p.variant === 1 ? 1.15 : 1.36) })),
       ]);
     }
   }
 
-  private crowns(chunk: CityChunk, trees: { x: number; y: number; z: number; k: number; w: number }[]) {
-    const cells = new Map<string, typeof trees>();
-    for (const t of trees) {
-      const k = `${Math.floor(t.x / CANOPY)},${Math.floor(t.z / CANOPY)}`;
-      (cells.get(k) ?? cells.set(k, []).get(k)!).push(t);
-    }
+  /** add trees to a square's far crowns, and build its mesh afresh */
+  private crowns(chunk: CityChunk, more: Crowned[]) {
+    if (!more.length) return;
+    let wood = this.canopy.get(chunk);
+    if (!wood) this.canopy.set(chunk, (wood = { mesh: null, trees: [], wood: inPark(chunk.x, chunk.z) }));
+    for (const t of more) wood.trees.push(t);
+    const mesh = new InstancedMesh(this.crown, this.propMat, wood.trees.length);
     const m = new Matrix4(), c = new Color(), q = new Quaternion(), up = new Vector3(0, 1, 0), at = new Vector3(), size = new Vector3();
-    for (const [key, list] of cells) {
-      const mesh = new InstancedMesh(this.crown, this.propMat, list.length);
-      list.forEach((t, i) => {
-        // (a little turned and spread, so that a wood does not look like a crop)
-        const turn = (t.x * 12.9 + t.z * 7.3) % 6.283;
-        mesh.setMatrixAt(i, m.compose(at.set(t.x, t.y, t.z), q.setFromAxisAngle(up, turn), size.set(t.k * t.w * 1.34, t.k * 1.05, t.k * t.w * 1.34)));
-        mesh.setColorAt(i, c.set(CANOPIES[Math.abs(Math.round(t.x * 3 + t.z * 5)) % CANOPIES.length]));
-      });
-      mesh.computeBoundingSphere();
-      mesh.matrixAutoUpdate = false;
-      mesh.visible = false;
-      this.scene.add(mesh);
-      const [i, j] = key.split(',').map(Number);
-      this.canopy.push({ x: (i + 0.5) * CANOPY, z: (j + 0.5) * CANOPY, key, mesh, chunk });
-    }
+    wood.trees.forEach((t, i) => {
+      // (a little turned and spread, so that a wood does not look like a crop)
+      const turn = (t.x * 12.9 + t.z * 7.3) % 6.283;
+      mesh.setMatrixAt(i, m.compose(at.set(t.x, t.y, t.z), q.setFromAxisAngle(up, turn), size.set(t.k * t.w * 1.34, t.k * 1.05, t.k * t.w * 1.34)));
+      mesh.setColorAt(i, c.set(CANOPIES[Math.abs(Math.round(t.x * 3 + t.z * 5)) % CANOPIES.length]));
+    });
+    mesh.computeBoundingSphere();
+    mesh.matrixAutoUpdate = false;
+    mesh.visible = false;
+    if (wood.mesh) { this.scene.remove(wood.mesh); wood.mesh.dispose(); }
+    this.scene.add((wood.mesh = mesh));
   }
 
   /**

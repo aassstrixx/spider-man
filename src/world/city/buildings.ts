@@ -201,27 +201,35 @@ export const PARAPET = 0.9;
 
 /** quads in the plain painted material of props: position, normal, colour, no glow */
 export class Quads {
-  private position: number[] = [];
-  private normal: number[] = [];
-  private color: number[] = [];
-  private glow: number[] = [];
+  // (typed and grown by doubling: plain arrays of numbers leave much to be swept up)
+  private position = new Float32Array(1536);
+  private normal = new Float32Array(1536);
+  private color = new Float32Array(1536);
+  private glow = new Float32Array(512);
+  private count = 0;
   private index: number[] = [];
   private rgb = new Color();
 
   /** four corners, counter-clockwise seen from the side it faces */
   quad(a: number[], b: number[], c: number[], d: number[], color: string, glow = 0) {
-    const n = this.position.length / 3;
+    const n = this.count;
+    if ((n + 4) * 3 > this.position.length) {
+      const grow = (from: Float32Array) => { const to = new Float32Array(from.length * 2); to.set(from); return to; };
+      this.position = grow(this.position); this.normal = grow(this.normal); this.color = grow(this.color); this.glow = grow(this.glow);
+    }
     const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = d[0] - a[0], vy = d[1] - a[1], vz = d[2] - a[2];
     let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
     const l = Math.hypot(nx, ny, nz) || 1;
     nx /= l; ny /= l; nz /= l;
     this.rgb.set(color);
-    for (const p of [a, b, c, d]) {
-      this.position.push(p[0], p[1], p[2]);
-      this.normal.push(nx, ny, nz);
-      this.color.push(this.rgb.r, this.rgb.g, this.rgb.b);
-      this.glow.push(glow);
+    for (let k = 0; k < 4; k++) {
+      const p = k === 0 ? a : k === 1 ? b : k === 2 ? c : d, at = (n + k) * 3;
+      this.position[at] = p[0]; this.position[at + 1] = p[1]; this.position[at + 2] = p[2];
+      this.normal[at] = nx; this.normal[at + 1] = ny; this.normal[at + 2] = nz;
+      this.color[at] = this.rgb.r; this.color[at + 1] = this.rgb.g; this.color[at + 2] = this.rgb.b;
+      this.glow[n + k] = glow;
     }
+    this.count += 4;
     this.index.push(n, n + 1, n + 2, n, n + 2, n + 3);
   }
 
@@ -229,10 +237,11 @@ export class Quads {
 
   geometry(): BufferGeometry {
     const g = new BufferGeometry();
-    g.setAttribute('position', new BufferAttribute(new Float32Array(this.position), 3));
-    g.setAttribute('normal', new BufferAttribute(new Float32Array(this.normal), 3));
-    g.setAttribute('color', new BufferAttribute(new Float32Array(this.color), 3));
-    g.setAttribute('aGlow', new BufferAttribute(new Float32Array(this.glow), 1));
+    const n = this.count;
+    g.setAttribute('position', new BufferAttribute(this.position.slice(0, n * 3), 3));
+    g.setAttribute('normal', new BufferAttribute(this.normal.slice(0, n * 3), 3));
+    g.setAttribute('color', new BufferAttribute(this.color.slice(0, n * 3), 3));
+    g.setAttribute('aGlow', new BufferAttribute(this.glow.slice(0, n), 1));
     g.setIndex(this.index);
     g.computeBoundingSphere();
     return g;
