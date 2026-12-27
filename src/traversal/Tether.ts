@@ -1,12 +1,15 @@
 // Grapple-tether physics: anchor search, rope planning and the pendulum.
 //
-// The line is drawn to a real surface (`point`), but the body swings about a
-// `pivot` placed ahead, over the middle of the street, so that an arc runs down
-// the street instead of into the wall it hangs from. The rope length is chosen
-// from where the bottom of that arc will be, so that it clears whatever is below.
+// The body swings about the very spot the line bites, on a line that keeps its
+// length: what is seen is what carries him, so he never bobs along it. So that an
+// arc runs down the street instead of into the wall it hangs from, the pendulum's
+// weight is tipped a little toward the street (`down`), which brings the bottom of
+// the arc out over the roadway without moving the point it swings about. Lines
+// are long; a low arc is cleared by choosing a high enough spot, and where that
+// is not enough the hand draws a little line in on the way down.
 import { Vector3 } from 'three';
 import type { Physics, Hit } from '../physics/Physics';
-import { clamp, UP } from '../core/math';
+import { clamp } from '../core/math';
 import { playEdge } from '../world/layout';
 
 export const SWING_GRAVITY = 32;
@@ -15,26 +18,38 @@ export const MAX_RANGE = 95;
 export const CLEARANCE = 6;
 export const TOP_SPEED = 60;
 const CHEST = 1.3;
-/** how stiffly the silk gives and how quickly its bounce dies (a supple line: about 1 Hz) */
-const SPRING = 34, DAMPING = 4.6, MOST_PULL = 165;
+/** a bite must stand this far above the body, and this steeply, to be swung from */
+export const MIN_RISE = 6;
+const MIN_SLOPE = 0.42;
+/** a spot the player picked himself may be flatter than one picked for him */
+export const AIMED_SLOPE = 0.25;
+/** there are no short swings: a spot nearer than this is not swung from */
+export const MIN_SWING = 30;
+/** the length a swing is happiest with */
+const EASY_SWING = 50;
+/** how fast a swinger takes line in: slowly, so that it is never felt as a pull */
+export const REEL = 6;
+/** how far the weight may be tipped toward the middle of the street (sine of the angle) */
+const TIP = 0.42;
 
 export interface Anchor {
   point: Vector3;
   normal: Vector3;
+  /** what the body swings about: the bite itself */
   pivot: Vector3;
-  /** current rope length, measured to the pivot */
+  /** which way the pendulum hangs: down, tipped toward the street */
+  down: Vector3;
+  /** current rope length */
   length: number;
   target: number;
   /** how fast the rope is being taken in, m/s */
   reel: number;
-  /** how far the line is stretched beyond its length just now, metres */
+  /** how far the line is drawn beyond its length just now: it keeps its length, so none */
   stretch?: number;
   /** line still free to run out while a fast catch is being taken up, metres */
   give?: number;
   /** the spot is on something that moves: where it is now */
   follow?: (out: Vector3) => boolean;
-  /** too low to swing under: the line hauls the hero in to it instead */
-  haul?: boolean;
 }
 
 export interface Search {
@@ -68,19 +83,37 @@ export function findAnchor(physics: Physics, from: Vector3, heading: Vector3, ai
   if (flat.lengthSq() < 1e-6) flat.set(0, 0, 1);
   flat.normalize();
   const base = Math.atan2(flat.x, flat.z);
-  const consider = (dir: Vector3, bonus: number) => {
-    const h = physics.raycast(from, dir, MAX_RANGE);
-    if (!h) return;
+  const weigh = (h: Hit, bonus: number): boolean => {
     const rise = h.point.y - from.y;
-    if (rise < (search.wide ? 2.5 : 5) || h.distance < (search.wide ? 6 : 9) || h.normal.y > 0.9) return;
+    if (rise < MIN_RISE || rise < h.distance * MIN_SLOPE || h.distance < MIN_SWING || h.normal.y > 0.9) return false;
     // nothing past the boundary of the city takes a line
-    if (playEdge(h.point.x, h.point.z).d < -1) return;
+    if (playEdge(h.point.x, h.point.z).d < -1) return false;
     const dx = h.point.x - from.x, dz = h.point.z - from.z;
     const ahead = dx * flat.x + dz * flat.z, across = dx * flat.z - dz * flat.x;
-    let score = bonus - Math.abs(h.distance - 36) * 0.03 + Math.min(rise, 32) * 0.04 - Math.max(0, rise - 48) * 0.025 + clamp(ahead / 16, -1.3, 1);
+    // (the pendulum must lie ahead: a line thrown back over the shoulder drags the wrong way)
+    if (ahead < -0.3 * h.distance) return false;
+    // (well up and not far out to the side: an arc that runs on down the street)
+    let score = bonus - Math.abs(h.distance - EASY_SWING) * 0.03 + Math.min(rise, 40) * 0.035 - Math.max(0, rise - 56) * 0.025 + clamp(ahead / 16, -1.3, 1)
+      - Math.max(0, Math.abs(across) - rise * 0.45) * 0.05;
     if (search.side && Math.sign(across) === search.side && Math.abs(across) > 3) score += 0.45;
     search.list?.push({ hit: h, score });
     if (score > bestScore) { bestScore = score; best = h; }
+    return true;
+  };
+  let lifted = 0;
+  const consider = (dir: Vector3, bonus: number) => {
+    const h = physics.raycast(from, dir, MAX_RANGE);
+    if (!h || weigh(h, bonus) || Math.abs(h.normal.y) > 0.3 || h.distance > 24 || lifted >= 14) return;
+    // a wall too close at hand to swing from: the same face, further up it
+    lifted++;
+    for (const up of [12, 22]) {
+      const to = h.point.clone();
+      to.y += up;
+      to.addScaledVector(h.normal, -0.05).sub(from);
+      const len = to.length();
+      const higher = physics.raycast(from, to.divideScalar(len), Math.min(MAX_RANGE, len + 1.5));
+      if (higher && weigh(higher, bonus - 0.2)) break;
+    }
   };
   if (aim) consider(aim, 1.6);
   const spread = [0, 0.25, -0.25, 0.55, -0.55, 0.95, -0.95, 1.45, -1.45];
@@ -106,52 +139,50 @@ export function corridorOffset(physics: Physics, at: Vector3, right: Vector3): n
 }
 
 /**
- * Plan the rope for a hit. Returns null when no safe swing can be hung from it,
- * unless the player chose the spot (`chosen`): then the line bites exactly
- * there, and safety is left to where the pivot goes and how short the rope is.
- * `drop` is how far below the present height the arc may dip.
+ * Plan the swing for a bite. The pivot lies on the line itself (only nudged
+ * sideways toward the middle of the street), and the rope is exactly as long as
+ * the body is from it, so catching never drags the body anywhere: from there on
+ * it is a pendulum. Returns null when no pendulum can be hung from the spot: too
+ * low, too flat or too near to the body.
+ * `drop` is how far below the present height the arc may dip; `keep` how much of
+ * the bite's own sideways offset the pivot holds on to.
  */
-export function makeAnchor(physics: Physics, hit: { point: Vector3; normal: Vector3 }, mass: Vector3, velocity: Vector3, heading: Vector3, drop: number, chosen = false, lean = 0): Anchor | null {
+export function makeAnchor(physics: Physics, hit: { point: Vector3; normal: Vector3 }, mass: Vector3, velocity: Vector3, heading: Vector3, drop: number, chosen = false, keep = 0.3): Anchor | null {
   const h = new Vector3(heading.x, 0, heading.z).normalize();
   const right = new Vector3(-h.z, 0, h.x);
   const rel = hit.point.clone().sub(mass);
-  let ahead = clamp(rel.x * h.x + rel.z * h.z, 12, 38);
-  // the pivot goes over the middle of the street
-  const offs = [0.3, 1]
-    .map((s) => corridorOffset(physics, mass.clone().addScaledVector(h, ahead * s), right))
-    .filter((v): v is number => v !== null);
-  const off = offs.length ? clamp(offs.reduce((a, b) => a + b, 0) / offs.length, -11, 11) : clamp(rel.dot(right), -8, 8) * 0.4;
+  const length = rel.length();
+  if (rel.y < MIN_RISE || rel.y < length * (chosen ? AIMED_SLOPE : MIN_SLOPE)) return null;
+  if (length < MIN_SWING) return null;
 
   // the highest thing under the coming arc
   let floor = 0;
+  const reachAhead = clamp(rel.x * h.x + rel.z * h.z, 10, 34);
   for (const s of [0, 0.3, 0.6, 0.9, 1.2, 1.5]) {
-    const at = mass.clone().addScaledVector(h, ahead * s).addScaledVector(right, off * Math.min(1, s * 1.4));
+    const at = mass.clone().addScaledVector(h, reachAhead * s);
     at.y = mass.y + 1.5;
     const y = floorBelow(physics, at);
     if (y !== null) floor = Math.max(floor, y);
   }
   const bottom = Math.max(floor + CLEARANCE + CHEST, mass.y - drop);
+  // (a spot picked for him must be high enough for a long line to clear what is below)
+  if (!chosen && hit.point.y - bottom < length * 0.8) return null;
 
-  const pivot = mass.clone().addScaledVector(h, ahead).addScaledVector(right, off);
-  pivot.y = Math.min(Math.max(hit.point.y, bottom + 14), Math.max(hit.point.y + 16, mass.y + 12));
-  // a long rope swings slowly: keep it to a lively length
-  pivot.y = Math.min(pivot.y, bottom + 55);
-  if (chosen) pivot.y = Math.max(pivot.y, bottom + 12);
-  // the nearer the pivot comes to the bite itself, the truer the swing is to the line one sees
-  if (lean > 0) {
-    pivot.x += (hit.point.x - pivot.x) * lean;
-    pivot.z += (hit.point.z - pivot.z) * lean;
-  }
-  const fit = pivot.y - bottom;
-  if (fit < 7 && !chosen) return null;
+  // tip the weight so that the foot of the arc falls toward the middle of the street
+  const offs = [0.3, 1]
+    .map((s) => corridorOffset(physics, mass.clone().addScaledVector(h, reachAhead * s), right))
+    .filter((v): v is number => v !== null);
+  const off = offs.length ? clamp(offs.reduce((a, b) => a + b, 0) / offs.length, -11, 11) : 0;
+  // where the foot should fall, sideways of the bite: the middle of the street, kept a
+  // little toward the side of a spot the player picked himself
+  const lateral = (off - rel.dot(right)) * (1 - keep * 0.4);
+  const tip = clamp(lateral / length, -TIP, TIP);
+  const down = right.multiplyScalar(tip);
+  down.y = -Math.sqrt(1 - tip * tip);
 
-  const length = mass.distanceTo(pivot);
-  const target = clamp(Math.min(length * 0.97, fit), 6, MAX_RANGE);
-  const time = ahead / Math.max(14, Math.hypot(velocity.x, velocity.z));
-  return {
-    point: hit.point.clone(), normal: hit.normal.clone(), pivot, length, target,
-    reel: clamp((length - target) / Math.max(0.3, time * 0.8), 14, 44),
-  };
+  // caught low down, some line is drawn in on the way down, never to a stub
+  const target = Math.max(MIN_SWING, Math.min(length, Math.max(hit.point.y - bottom, length * 0.93)));
+  return { point: hit.point.clone(), normal: hit.normal.clone(), pivot: hit.point.clone(), down, length, target, reel: REEL };
 }
 
 /** Redirect incoming momentum along the arc so attaching never kills speed. */
@@ -168,74 +199,72 @@ export function attachImpulse(velocity: Vector3, mass: Vector3, anchor: Anchor, 
   if (out > 0) velocity.addScaledVector(radial, Math.min(out, 14) * 0.35);
 }
 
-/** turn the arc about the vertical, keeping speed: used for steering and for gliding past walls */
+/** bring the course round, keeping speed and keeping to the line: used for steering and for gliding past walls */
 export function swingTurn(mass: Vector3, velocity: Vector3, anchor: Anchor, angle: number) {
-  velocity.applyAxisAngle(UP, angle);
-  anchor.pivot.sub(mass).applyAxisAngle(UP, angle).add(mass);
+  // about the line itself, which at the foot of an arc is as good as the vertical
+  velocity.applyAxisAngle(anchor.pivot.clone().sub(mass).normalize(), angle);
 }
 
 /**
- * One physics step of the pendulum on an elastic line. `mass` is the hanging
- * point of the body. Returns the displacement to apply; `velocity` is updated.
+ * One physics step of the pendulum. `mass` is the hanging point of the body.
+ * Returns the displacement to apply; `velocity` is updated. The line does not
+ * spring: it gives only while a fast catch runs some silk out, and otherwise
+ * holds the body at its length or, when the body rides inside it, is drawn in.
  */
 export function swingStep(dt: number, mass: Vector3, velocity: Vector3, anchor: Anchor, forward: boolean): Vector3 {
-  const radial = mass.clone().sub(anchor.pivot);
-  const at = radial.length();
-  radial.divideScalar(at || 1);
-  // a moment of float over the top of an arc, full weight through the bottom
-  const float = clamp(1 - Math.abs(velocity.y) / 12, 0, 1) * clamp((radial.y + 0.85) / 0.6, 0, 1);
-  velocity.y -= SWING_GRAVITY * (1 - 0.3 * float) * dt;
-  const speed = velocity.length();
-  // pumping: push harder through the bottom of the arc
-  const bottom = clamp((-radial.y - 0.6) / 0.4, 0, 1);
-  if (forward && speed > 6 && speed < 46) velocity.addScaledVector(velocity, (bottom * 13 * dt) / speed);
-  velocity.multiplyScalar(1 - 0.0012 * speed * dt);
-
-  // reel the rope in gradually; shortening it speeds the swing up
-  // (no hauling in while the silk is already drawn out hard)
-  if (anchor.length > anchor.target && (anchor.stretch ?? 0) < 2) {
-    const next = Math.max(anchor.target, anchor.length - anchor.reel * dt);
-    const gain = 1 + (anchor.length / next - 1) * (speed < 40 ? 0.5 : 0.15);
-    velocity.multiplyScalar(gain);
-    anchor.length = next;
-  }
-
-  // the silk stretches under load and pulls back, so the catch is soft and the swing is springy
-  const steps = 3, h = dt / steps, pos = mass.clone();
+  const steps = 4, h = dt / steps, pos = mass.clone(), c = anchor.pivot;
+  const n = new Vector3();
   for (let i = 0; i < steps; i++) {
-    const d = pos.clone().sub(anchor.pivot);
-    const dist = d.length();
-    d.divideScalar(dist || 1);
-    // a hard catch lets silk run out rather than stopping the body dead
-    if (anchor.give && dist > anchor.length) {
-      const run = Math.min(dist - anchor.length, anchor.give);
-      anchor.length += run;
-      anchor.give -= run;
+    n.copy(pos).sub(c);
+    let dist = n.length();
+    n.divideScalar(dist || 1);
+    const hang = n.dot(anchor.down);
+    // a moment of float over the top of an arc, full weight through the bottom
+    const float = clamp(1 - Math.abs(velocity.y) / 12, 0, 1) * clamp((0.85 - hang) / 0.6, 0, 1);
+    velocity.addScaledVector(anchor.down, SWING_GRAVITY * (1 - 0.3 * float) * h);
+    const speed = velocity.length();
+    // pumping: push harder through the bottom of the arc
+    const low = clamp((hang - 0.45) / 0.5, 0, 1);
+    if (forward && speed > 6 && speed < 50) velocity.addScaledVector(velocity, (low * 17 * h) / speed);
+    velocity.multiplyScalar(1 - 0.001 * speed * h);
+
+    // line drawn in, slowly; a shorter pendulum swings quicker
+    if (anchor.length > anchor.target && dist > anchor.length - 0.3) {
+      const next = Math.max(anchor.target, anchor.length - anchor.reel * h);
+      velocity.multiplyScalar(1 + (anchor.length / next - 1) * 0.35);
+      anchor.length = next;
     }
-    // drawn out further than silk likes, it creeps rather than snatching
-    const over = dist - anchor.length - (anchor.length * 0.1 + 1.5);
-    if (over > 0) anchor.length += over * Math.min(1, 7 * h);
-    const stretch = dist - anchor.length;
-    if (stretch > 0) {
-      const out = velocity.dot(d);
-      // it firms up steadily the further it is drawn, and its pull has a ceiling,
-      // so however hard the catch the velocity never steps
-      const extra = Math.max(0, stretch - (anchor.length * 0.03 + 0.8));
-      const pull = Math.min(MOST_PULL, SPRING * stretch + 16 * extra * extra + (out > 0 ? DAMPING * 1.8 : DAMPING) * out);
-      if (pull > 0) velocity.addScaledVector(d, -pull * h);
+
+    const taut = dist > anchor.length - 0.05;
+    const out = velocity.dot(n);
+    if (taut && out > 0) {
+      if (anchor.give && anchor.give > 0) {
+        // the catch: silk runs out while the fall is turned along the arc, and does not come back
+        velocity.addScaledVector(n, -out * Math.min(1, 6 * h));
+      } else velocity.addScaledVector(n, -out);
     }
     pos.addScaledVector(velocity, h);
+    n.copy(pos).sub(c);
+    dist = n.length();
+    n.divideScalar(dist || 1);
+    if (dist > anchor.length) {
+      if (anchor.give && anchor.give > 0) {
+        const run = Math.min(anchor.give, dist - anchor.length);
+        anchor.length += run;
+        anchor.give -= run;
+      }
+      if (dist > anchor.length) {
+        // back onto the sphere, the speed carried round with it
+        pos.copy(c).addScaledVector(n, anchor.length);
+        const speed = velocity.length();
+        if (!anchor.give && velocity.dot(n) > 0) velocity.addScaledVector(n, -velocity.dot(n)).setLength(speed);
+      }
+    } else if (dist < anchor.length - 0.05) {
+      // riding inside it: the loose silk is drawn in, which never pulls on him
+      anchor.length = Math.max(dist, anchor.length - 16 * h, MIN_SWING);
+    }
   }
-  // but it never gives more than a little
-  const d = pos.clone().sub(anchor.pivot);
-  const dist = d.length(), most = anchor.length * 1.25 + 8;
-  if (dist > most) {
-    d.multiplyScalar(1 / dist);
-    pos.copy(anchor.pivot).addScaledVector(d, most);
-    const out = velocity.dot(d);
-    if (out > 0) velocity.addScaledVector(d, -out);
-  }
-  anchor.stretch = Math.max(0, Math.min(dist, most) - anchor.length);
+  anchor.stretch = 0;
   if (velocity.length() > TOP_SPEED) velocity.setLength(TOP_SPEED);
   return pos.sub(mass);
 }

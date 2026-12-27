@@ -12,7 +12,6 @@ import echoUrl from '../assets/models/echo.glb?url';
 import gruntUrl from '../assets/models/grunt.glb?url';
 import bruteUrl from '../assets/models/brute.glb?url';
 import { BONES, FINGERS, clavicle, fingerQuat } from './rig';
-import { isTrick } from './tricks';
 
 export type CharacterKind = 'hero' | 'echo' | 'grunt' | 'brute';
 const URLS: Record<CharacterKind, string> = { hero: heroUrl, echo: echoUrl, grunt: gruntUrl, brute: bruteUrl };
@@ -69,9 +68,6 @@ type Surface = 'glow' | 'woven' | 'latex' | 'skin' | 'eye' | 'hair' | 'mark';
  */
 export const comic = { ink: { value: 1 }, dots: { value: 1 }, film: { value: 1 } };
 
-/** hand-drawn timing: the fastest moves hold each pose for two frames of film */
-const STRIKES = new Set(['punch1', 'punch2', 'kick', 'uppercut', 'airkick', 'burst', 'finisher', 'dodge', 'wallbounce']);
-const HOLD = 1 / 12;
 /** how rain-soaked the figures look, 0..1 (the weather may drive it) */
 export const soak = { value: 1 };
 /** size in pixels of the surface being drawn to, so line and dot sizes hold steady on screen */
@@ -91,8 +87,8 @@ function inkMaterial(uniforms: Record<string, { value: unknown }>, weight: numbe
         inkDir /= max(length(inkDir), 1e-4);
         // about 2.3 px at 1080p, thinning only when the figure is far away
         float inkPx = min(uView.y * 0.0021, 0.022 * projectionMatrix[1][1] * uView.y * 0.5 / max(gl_Position.w, 0.1)) * uWeight * uInk;
-        ${drawn ? `// a pen line: swelling and thinning along the contour, redrawn twelve times a second
-        float pen = sin(position.x * 31.0 + position.y * 17.0 + floor(uTime * 12.0) * 2.4) * sin(position.y * 23.0 - position.z * 29.0 + floor(uTime * 12.0) * 1.7);
+        ${drawn ? `// a pen line: swelling and thinning along the contour, holding still on the body
+        float pen = sin(position.x * 31.0 + position.y * 17.0) * sin(position.y * 23.0 - position.z * 29.0);
         inkPx *= 1.0 + uFilm * (0.15 + 1.1 * pen);` : ''}
         gl_Position.xy += inkDir * max(inkPx, 0.0) * 2.0 / uView * gl_Position.w;
       #endif`);
@@ -150,7 +146,7 @@ function fringeMaterial(uniforms: Record<string, { value: unknown }>, color: str
         // smear: what trails the motion is pulled back in uneven strokes
         vec3 way = (viewMatrix * vec4(uSmear, 0.0)).xyz;
         float behind = max(0.0, -dot(-transformedNormal, way));
-        float stroke = step(0.45, fract(sin(dot(floor(position * vec3(22.0, 14.0, 22.0)), vec3(12.99, 78.23, 37.72)) + floor(uTime * 12.0)) * 43758.5));
+        float stroke = step(0.45, fract(sin(dot(floor(position * vec3(22.0, 14.0, 22.0)), vec3(12.99, 78.23, 37.72)) ) * 43758.5));
         shift -= way.xy * behind * stroke * (19.0 + uSide * 4.0);
         // the strokes lie behind the figure, never across him
         vec4 deeper = projectionMatrix * (mvPosition - vec4(0.0, 0.0, 0.3 + 0.6 * step(0.05, behind * stroke), 0.0));
@@ -382,8 +378,6 @@ export class Character {
   readonly uniforms = { uRim: { value: new Color('#5fd0ff') }, uCamo: { value: 0 }, uTime: { value: 0 }, uFlash: { value: 0 }, uSmear: { value: new Vector3() } };
   /** each aimed arm as it was last posed */
   private aimed = { L: { upper: new Quaternion(), fore: new Quaternion(), at: -1 }, R: { upper: new Quaternion(), fore: new Quaternion(), at: -1 } };
-  /** time waiting to be drawn while a pose is held */
-  private held = 0;
   /** the line is in the left hand: clips drawn for the right are played mirrored */
   mirror = false;
 
@@ -495,7 +489,6 @@ export class Character {
     next.timeScale = o.speed ?? 1;
     if (this.current === next && !o.restart) return;
     const fade = o.fade ?? 0.18;
-    this.held = 0;
     const was = this.weights.get(next)?.now ?? 0;
     // a clip still showing in the mix carries on rather than jumping back to its start
     if (!was || (o.restart && was < 0.5)) next.reset();
@@ -530,8 +523,6 @@ export class Character {
       }
       want.set(a, w);
     }
-    // time held back by a pose on twos belongs to the clip being left, not to the change
-    if (this.currentName !== name) this.held = 0;
     this.mixTo(want, fade);
     this.current = null;
     this.currentName = name;
@@ -552,7 +543,6 @@ export class Character {
       a.time = (phase - Math.floor(phase)) * a.getClip().duration;
       want.set(a, w);
     }
-    if (this.currentName !== name) this.held = 0;
     this.mixTo(want, fade);
     this.current = null;
     this.currentName = name;
@@ -614,12 +604,9 @@ export class Character {
     // the mixer only writes bones whose value changed, so hand them back first
     for (const [bone, q] of this.bent) bone.quaternion.copy(q);
     this.bent.clear();
-    this.held += dt;
-    const onTwos = this.kind === 'hero' && comic.film.value > 0.8 && (STRIKES.has(this.currentName) || isTrick(this.currentName));
-    if (onTwos && this.held < HOLD - 1e-4) return;
-    this.settle(this.held);
-    this.mixer.update(this.held);
-    this.held = 0;
+    // every frame is posed: nothing is held over, whatever the move
+    this.settle(dt);
+    this.mixer.update(dt);
   }
 
   setCamo(amount: number) {
