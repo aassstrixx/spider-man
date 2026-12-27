@@ -1,0 +1,14 @@
+import { createRequire } from 'node:module';
+const require = createRequire(import.meta.url);
+const { chromium } = require('/opt/node-tools/node_modules/playwright');
+const b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+const page = await b.newPage({ viewport: { width: 320, height: 180 } });
+page.setDefaultTimeout(600000);
+page.on('pageerror', (e) => console.log('pageerror', e.message));
+await page.goto('http://localhost:5401/');
+await page.waitForSelector('#btn-play', { timeout: 600000 });
+await page.evaluate(() => { window.__game.manual = true; });
+const script = process.argv[2];
+const out = await page.evaluate(script);
+console.log(JSON.stringify(out));
+await b.close();
