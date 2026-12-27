@@ -843,11 +843,24 @@ export function waterMaterial(riverHalf: number, halfZ: number, pitch: number): 
 export function partMaterial(foliage = false): MeshToonMaterial {
   const m = new MeshToonMaterial({ vertexColors: true, gradientMap: worldGradient(), side: foliage ? DoubleSide : FrontSide });
   m.onBeforeCompile = (s) => {
-    s.vertexShader = 'attribute float aGlow; attribute vec2 aLeaf; varying vec2 vLeaf; varying float vCrown; varying vec3 vAcross; varying vec3 vUp; varying float vGloss; varying float vBark; varying vec3 vGlow; varying vec3 vPart; varying vec3 vOwn; varying vec3 vOwnN;\n' + s.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+    s.vertexShader = (foliage ? 'uniform float uTime;\n' : '') + 'attribute float aGlow; attribute vec2 aLeaf; varying vec2 vLeaf; varying float vCrown; varying vec3 vAcross; varying vec3 vUp; varying float vGloss; varying float vBark; varying vec3 vGlow; varying vec3 vPart; varying vec3 vOwn; varying vec3 vOwnN;\n' + s.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
       vGlow = color * max(aGlow, 0.0);
       // (-0.4: leaves; aLeaf is their place on the leaf picture, x < 0 the solid heart of a crown)
       vCrown = step(abs(aGlow + 0.4), 0.05);
       vLeaf = aLeaf;
+      #ifdef FOLIAGE
+      {
+        // a light wind stirs the leaves: the more the higher they hang
+        vec3 stand = vec3(0.0);
+        #ifdef USE_INSTANCING
+          stand = instanceMatrix[3].xyz;
+        #endif
+        float gust = sin(uTime * 1.5 + stand.x * 0.31 + stand.z * 0.23) + 0.45 * sin(uTime * 3.3 + position.x * 2.1 + position.y * 1.3 + position.z * 1.7);
+        float give = vCrown * clamp(position.y * 0.22, 0.12, 1.0);
+        transformed.x += gust * 0.034 * give;
+        transformed.z += gust * 0.022 * give;
+      }
+      #endif
       // (-1: bark, its own colour and a little light of its own; -2: just its own colour)
       vBark = step(abs(aGlow + 1.0), 0.1);
       // (-0.1: vehicle paint; -0.25: glass and polished metal)
@@ -910,7 +923,7 @@ export function partMaterial(foliage = false): MeshToonMaterial {
         // lamps and lit panes are dim by day; snow settles on whatever faces the sky
         totalEmissiveRadiance += vGlow * mix(0.22, 1.0, NIGHT);
         float upward = dot(normal, normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz));
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.62, 0.68, 0.8), SNOW * smoothstep(0.55, 0.85, upward) * step(length(vGlow), 0.01) * (1.0 - 0.55 * vCrown));
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.62, 0.68, 0.8), SNOW * smoothstep(0.55, 0.85, upward) * step(length(vGlow), 0.01) * (1.0 - 0.72 * vCrown));
         #ifdef USE_FOG
           float rim = pow(1.0 - clamp(abs(dot(normal, normalize(vViewPosition))), 0.0, 1.0), 3.0);
           // (in a photograph lamp light falls from above, no brighter on a figure than on the ground at its feet)

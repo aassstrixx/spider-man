@@ -4,6 +4,8 @@ import { BufferAttribute, BufferGeometry, Color, Mesh, type Object3D } from 'thr
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import url from '../assets/models/street.glb?url';
+import plantsUrl from '../assets/models/plants.glb?url';
+import kitUrl from '../assets/models/streetkit.glb?url';
 import peopleUrl from '../assets/models/people.glb?url';
 import { loadSurfaces } from './surfaces';
 
@@ -15,7 +17,7 @@ export const peopleModels = new Map<string, BufferGeometry>();
 let loading: Promise<void> | null = null;
 
 export function loadStreetModels(): Promise<void> {
-  return (loading ??= Promise.all([build(url, streetModels), build(peopleUrl, peopleModels), loadSurfaces()]).then(() => undefined));
+  return (loading ??= Promise.all([build(url, streetModels), build(plantsUrl, streetModels), build(kitUrl, streetModels), build(peopleUrl, peopleModels), loadSurfaces()]).then(() => undefined));
 }
 
 async function build(from: string, into: Map<string, BufferGeometry>) {
@@ -36,7 +38,7 @@ async function build(from: string, into: Map<string, BufferGeometry>) {
     // a crown ('l') carries the corners of its leaf picture, as does all that is merged with it
     const uv = look === 'l' ? g.getAttribute('uv') : undefined;
     for (const key of Object.keys(g.attributes)) if (key !== 'position' && key !== 'normal') g.deleteAttribute(key);
-    if (base.startsWith('tree') && base !== 'treepit') g.setAttribute('aLeaf', uv ?? new BufferAttribute(new Float32Array(count * 2), 2));
+    if (uv) g.setAttribute('aLeaf', uv);
     const c = new Color(`#${hex.slice(0, 6)}`);
     const color = new Float32Array(count * 3);
     for (let i = 0; i < color.length; i += 3) color.set([c.r, c.g, c.b], i);
@@ -45,6 +47,10 @@ async function build(from: string, into: Map<string, BufferGeometry>) {
     (parts.get(name) ?? parts.set(name, []).get(name)!).push({ geometry: g, leaf: kind === 'leaf' || (kind === 'far' && look !== 'k') });
   });
   for (const [name, list] of parts) {
+    // whatever is merged with leaf work needs the leaves' attribute too
+    if (list.some((p) => p.geometry.getAttribute('aLeaf'))) {
+      for (const { geometry } of list) if (!geometry.getAttribute('aLeaf')) geometry.setAttribute('aLeaf', new BufferAttribute(new Float32Array(geometry.attributes.position.count * 2), 2));
+    }
     // a crown is lit as one soft mass: its normals point out from its own middle
     const leaves = list.filter((p) => p.leaf);
     let x = 0, y = 0, z = 0, n = 0;
