@@ -6,6 +6,7 @@
 import { rng } from '../../core/math';
 import { LETTER_FIRST, LETTER_COUNT, NEON_COUNT, SHOP_COUNT, WINDOW_FIRST, WINDOW_COUNT } from '../textures';
 import type { Prop, PropKind, Screen } from '../layout';
+import { adZone } from './adzones';
 import { lookOf, outline, type Quads } from './buildings';
 import { buildingAt, data, type Block, type CityChunk } from './data';
 import { Kind, Style } from './format';
@@ -70,7 +71,7 @@ export function facing(b: Block, k: number, ax: number, az: number, bx: number, 
 
 export interface Signage {
   props: Prop[];
-  /** painted walls and roof billboards */
+  /** screens and boards, kept to the advertising zones */
   screens: Screen[];
   /** steel legs under the billboards: [x, z, foot, head] */
   legs: [number, number, number, number][];
@@ -98,15 +99,7 @@ export function signage(chunk: CityChunk): Signage {
       const rot = Math.atan2(nx, nz);
       const at = (u: number, off: number): [number, number] => [ax + tx * u + nx * off, az + tz * u + nz * off];
       const r = rng(b.seed * 613 + k * 53 + Math.round(ax) + Math.round(az) * 3);
-      if (f.front === 'blank') {
-        // an old advertisement painted on the brick above the neighbour
-        const w = Math.min(L - 2, 7 + r() * 9), room = b.h - f.against - 3;
-        if (room < 5) continue;
-        const h = Math.min(room, w * (0.6 + r() * 0.9));
-        const [x, z] = at(L / 2, 0.04);
-        screens.push({ x, y: b.h - 1.5 - h / 2, z, rot, w, h, kind: w > h * 1.45 ? 'wide' : w < h * 0.7 ? 'tall' : 'square', seed: r(), mode: 'paint' });
-        continue;
-      }
+      if (f.front === 'blank') continue;
       // (round the great square the walls belong to the boards, not to ladders and blade signs)
       const mx = (ax + bx) / 2, mz = (az + bz) / 2, grand = Math.abs(mx) < 75 && mz > -300 && mz < 260;
       if (f.front === 'home') {
@@ -144,17 +137,25 @@ export function signage(chunk: CityChunk): Signage {
           put('vsign', x, 5.7, z, rot, { sx: 0.72, sy: 2.4, variant: (r() * NEON_COUNT) | 0 });
         }
         if (r() < 0.4) {
-          const [x, z] = at(u0 + w * (0.25 + 0.2 * r()), 0.07);
+          const [x, z] = at(u0 + w * (0.25 + 0.2 * r()), 0.12);
           put('sign', x, 2.28, z, rot, { sx: Math.min(1.7, w * 0.6), sy: Math.min(0.57, w * 0.2), variant: WINDOW_FIRST + ((r() * WINDOW_COUNT) | 0) });
         }
         if (r() < 0.3) {
-          const [x, z] = at(um, 0.07);
+          // (in front of the goods on the sill)
+          const [x, z] = at(um, 0.25);
           put('sign', x, 0.92, z, rot, { sx: Math.min(2.8, w * 0.75), sy: Math.min(0.6, w * 0.16), variant: LETTER_FIRST + ((r() * LETTER_COUNT) | 0) });
         }
         u0 = u1;
       }
-      // ---- a billboard on legs over a low roof on an avenue
-      if (!grand && !billboard && f.road >= AVENUE && b.h >= 9 && b.h <= 26 && L >= 10 && r() < 0.07) {
+      // ---- great boards only where the city really has them
+      const zone = grand ? null : adZone((ax + bx) / 2, (az + bz) / 2);
+      if (zone?.kind === 'facade' && f.road >= AVENUE && L >= 9 && b.h >= 14) {
+        // screens let into the fronts that look onto the second square
+        const w = Math.min(L - 1.6, 9 + r() * 8), y0 = 7.5, h = Math.min(b.h - y0 - 1, w * (0.5 + r() * 0.6));
+        const [x, z] = at(L / 2, 0.22);
+        if (h > 3.5 && !buildingAt(x + nx * 0.5, z + nz * 0.5)) screens.push({ x, y: y0 + h / 2, z, rot, w, h, kind: w > h * 1.45 ? 'wide' : w < h * 0.7 ? 'tall' : 'square', seed: r(), mode: 'led' });
+      } else if (zone?.kind === 'approach' && !billboard && f.road && b.h >= 9 && b.h <= 26 && L >= 10 && r() < 0.3) {
+        // a printed board on its own steel frame over a low roof, facing the traffic
         billboard = true;
         const w = Math.min(L - 1.5, 8 + r() * 5), h = w * 0.5;
         const [x, z] = at(L / 2, -1.2);

@@ -705,7 +705,38 @@ export function cityGroundMaterial(layer: number): MeshToonMaterial {
           vec3 lean = kind == 6 ? vec3(0.0) : vec3(lie.x, 0.0, lie.y);
           normal = normalize(normal + (viewMatrix * vec4(lean, 0.0)).xyz * (1.0 - puddle) * (1.0 - smoothstep(20.0, 60.0, reach)));
         }
-        if (SNOW > 0.01) col = mix(col, ${SNOW_COL} * (0.8 + 0.3 * mottle), SNOW * (kind == 1 ? 0.55 : 0.9) * step(-0.5, vW.y));
+        if (SNOW > 0.01) {
+          // Snow does not wipe the city out: the roadway is ploughed to dark slush with the
+          // wheels' tracks through it and banks along the gutters; feet wear paths into the
+          // pavements; grass shows through here and there; only the rest lies deep.
+          float drift = vnoise(p * 0.21 + 3.0) * 0.65 + vnoise(p * 1.3) * 0.35;
+          vec3 white = ${SNOW_COL} * (0.82 + 0.26 * mottle);
+          float deep;
+          if (kind == 1 || kind == 2 || kind == 12) {
+            float a = abs(vRoad.y), halfW = vRoad.w;
+            // (where two streets cross their sheets lie in one another: there the snow must not depend on whose it is)
+            float clear_ = min(vEnds.x > 0.1 ? vRoad.x - vEnds.x : 999.0, vEnds.y > 0.1 ? vRoad.z - vRoad.x - vEnds.y : 999.0);
+            bool open_ = kind == 12 || clear_ < 0.5;
+            float tracks = open_ ? smoothstep(0.35, 0.6, vnoise(p * 0.45 + 17.0)) : band(abs(fract((vRoad.y + halfW) / 3.3) - 0.5), 0.14, 0.33);
+            float bank = open_ ? 0.0 : smoothstep(halfW - 1.5, halfW - 0.6, a);
+            deep = mix(0.42, 0.07, tracks) * smoothstep(0.25, 0.75, drift + 0.15);
+            deep = max(deep, bank * (0.45 + 0.45 * smoothstep(0.3, 0.6, drift)));
+            // (what is left between is wet, dirty slush, darker than dry asphalt's neighbours)
+            col = mix(col, vec3(0.085, 0.085, 0.095), 0.3 * SNOW * (1.0 - tracks));
+            white = mix(vec3(0.3, 0.3, 0.32), white, bank);
+          } else if (kind == 0 || kind == 5 || kind == 4) {
+            float trodden = smoothstep(0.5, 0.68, vnoise(p * 0.55 + 41.0) * 0.7 + vnoise(p * 2.6) * 0.3);
+            deep = 0.86 - 0.55 * trodden;
+            // the joints of the flags still show
+            vec2 joint = abs(fract(p / 1.6) - 0.5);
+            deep *= 1.0 - 0.35 * step(0.475, max(joint.x, joint.y)) * detail;
+          } else if (kind == 3 || kind == 8 || kind == 10) {
+            deep = 0.9 - 0.45 * smoothstep(0.62, 0.8, vnoise(p * 1.9 + 7.0)) * detail - 0.12 * smoothstep(0.55, 0.75, vnoise(p * 0.07));
+          } else {
+            deep = 0.72 + 0.2 * drift;
+          }
+          col = mix(col, white, SNOW * deep * step(-0.5, vW.y));
+        }
         diffuseColor.rgb = col;
         vec3 V = normalize(vW - cameraPosition);
         vec4 dw = districtW(p);

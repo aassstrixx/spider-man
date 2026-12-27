@@ -8,6 +8,7 @@ import type { Grapple } from '../traversal/Grapple';
 import { data } from './city/data';
 import { Flag, Kind, type Street } from './city/format';
 import { crossing } from './city/ground';
+import { Marks } from './city/roadbed';
 import { inSquare } from './city/square';
 import { LENGTHS, NEAR_CAR, vehicles, type Fleet, type VehicleName } from './vehicleModels';
 
@@ -353,6 +354,26 @@ export class Traffic {
       const d = Math.hypot(car.x - x, car.z - z);
       if (d < REACH + 30) fleet.draw(car.model, car.matrix, car.color, true, d < NEAR_CAR && y < 60);
     }
+  }
+
+  /** the cars now on the streets, for the checks */
+  out(): { x: number; z: number; yaw: number; v: number; length: number; surveyed: boolean }[] {
+    return this.cars.filter((c) => c.way).map((c) => ({ x: c.x, z: c.z, yaw: c.yaw, v: c.v, length: LENGTHS[c.model], surveyed: ((c.way!.edge.street.marks ?? 0) & Marks.Surveyed) !== 0 }));
+  }
+
+  /** pairs of cars standing in one another, for the checks */
+  overlaps(): [{ x: number; z: number }, { x: number; z: number }][] {
+    const list = this.cars.filter((c) => c.way), pairs: [{ x: number; z: number }, { x: number; z: number }][] = [];
+    for (let i = 0; i < list.length; i++) {
+      const a = list[i], hx = Math.sin(a.yaw), hz = Math.cos(a.yaw);
+      for (let j = i + 1; j < list.length; j++) {
+        const b = list[j], dx = b.x - a.x, dz = b.z - a.z;
+        if (Math.abs(dx) > 12 || Math.abs(dz) > 12) continue;
+        const ahead = Math.abs(dx * hx + dz * hz), aside = Math.abs(dx * hz - dz * hx), same = Math.abs(Math.cos(a.yaw - b.yaw));
+        if (aside < 1.6 && ahead < ((LENGTHS[a.model] + LENGTHS[b.model]) / 2) * (same > 0.9 ? 0.8 : 0.45)) pairs.push([a, b]);
+      }
+    }
+    return pairs;
   }
 
   /** how many are out, and how many moving, for the tests */
