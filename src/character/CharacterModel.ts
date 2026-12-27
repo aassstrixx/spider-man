@@ -5,6 +5,7 @@ import {
 } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js';
+import { heroPhoto } from '../render/heroPhoto';
 import { toonGradient } from '../fx/toon';
 import { GLSL_SKY, skyUniform } from '../world/sky';
 import heroUrl from '../assets/models/hero.glb?url';
@@ -122,6 +123,7 @@ function haloMaterial(uniforms: Record<string, { value: unknown }>): MeshBasicMa
         float inkPx = min(uView.y * 0.0021, near) * uInk;
         float edgePx = min(uView.y * 0.0024, near * 1.2) * mix(0.8, 1.2, smoothstep(5.0, 14.0, gl_Position.w));
         gl_Position.xy += haloDir * (inkPx + edgePx) * 2.0 / uView * gl_Position.w;
+        if (uInk < 0.5) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
       #endif`);
     s.fragmentShader = GLSL_SKY + 'uniform float uCamo;\n' + s.fragmentShader.replace('#include <opaque_fragment>', `
       if (uCamo > 0.3) discard;
@@ -407,8 +409,9 @@ export class Character {
         Object.assign(s.uniforms, this.uniforms, { uView: view, uDots: comic.dots, uSoak: soak, uFilm: comic.film, uSuit: { value: this.kind === 'hero' ? 1 : 0 } });
         s.vertexShader = 'varying vec3 vRest;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvRest = position;');
         s.fragmentShader = 'uniform vec3 uRim; uniform float uCamo; uniform float uTime; uniform float uFlash; uniform vec2 uView; uniform float uDots; uniform float uSoak; uniform float uFilm; uniform float uSuit; varying vec3 vRest;\n' + NOISE + CLOTH +
-          s.fragmentShader.replace('#include <opaque_fragment>', `
-            ${surface === 'glow' ? '' : `{${SHADING[surface]}}`}
+          s.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+            ${heroPhoto(surface)}`).replace('#include <opaque_fragment>', `
+            ${surface === 'glow' ? '' : `if (PHOTO < 0.5) {${SHADING[surface]}}`}
             outgoingLight = mix(outgoingLight, vec3(1.0, 0.96, 0.85), uFlash);
             if (uCamo > 0.001) {
               float band = sin(vRest.y * 70.0 - uTime * 7.0 + sin(vRest.x * 30.0 + uTime * 2.0) * 2.0);

@@ -3,6 +3,7 @@
 // sky.ts; what only the print pass needs is worked out here.
 import { Color } from 'three';
 import { sky } from '../world/sky';
+import { look } from './look';
 
 export interface Grade {
   exposure: number;
@@ -54,5 +55,29 @@ export function grade(): Grade {
   out.sun.copy(l.sun).multiplyScalar(l.sunI);
   out.sunAir = (0.00022 + 0.0009 * low + 0.00012 * night + 0.0016 * fog + 0.0005 * fall + 0.0003 * snow) * (1 - 0.82 * overcast);
   out.lampAir = night * (0.02 + 0.06 * fall + 0.1 * fog + 0.04 * snow);
+  if (look.photo) {
+    // one camera for every hour: exposure, then the filmic curve does the rest
+    out.exposure = (1.2 - 0.04 * night + 0.1 * overcast * day - 0.14 * low * (1 - overcast)) * (1 - 0.06 * storm);
+    out.contrast = 0.04 - 0.03 * fog;
+    out.lift = 0.012 * fog;
+    for (let k = 0; k < 3; k++) {
+      // a restrained split: cool shade and warm light under a low sun, neutral at noon
+      out.shade[k] = 1 + ([0.96, 1.0, 1.06][k] - 1) * (low + 0.4 * night + 0.5 * fall);
+      out.light[k] = 1 + ([1.05, 1.0, 0.93][k] - 1) * (low + 0.3 * night) - 0.02 * fall * (k === 0 ? 1 : 0);
+    }
+    out.deep.fill(0.0015 * night);
+    out.sat = (1.06 - 0.1 * overcast - 0.08 * fog - 0.04 * snow) * (1 - 0.05 * storm);
+    out.bloom *= 0.8;
+    out.lampAir *= 0.75;
+    out.sunAir *= 0.4;
+  }
+  if (!look.grading) {
+    out.exposure = look.photo ? 1.1 : 1;
+    out.contrast = out.lift = 0;
+    out.shade.fill(1);
+    out.light.fill(1);
+    out.deep.fill(0);
+    out.sat = 1;
+  }
   return out;
 }

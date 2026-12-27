@@ -12,6 +12,7 @@ import { placeName } from '../world/layout';
 import { prepareLandmarks } from '../world/city/landmarks';
 import { loadCity } from '../world/city/data';
 import { Character, loadCharacters, comic } from '../character/CharacterModel';
+import { look, publishLook, setStyle } from '../render/look';
 import { PlayerController } from '../character/PlayerController';
 import { CameraController } from '../camera/CameraController';
 import { CombatSystem } from '../combat/CombatSystem';
@@ -161,13 +162,20 @@ export class Game {
     const s = this.settings.data;
     this.audio.setVolumes(s.sfx, s.music);
     this.applyQuality(s.quality);
-    const print = s.comic === 'off' ? 0 : s.comic === 'light' ? 0.55 : 1;
-    this.post.uniforms.uComic.value = print;
+    setStyle(s.comic);
+    this.applyLook();
+  }
+
+  /** hand the switches of the look to whatever draws outside the post pass */
+  applyLook() {
+    publishLook();
+    const { ink, halftone, cel, offset } = look;
+    this.post.uniforms.uComic.value = Math.max(ink, halftone, cel, offset);
     // characters draw their own lines and dots; the screen-wide pass adds a hairline
     // around them, so their own line is drawn thinner to match
-    comic.ink.value = print * 0.62;
-    comic.dots.value = print * 0.6;
-    comic.film.value = print;
+    comic.ink.value = ink * 0.62;
+    comic.dots.value = halftone * 0.6;
+    comic.film.value = offset;
   }
 
   private quality: Quality | null = null;
@@ -393,7 +401,7 @@ export class Game {
   private edgeClock = 0;
 
   private jolt(amount: number) {
-    if (this.settings.data.comic !== 'off') this.post.uniforms.uJolt.value = amount;
+    if (look.offset > 0) this.post.uniforms.uJolt.value = amount;
   }
 
   /** how far to the right of the view a point lies, -1..1 */

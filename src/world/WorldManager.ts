@@ -73,6 +73,8 @@ export class WorldManager {
   private styles = propStyles();
   private facade = facadeMaterial(true);
   private propMat = partMaterial();
+  /** cars are painted and glossy where street furniture is not */
+  private carMat = partMaterial('paint');
   private signMat: MeshBasicMaterial;
   private plane = signPlane();
   private ground = [0, 1, 2, 3, 4].map((layer) => cityGroundMaterial(layer));
@@ -97,7 +99,7 @@ export class WorldManager {
       s.vertexShader = 'attribute vec4 aCell;\n' + s.vertexShader.replace('#include <uv_vertex>', '#include <uv_vertex>\n#ifdef USE_MAP\n  vMapUv = aCell.xy + uv * aCell.zw;\n#endif');
     };
     this.solids = new Solids(physics);
-    this.fleet = new Fleet(scene, this.propMat);
+    this.fleet = new Fleet(scene, this.carMat);
     // (what a line takes hold of, on a parked car)
     this.styles.car = { geometry: vehicles.sedan.near.body, shadow: true };
     this.styles.van = { geometry: vehicles.van.near.body, shadow: true };

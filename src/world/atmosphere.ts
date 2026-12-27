@@ -46,6 +46,19 @@ ShaderChunk.fog_fragment = /* glsl */`
     // cool night air, a little warmer towards the last of the dusk
     float t = duskward(ray);
     vec3 haze = mix(hazeColor(fw), horizonColor(fw), t * t * 0.45);
+    if (PHOTO > 0.5) {
+      // clear air: things pale and cool evenly with distance, sooner in weather
+      vec3 air = mix(hazeColor(fw), horizonColor(fw), 0.35 + 0.4 * t * t);
+      float thickness = (0.00017 + 0.00029 * FALL + 0.00012 * SNOW) * mix(1.0, 0.5, smoothstep(40.0, 320.0, up));
+      gl_FragColor.rgb = mix(gl_FragColor.rgb, air, 1.0 - exp(-max(dist - 40.0, 0.0) * thickness));
+      if (FOGGY > 0.01) {
+        float murk = (1.0 - exp(-max(dist - 14.0, 0.0) * 0.0085)) * FOGGY * mix(1.0, 0.45, smoothstep(40.0, 260.0, up));
+        gl_FragColor.rgb = mix(gl_FragColor.rgb, uSky[18] + haze * 0.25, murk);
+      }
+      float end = smoothstep(ff * 0.6, ff * 1.5, dist);
+      vec3 beyond = skyGradient(normalize(vec3(ray.x, max(ray.y, 0.0) * 0.5 + 0.035, ray.z)), cameraPosition.xz);
+      gl_FragColor.rgb = mix(gl_FragColor.rgb, beyond * 0.95, end * 0.85);
+    } else {
     // looking down from height the air is clear; haze gathers along level lines of sight
     float level = 1.0 - smoothstep(0.1, 0.65, abs(ray.y));
     float mid = smoothstep(fn + 120.0, ff * 0.55, dist) * 0.55 * mix(1.0, 0.65, smoothstep(30.0, 190.0, up)) * (0.45 + 0.55 * level);
@@ -62,6 +75,7 @@ ShaderChunk.fog_fragment = /* glsl */`
     float far = smoothstep(ff * 0.5, ff * 1.45, dist);
     vec3 behind = skyGradient(normalize(vec3(ray.x, max(ray.y, 0.0) * 0.5 + 0.035, ray.z)), cameraPosition.xz);
     gl_FragColor.rgb = mix(gl_FragColor.rgb, behind * 0.9, far * 0.8);
+    }
   }
 #endif
 `;
