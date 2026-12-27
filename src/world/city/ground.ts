@@ -247,8 +247,22 @@ export function crossing(s: Street): [number, number] {
   }) as [number, number];
 }
 
-/** the streets and paths filed under one chunk */
-export function streetSheets(chunk: CityChunk, roads: Sheet, paths: Sheet, skip: (x: number, z: number) => boolean) {
+/** one ribbon of street or path as it is to be drawn */
+export interface Drawn {
+  street: Street;
+  kind: 'road' | 'highway' | 'path';
+  points: P[];
+  width: number;
+  /** how far the ribbon's middle lies to the right of the line */
+  shift: number;
+  /** painted over roadway the survey has already given */
+  surveyed: boolean;
+  surface: Surface;
+}
+
+/** what of a chunk's streets and paths is laid on the ground */
+export function drawnStreets(chunk: CityChunk, skip: (x: number, z: number) => boolean = () => false): Drawn[] {
+  const out: Drawn[] = [];
   for (const s of chunk.streets) {
     if (s.points.length < 2) continue;
     const mid = s.points[s.points.length >> 1];
@@ -261,12 +275,24 @@ export function streetSheets(chunk: CityChunk, roads: Sheet, paths: Sheet, skip:
       // (a plaza closed to traffic has no lanes to paint)
       if (marks & Marks.Closed) continue;
       // over surveyed roadway only the inner part is drawn, for its paint
-      const surveyed = !highway && marks & Marks.Surveyed;
-      const flags = (s.flags & 15) | (surveyed ? 64 : 0) | (marks & Marks.BusLane ? 128 : 0);
-      roads.ribbon(s.points, s.width, 0, [highway ? Surface.Highway : Surface.Road, s.lanes, flags, s.park], highway ? [0, 0] : crossing(s), surveyed ? 0.45 : 0, s.shift ?? 0);
+      const surveyed = !highway && (marks & Marks.Surveyed) !== 0;
+      out.push({ street: s, kind: highway ? 'highway' : 'road', points: s.points, width: s.width - (surveyed ? 0.9 : 0), shift: s.shift ?? 0, surveyed, surface: highway ? Surface.Highway : Surface.Road });
     } else {
-      const kind = s.kind === Kind.Boardwalk ? Surface.Boards : s.kind === Kind.Alley || s.kind === Kind.Driveway ? Surface.Highway : Surface.Path;
-      paths.ribbon(s.points, s.width, 0, [kind, 1, 4, 0]);
+      const surface = s.kind === Kind.Boardwalk ? Surface.Boards : s.kind === Kind.Alley || s.kind === Kind.Driveway ? Surface.Highway : Surface.Path;
+      out.push({ street: s, kind: 'path', points: s.points, width: s.width, shift: 0, surveyed: false, surface });
+    }
+  }
+  return out;
+}
+
+/** the streets and paths filed under one chunk */
+export function streetSheets(chunk: CityChunk, roads: Sheet, paths: Sheet, skip: (x: number, z: number) => boolean) {
+  for (const d of drawnStreets(chunk, skip)) {
+    const s = d.street;
+    if (d.kind === 'path') paths.ribbon(d.points, d.width, 0, [d.surface, 1, 4, 0]);
+    else {
+      const flags = (s.flags & 15) | (d.surveyed ? 64 : 0) | ((s.marks ?? 0) & Marks.BusLane ? 128 : 0);
+      roads.ribbon(d.points, d.surveyed ? d.width + 0.9 : d.width, 0, [d.surface, s.lanes, flags, s.park], d.kind === 'highway' ? [0, 0] : crossing(s), d.surveyed ? 0.45 : 0, d.shift);
     }
   }
 }
