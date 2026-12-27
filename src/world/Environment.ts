@@ -114,7 +114,12 @@ const SKY_FRAGMENT = `
     float low = 1.0 - smoothstep(120.0, 420.0, cameraPosition.y);
     col = mix(col, mix(col, glowH * 0.86, 0.55), step(d.y, ridge(d, 5.0, 0.026, 0.05, 1.0)) * low);
     col = mix(col, glowH * mix(0.8, 0.68, NIGHT), step(d.y, ridge(d, 9.0, 0.012, 0.032, 7.0)) * low);
-    col = mix(col, glowH * mix(0.8, 0.55, NIGHT), 1.0 - smoothstep(-0.12, 0.004, d.y));
+    // (at night the far water and streets fade into the sky's own low colour, so seen
+    // from height the dome past the edge of the drawn world has to be that colour
+    // too, or the lamps beyond stand on a band cut off by a straight line)
+    vec3 under = mix(glowH * mix(0.8, 0.55, NIGHT), skyGradient(normalize(vec3(d.x, 0.035, d.z)), cameraPosition.xz) * 0.93,
+      smoothstep(0.55, 0.95, NIGHT) * PHOTO * smoothstep(120.0, 420.0, cameraPosition.y));
+    col = mix(col, under, 1.0 - smoothstep(-0.12, 0.004, d.y));
     col = mix(col, uSky[18], FOGGY * (1.0 - smoothstep(0.02, 0.55, d.y)));
     // only the sun or moon itself shines enough to bloom, not the painted clouds
     gl_FragColor = vec4(col, disc * (1.0 - OVERCAST) * (1.0 - FOGGY));

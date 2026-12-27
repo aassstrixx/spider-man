@@ -62,7 +62,7 @@ function streets(out: Lights) {
   const r = rng(4177);
   for (const chunk of data.chunks) {
     // (the lamps were changed to LED in two batches, warm and whiter)
-    const lamp = r() < 0.45 ? LED : WARM;
+    const lamp = r() < 0.28 ? LED : WARM;
     for (const s of chunk.streets) {
       if (s.kind === Kind.Path || s.kind === Kind.Steps) {
         // the park's own post-top lamps: small dots in the dark
@@ -71,9 +71,9 @@ function streets(out: Lights) {
       }
       const major = s.kind === Kind.Highway || s.kind === Kind.Ramp || s.lanes >= 3;
       const half = s.width / 2 + 0.8, shift = s.shift ?? 0;
-      along(s.points, major ? 22 : 30, 6 + r() * 14, (x, z, tx, tz, n) => {
+      along(s.points, major ? 17 : 23, 6 + r() * 14, (x, z, tx, tz, n) => {
         const v = (n % 2 ? half : -half) + shift;
-        out.add(x - tz * v, 8, z + tx * v, major && s.kind === Kind.Highway ? SODIUM : lamp, What.Lamp, major ? 1.7 : 1.25, r(), 0.75 + 0.5 * r());
+        out.add(x - tz * v, 8, z + tx * v, major && s.kind === Kind.Highway ? SODIUM : lamp, What.Lamp, major ? 1.8 : 1.35, r(), 0.95 + 0.6 * r());
       });
       // head and tail lights: they run the way the traffic does
       if (!major || s.kind === Kind.Path) continue;
@@ -200,7 +200,9 @@ const POINTS_VERTEX = `
     float air = exp(-dist * 0.00012 * (1.0 + 7.0 * FOGGY + 1.6 * FALL + 1.6 * SNOW));
     float night = smoothstep(0.55, 0.95, NIGHT);
     float twinkle = 0.88 + 0.12 * sin(uTime * 2.3 + phase * 71.0);
-    // (far off many lamps share a pixel: each gives less, or they burn into a slab)
+    // (far off many lamps share a pixel: each gives less, or they burn into a slab;
+    // and the furthest towns sink into the haze)
+    air *= 1.0 - 0.72 * smoothstep(4500.0, 12000.0, dist);
     // (the animated style keeps its own quiet blue night: the lamps are turned down)
     vColor = col * show * night * air * twinkle * clamp(1300.0 / dist, 0.3, 1.1) * (1.0 - 0.55 * PAINTED);
     vec4 mv = viewMatrix * vec4(p, 1.0);
