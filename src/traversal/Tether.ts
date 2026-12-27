@@ -61,11 +61,27 @@ export interface Search {
   wide?: boolean;
   /** nothing found yet: any long line will do, flatter or back over the shoulder */
   desperate?: boolean;
+  /** how long a line suits the moment */
+  length?: number;
   /** every usable spot is added here with its score, best not necessarily first */
   list?: { hit: Hit; score: number }[];
 }
 
 const DOWN = new Vector3(0, -1, 0);
+
+/**
+ * The length of line that suits the moment, always a long one: a little shorter for
+ * tight turns, low flight and narrow streets, longer high up, at speed and along
+ * wide avenues. `height` is what is clear underfoot, `width` the room across the
+ * way, `turn` how far (radians) the player is steering off the present course.
+ */
+export function lineFor(speed: number, height: number, width: number, turn: number, diving: boolean): number {
+  let length = EASY_SWING + 0.4 * (clamp(speed, 8, 55) - 27) + 0.3 * (clamp(height, 4, 75) - 20);
+  length *= clamp(width / 36, 0.85, 1.15);
+  length *= 1 - 0.2 * clamp((turn - 0.3) / 0.9, 0, 1);
+  if (diving) length *= 1.15;
+  return clamp(length, MIN_SWING + 6, 70);
+}
 
 /** height of the highest surface below a point, or null when the point is inside a building */
 export function floorBelow(physics: Physics, at: Vector3): number | null {
@@ -95,7 +111,8 @@ export function findAnchor(physics: Physics, from: Vector3, heading: Vector3, ai
     // (the pendulum must lie ahead: a line thrown back over the shoulder drags the wrong way)
     if (ahead < -0.3 * h.distance && !search.desperate) return false;
     // (well up and not far out to the side: an arc that runs on down the street)
-    let score = bonus - Math.abs(h.distance - EASY_SWING) * 0.03 + Math.min(rise, 40) * 0.035 - Math.max(0, rise - 56) * 0.025 + clamp(ahead / 16, -1.3, 1)
+    const want = search.length ?? EASY_SWING;
+    let score = bonus - Math.abs(h.distance - want) * 0.03 + Math.min(rise, 40) * 0.035 - Math.max(0, rise - 56) * 0.025 + clamp(ahead / 16, -1.3, 1)
       - Math.max(0, Math.abs(across) - rise * 0.45) * 0.05;
     if (search.side && Math.sign(across) === search.side && Math.abs(across) > 3) score += 0.45;
     search.list?.push({ hit: h, score });

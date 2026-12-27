@@ -14,6 +14,7 @@ export interface Pose {
   /** planted ankle / wrist positions in model space (x outward); they override the directions */
   kL?: Vec3; kR?: Vec3; hL?: Vec3; hR?: Vec3;
   yL?: number; yR?: number; // planted foot turned out
+  splay?: number; // knees of planted legs pushed apart
   pL?: number; pR?: number; // foot pitch (>0 toes down)
   gL?: number; gR?: number; // finger curl: 0 flat, 0.3 relaxed, 1.4 fist
   oL?: number; oR?: number; // finger spread
@@ -78,7 +79,7 @@ function legJoints(tu: Vector3, tl: Vector3, s: number, thigh: Vector3, shin: Ve
   const out = clampTo(wanted.x * s, -0.45, 0.82);
   let sag = Math.atan2(wanted.z, -wanted.y);
   if (sag < -2.4) sag += Math.PI * 2;
-  sag = clampTo(sag, -0.86, 2.2);
+  sag = clampTo(sag, -0.86, 2.45);
   const reach = Math.sqrt(1 - out * out);
   const t = new Vector3(out * s, -Math.cos(sag) * reach, Math.sin(sag) * reach);
   // where the kneecap faces with no roll of the hip
@@ -184,7 +185,7 @@ export function solvePose(p: Pose): { q: Record<string, Quaternion>; hips: Vecto
       // knees point where the toes do, and ride up when the leg is thrown forward
       // bent right over (crawling), they drop toward the surface and splay a little
       const over = clampTo((Y.clone().applyQuaternion(q.hips).angleTo(Y) - 0.7) / 0.5, 0, 1);
-      const pole = new Vector3(0.06 * s, 0.55, 1).lerp(new Vector3(0.45 * s, -1, 0.5), over).applyQuaternion(yaw);
+      const pole = new Vector3((0.06 + (p.splay ?? 0)) * s, 0.55, 1).lerp(new Vector3(0.45 * s, -1, 0.5), over).applyQuaternion(yaw);
       const k = twoBone(root, v(side(plant, s)), pole, tu.length(), tl.length());
       const leg = legJoints(tu, tl, s, k.mid.clone().sub(root).applyQuaternion(toHips), k.end.clone().sub(k.mid).applyQuaternion(toHips));
       q[`thigh${S}`].copy(leg.thigh);
@@ -219,7 +220,7 @@ export function solvePose(p: Pose): { q: Record<string, Quaternion>; hips: Vecto
 
 // ---------------------------------------------------------------- key splines
 const VEC = ['root', 'hips', 'spine', 'chest', 'neck', 'head', 'aL', 'fL', 'aR', 'fR', 'tL', 'sL', 'tR', 'sR', 'kL', 'kR', 'hL', 'hR'] as const;
-const NUM = { pL: 0, pR: 0, gL: 0.3, gR: 0.3, oL: 0.15, oR: 0.15, yL: 0.08, yR: 0.08, roll: 0 } as const;
+const NUM = { pL: 0, pR: 0, gL: 0.3, gR: 0.3, oL: 0.15, oR: 0.15, yL: 0.08, yR: 0.08, roll: 0, splay: 0 } as const;
 type VecName = (typeof VEC)[number];
 type NumName = keyof typeof NUM;
 
@@ -302,7 +303,7 @@ export function lerpPose(a: Pose, b: Pose, t: number): Pose {
 // ---------------------------------------------------------------- baking
 /** how long each part trails behind the hips, in seconds */
 const LAG: [readonly (VecName | NumName)[], number][] = [
-  [['root', 'hips', 'roll', 'tL', 'sL', 'tR', 'sR', 'kL', 'kR', 'pL', 'pR', 'yL', 'yR'], 0],
+  [['root', 'hips', 'roll', 'tL', 'sL', 'tR', 'sR', 'kL', 'kR', 'pL', 'pR', 'yL', 'yR', 'splay'], 0],
   [['spine'], 0.008], [['chest'], 0.018], [['neck'], 0.034], [['head'], 0.05],
   [['aL', 'aR', 'hL', 'hR'], 0.014], [['fL', 'fR'], 0.042], [['gL', 'gR', 'oL', 'oR'], 0.075],
 ];
