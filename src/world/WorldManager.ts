@@ -31,6 +31,7 @@ import type { Signal } from './city/dress';
 import { BOUNDARY, districtAt, inPark, playEdge, type Box, type City, type Prop, type PropKind, type Spot } from './layout';
 import { cityGroundMaterial, facadeMaterial, partMaterial, Surface, waterMaterial, worldUniforms } from './materials';
 import { propStyles, signPlane } from './props';
+import { NightLights } from './nightLights';
 import { bulbs, lampCones } from './scenery';
 import { buildScreens } from './screens';
 import { bakeSunShade } from './sunShade';
@@ -138,6 +139,7 @@ export class WorldManager {
   private lenses = new InstancedMesh(new CircleGeometry(0.108, 10).rotateY(Math.PI / 2), new MeshBasicMaterial(), 640);
 
   readonly harbour: Harbour;
+  private nightLights!: NightLights;
 
   constructor(private scene: Scene, private physics: Physics) {
     this.signMat = new MeshBasicMaterial({ map: signAtlas(), color: new Color(1.08, 1.08, 1.08), side: DoubleSide, alphaTest: 0.35 });
@@ -330,6 +332,8 @@ export class WorldManager {
       this.grapple.addMesh(mesh);
     }
     this.scene.add(bulbs(lights, 0.2, '#ffe0b0', 2.8));
+    this.nightLights = new NightLights(lights);
+    this.scene.add(this.nightLights.group);
   }
 
   /** lit boards on the walls round the square */
@@ -632,6 +636,7 @@ export class WorldManager {
     this.stream(focus, 1);
     const k = this.detailRadius / 260;
     const view = this.detailRadius < 200 ? VIEW.low : this.detailRadius < 300 ? VIEW.medium : VIEW.high;
+    this.nightLights.update(focus, view, worldUniforms.uNight.value);
     for (const t of this.tiles) {
       const d = away(focus.x, focus.z, t.x, t.z, TILE / 2);
       for (const mesh of t.meshes) mesh.visible = d < view;

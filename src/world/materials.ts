@@ -191,7 +191,7 @@ export function facadeMaterial(merged = false): MeshToonMaterial {
           roof = mix(roof, base * 0.14 + vec3(0.036, 0.034, 0.038), 1.0 - smoothstep(0.5, 0.6, edge));
           roof = mix(roof, ${SNOW_COL}, SNOW * smoothstep(0.1, 0.55, vnoise(q * 0.3 + seed * 3.0) + SNOW * 0.4));
           toonRoof(roof, edge, seed);
-          diffuseColor.rgb = roof * (1.0 - 0.45 * band(edge, 0.56, 0.75));
+          diffuseColor.rgb = roof * (1.0 - 0.45 * band(edge, 0.56, 0.75)) * mix(1.0, mix(0.85, 0.45, smoothstep(60.0, 700.0, distance(cameraPosition, vWorld))), smoothstep(0.6, 1.0, NIGHT) * PHOTO);
         } else {
           float h = vLocal.y + vSize.y * 0.5;
           float wy = vBase + h;                       // height above the street
@@ -325,18 +325,21 @@ export function facadeMaterial(merged = false): MeshToonMaterial {
           float lit, chance;
           vec3 lampCol;
           if (homes) {
-            chance = 0.23 * habit;
+            chance = 0.34 * habit * HOMES;
             // neighbouring windows often belong to one flat
             float flat_ = h21(vec2(floor((id.x + floor(seed * 3.0)) / 2.0), id.y) + seed * 7.0);
             lit = max(step(1.0 - chance * 0.6, rnd), step(1.0 - chance * 0.5, flat_) * step(0.2, rnd));
             float tone = h21(id.yx + seed * 5.0 + face);
             lampCol = tone < 0.4 ? vec3(1.0, 0.54, 0.2) : tone < 0.7 ? vec3(1.0, 0.68, 0.36) : tone < 0.92 ? vec3(1.0, 0.82, 0.6) : vec3(0.7, 0.82, 1.0);
           } else {
-            chance = 0.2 * habit;
+            chance = 0.3 * habit * OFFICES;
             float floorOn = step(1.0 - chance * 0.85, h21(vec2(id.y, seed * 41.0 + face * 0.1)));
             float run = step(0.3, h21(vec2(floor((id.x + floor(h21(vec2(id.y, seed)) * 5.0)) / 5.0), id.y + seed * 13.0)));
-            lit = max(floorOn * run, step(0.955, rnd));
-            lampCol = kind < 0.5 ? vec3(0.95, 0.93, 0.84) : kind < 0.8 ? vec3(0.76, 0.87, 1.0) : vec3(1.0, 0.78, 0.5);
+            lit = max(floorOn * run, step(1.0 - 0.05 * OFFICES, rnd));
+            // fluorescent and LED white, mostly on the cool side; a tenant here
+            // and there has warmer tubes
+            lampCol = h21(vec2(id.y, seed * 67.0)) > 0.9 ? vec3(1.0, 0.74, 0.44)
+              : kind < 0.42 ? vec3(0.84, 0.92, 1.0) : kind < 0.72 ? vec3(0.62, 0.78, 1.0) : kind < 0.88 ? vec3(0.96, 0.95, 0.9) : vec3(1.0, 0.76, 0.46);
           }
 
           // (the animated style's night: most windows cyan, a few crimson)
@@ -443,7 +446,31 @@ export function facadeMaterial(merged = false): MeshToonMaterial {
             if (style == 15) cover *= step(mod(id.x, 4.0), 2.5);
             float blur = smoothstep(0.16 - 0.11 * PAINTED, 0.55 - 0.33 * PAINTED, max(fw.x, fw.y));
             float share = mix(lit, chance, blur);
-            vec3 farGlow = mix(reflection * 0.95, lampCol * mix(0.9, 0.5, PHOTO) * mix(0.12, 1.0, mix(NIGHT, smoothstep(0.3, 1.0, NIGHT), PHOTO)) + reflection * 0.8 * (1.0 - NIGHT), share);
+            // at night a far tower is not an even grey: windows are gathered into
+            // blocks a few pixels across, each lit or dark as a whole
+            float m = max(fw.x, fw.y);
+            float level = max(log2(max(m, 1e-4) / 0.55), 0.0);
+            float dusk_ = mix(NIGHT, smoothstep(0.3, 1.0, NIGHT), PHOTO);
+            float spark = share, power_ = 1.0;
+            if (level > 0.0) {
+              float part = homes ? chance * 0.9 : chance * 0.66 + 0.05 * OFFICES;
+              float two = 0.0, bright = 0.0;
+              for (int k = 0; k < 2; k++) {
+                float n = exp2(floor(level) + float(k));
+                vec2 block = floor(vec2(g.x / (n * (homes ? 1.0 : 1.7)), g.y / n));
+                float h_ = h21(block + seed * 71.0 + face + n);
+                float w = k == 0 ? 1.0 - smoothstep(0.55, 1.0, fract(level)) : smoothstep(0.55, 1.0, fract(level));
+                two += w * step(1.0 - part, h_);
+                bright += w * (0.55 + 0.7 * h21(block + 3.0 + n));
+              }
+              float on_ = smoothstep(0.0, 1.0, level);
+              spark = mix(share, two, on_ * dusk_);
+              power_ = mix(1.0, bright, on_ * dusk_);
+            }
+            share = spark;
+            // (the exposure a camera takes for a city at night: far windows stay bright points)
+            float carry = 1.0 + 0.4 * smoothstep(120.0, 800.0, distance(cameraPosition, vWorld)) * NIGHT;
+            vec3 farGlow = mix(reflection * 0.95, lampCol * power_ * carry * mix(0.9, 0.62, PHOTO) * mix(0.12, 1.0, dusk_) + reflection * 0.8 * (1.0 - NIGHT), share);
             vec3 farWall = wall * (1.0 + 0.16 * (step(0.12, fract(g.y)) - 0.88) * (1.0 - blur));
             // (the standing piers between bays, box filtered, and the crown and base of the block)
             float pilaster = pulse(g.x / 3.0, 0.0, 0.11, fw.x / 3.0 + 1e-3);
@@ -453,9 +480,6 @@ export function facadeMaterial(merged = false): MeshToonMaterial {
             farWall = mix(farWall, trim, crown * 0.75);
             cover *= 1.0 - crown;
             farWall *= 1.0 - 0.2 * (1.0 - smoothstep(5.5, 7.0, h)) * step(12.0, vSize.y);
-            // whole floors of an office are lit or dark together
-            float storey = step(0.62, h21(vec2(floor(g.y), seed * 41.0 + face * 0.1)));
-            share = mix(share, curtainWall ? storey * 0.55 : share, smoothstep(0.3, 0.7, max(fw.x, fw.y)));
             // (painted: a few floors and bays at a time take one tone, so blocks read as shapes)
             farWall *= 1.0 + PAINTED * 0.5 * (h21(vec2(floor(g.y / 5.0), floor(g.x / 7.0) + seed * 31.0)) - 0.5);
             col = mix(col, mix(farWall, pane, cover), far);
@@ -513,18 +537,63 @@ export function facadeMaterial(merged = false): MeshToonMaterial {
             glow += vec3(1.0, 0.7, 0.4) * scallop * fascia * (1.0 - shutter) * 0.14 * NIGHT;
           }
 
+          // the lobby of a glass tower: two storeys of white light behind the glass,
+          // the brightest thing at its foot
+          if (vBase < 0.5 && wy < 8.2 && vSize.y > 42.0 && curtainWall && !homeFront && !bare) {
+            float open = band(wy, 0.25, 7.6) * step(0.5, u) * step(u, width - 0.5);
+            float mull = max(band(fract(u / 2.6), 0.0, 0.035), band(wy, 4.1, 4.3));
+            float pier = band(fract(u / 10.4), 0.0, 0.085);
+            vec3 d = vec3(dot(V, T), V.y, max(-dot(V, N), 0.08));
+            vec3 warmth = h21(vec2(seed, 83.0)) < 0.65 ? vec3(1.0, 0.82, 0.6) : vec3(0.78, 0.87, 1.0);
+            // the hall behind: a bright ceiling with its downlights, a lit back wall
+            // beyond columns, a mezzanine and a desk, seen with the eye's own shift
+            float bayW = 5.2;
+            vec2 at = vec2(u, wy) + d.xy * (6.0 / d.z);                       // on the back wall
+            vec2 near_ = vec2(u, wy) + d.xy * (2.4 / d.z);                    // the row of columns
+            vec3 hall = warmth * (0.035 + 0.17 * smoothstep(1.0, 7.5, at.y));
+            hall *= 0.45 + 0.55 * step(0.35, h21(vec2(floor(at.x / 2.6), seed)));   // panels of the wall
+            hall *= 1.0 - 0.3 * step(0.5, fract(at.x / 0.65)) * step(at.y, 3.7);   // slats
+            hall = mix(hall, warmth * 0.012, band(fract(at.x / 7.8), 0.62, 0.86) * band(at.y, 0.0, 2.6));   // lift doors
+            hall = mix(hall, warmth * 0.02, band(at.y, 3.7, 4.05));
+            hall += warmth * 0.45 * band(at.y, 4.05, 4.16);   // the lit edge of the mezzanine
+            hall += warmth * 0.9 * band(fract(at.x / 2.6), 0.42, 0.56) * band(at.y, 6.9, 7.1);
+            hall = mix(hall, warmth * 0.03, band(fract(at.x / 10.4), 0.3, 0.55) * band(at.y, 0.0, 1.1));
+            hall *= 1.0 - 0.8 * band(fract(near_.x / bayW), 0.0, 0.11);
+            float floor_ = smoothstep(0.6, 0.25, at.y);
+            hall = mix(hall, warmth * 0.12, floor_);
+            col = mix(col, vec3(0.012, 0.015, 0.022) + wall * pier * 0.6, open * NIGHT);
+            glow = mix(glow, hall * (1.0 - max(mull, pier) * 0.92) * (1.0 - 0.65 * PAINTED), open * smoothstep(0.3, 1.0, NIGHT));
+          }
+
           // architectural floodlighting: warm white lamps along the foot of a crown,
-          // each throwing its own scallop that fades as it climbs the stone
-          if (floodlit) {
+          // each throwing its own scallop that fades as it climbs the stone; old
+          // stone setbacks are washed the same way. Most go out in the small hours.
+          float lightsUp = NIGHT * (1.0 - 0.85 * SMALLHOURS);
+          bool stone = style == 1 || style == 12 || style == 13;
+          if (floodlit || (stone && vBase > 28.0 && h21(vec2(seed, 79.0)) < 0.4)) {
             float scallop = 0.62 + 0.38 * pow(abs(cos(u * 0.62)), 2.0);
-            float reach = 0.8 * exp(-h / 5.5) * scallop + 0.14 * exp(-h / 28.0);
-            glow += vec3(1.0, 0.8, 0.55) * (col * 0.85 + 0.012) * reach * (1.0 - glass * 0.7) * NIGHT;
+            float reach = 1.2 * exp(-h / 7.0) * scallop + 0.2 * exp(-h / 30.0);
+            glow += vec3(1.0, 0.76, 0.48) * (col * 0.95 + 0.02) * reach * (1.0 - glass * 0.7) * lightsUp;
+          }
+          // a whole shaft lit white (the great art deco tower)
+          if ((form & 32) != 0) glow += vec3(1.0, 0.95, 0.88) * (col * 1.15 + 0.06) * (1.0 - 0.45 * glass) * (0.7 + 0.3 * exp(-h / 12.0)) * lightsUp;
+          // a few tall towers, and only a few, wear colour under their parapet
+          if (!homes && vBase + vSize.y > 90.0 && vSize.y > 12.0 && h21(vec2(seed, 71.0)) < 0.1) {
+            float pick = h21(vec2(seed, 73.0));
+            vec3 hue = pick < 0.45 ? vec3(1.0, 0.78, 0.5) : pick < 0.68 ? vec3(0.45, 0.66, 1.0) : pick < 0.84 ? vec3(1.0, 0.52, 0.1)
+              : pick < 0.93 ? vec3(0.08, 0.9, 0.45) : vec3(0.8, 0.22, 0.8);
+            float top_ = smoothstep(vSize.y - 8.5, vSize.y - 7.0, h);
+            float climb = 1.0 - 0.7 * smoothstep(vSize.y - 7.0, vSize.y, h);
+            float fins = mix(0.82, 0.55 + 0.45 * band(fract(u / 2.6), 0.2, 0.8), fine);
+            glow = glow * (1.0 - 0.5 * top_ * lightsUp) + hue * (col * 0.7 + 0.07) * top_ * climb * fins * lightsUp;
           }
           col *= mix(mix(0.7, 0.86, PHOTO), 1.0, clamp(wy / 10.0, 0.0, 1.0));
           col *= 1.0 - 0.16 * smoothstep(vSize.y - 2.6, vSize.y - 0.4, h);
           toonFacade(col, glow, N, u, h, wy, width, seed, face, g, cols, first, cell.y, lampCol, fine);
           // the street lamps light the lower storeys
           glow += streetColor(dw) * col * 0.42 * exp(-max(wy - 3.0, 0.0) / 9.0) * (1.0 - glass) * NIGHT;
+          // at night a wall away from any lamp is all but black, more so far off
+          col *= mix(1.0, mix(0.82, 0.4, smoothstep(60.0, 700.0, distance(cameraPosition, vWorld))), smoothstep(0.6, 1.0, NIGHT) * PHOTO);
           diffuseColor.rgb = col;
           // glass takes a sharp glint of the sun, stone and brick do not
           gRough = mix(clamp(relief.z + 0.1, 0.4, 0.95), 0.12, glass * (1.0 - frames));
@@ -753,8 +822,16 @@ export function cityGroundMaterial(layer: number): MeshToonMaterial {
           glow += groundMirror(envCity(R, p), vW, V, R, fres, puddle, wet, wet * (0.02 + 0.5 * puddle + 0.14 * uRain)) * (1.0 - SNOW * 0.9) * WETLOOK;
           glow += vec3(0.05, 0.065, 0.11) * ring.z * puddle * (1.0 - 0.7 * PHOTO);   // (a bright crest reads as a printed ring)
         }
-        vec3 lampTint = mix(vec3(1.0, 0.74, 0.46), streetColor(dw), 0.2);
-        glow += lampTint * (col * 1.5 + 0.02 + 0.05 * uRain) * lampPool * uNight;
+        // the city's lamps are LEDs of two vintages: warm, and whiter from the first years
+        vec3 lampTint = mix(mix(vec3(1.0, 0.68, 0.38), vec3(1.0, 0.86, 0.66), step(0.55, h21(floor(p / 260.0)))), streetColor(dw), 0.12);
+        glow += lampTint * (col * 2.3 + 0.032 + 0.05 * uRain) * lampPool * uNight;
+        // from far off the roads themselves read as lines of light, the avenues and
+        // highways brightest, with head and tail lights running along them
+        float afar = smoothstep(220.0, 900.0, reach) * NIGHT;
+        if (afar > 0.0 && (kind == 1 || kind == 2 || kind == 12)) {
+          float big = kind == 2 ? 1.0 : kind == 1 && vSurf.y >= 2.5 ? 0.85 : 0.42;
+          glow += mix(vec3(1.0, 0.5, 0.16), lampTint, 0.45) * 0.14 * big * afar * (0.6 + 0.8 * vnoise(p * 0.035)) * (1.0 - 0.5 * SNOW);
+        }
         // the general spill of the street's light on the ground at night
         glow += streetColor(dw) * col * 0.16 * NIGHT;
         gRough = mix(gRough, 0.2, max(puddle, uRain * wet * 0.5) * WETLOOK);
@@ -812,7 +889,9 @@ export function waterMaterial(riverHalf: number, halfZ: number, pitch: number): 
           refl = mix(refl, streetColor(bank) * 0.65, (1.0 - smoothstep(1.0, 5.0, y)) * (0.3 + 0.7 * pow(abs(cos(z * 0.2417)), 8.0)) * NIGHT);
         }
         float fres = mix(0.3 + 0.7 * pow(1.0 - clamp(-V.y, 0.0, 1.0), 3.0), 0.08 + 0.92 * pow(1.0 - clamp(-V.y, 0.0, 1.0), 4.0), PHOTO);
-        totalEmissiveRadiance += refl * fres;
+        // after dark the river is nearly black, and the moon leaves little on it
+        float black = smoothstep(0.75, 0.95, NIGHT) * PHOTO;
+        totalEmissiveRadiance += refl * fres * (1.0 - 0.35 * black);
         if (PHOTO > 0.5) {
           // deep, silty river water, and the sun broken up by the chop
           diffuseColor.rgb = vec3(0.012, 0.022, 0.022);
@@ -822,7 +901,7 @@ export function waterMaterial(riverHalf: number, halfZ: number, pitch: number): 
         // the moon's broken road across the water
         float crest = smoothstep(0.7, 0.86, n3) * smoothstep(0.4, 0.75, n2) * fade;
         float toMoon = max(dot(R, SUNDIR), 0.0);
-        totalEmissiveRadiance += mix(SUNCOL, vec3(0.45, 0.58, 1.0), NIGHT) * (pow(toMoon, 24.0) * 0.12 + pow(toMoon, 90.0) * smoothstep(0.55, 0.8, n3) * 1.4) * gSun * (1.0 - OVERCAST);
+        totalEmissiveRadiance += mix(SUNCOL, vec3(0.45, 0.58, 1.0), NIGHT) * (pow(toMoon, 24.0) * 0.12 + pow(toMoon, 90.0) * smoothstep(0.55, 0.8, n3) * 1.4) * gSun * (1.0 - OVERCAST) * (1.0 - 0.85 * black);
         totalEmissiveRadiance += vec3(0.3, 0.38, 0.6) * crest * 0.05 * (1.0 - PHOTO);
         // far out, the low sun or the moon scatters into a road of hard flecks
         vec2 sa = normalize(SUNDIR.xz + 1e-4);
@@ -833,7 +912,7 @@ export function waterMaterial(riverHalf: number, halfZ: number, pitch: number): 
           vec2 q = vec2(dot(vW.xz, vec2(sa.y, -sa.x)) * 0.13, dot(vW.xz, sa) * 0.045);
           float fleck = smoothstep(0.6, 0.8, vnoise(q + vec2(uTime * 0.25, uTime * 0.6)) * 0.65 + vnoise(q * 3.1 - uTime * 0.4) * 0.35);
           totalEmissiveRadiance += mix(SUNCOL * mix(0.55, 1.5, smoothstep(0.1, 0.4, NIGHT)), vec3(0.42, 0.55, 0.95), smoothstep(0.75, 0.9, NIGHT))
-            * path * (fleck * 0.9 + 0.08) * smoothstep(90.0, 420.0, reach) * (1.0 - OVERCAST) * (1.0 - FOGGY);
+            * path * (fleck * 0.9 + 0.08) * smoothstep(90.0, 420.0, reach) * (1.0 - OVERCAST) * (1.0 - FOGGY) * (1.0 - 0.92 * black);
         }
       }`);
   };

@@ -57,7 +57,8 @@ const SKY_FRAGMENT = `
     vec2 sp = vec2(atan(d.z, d.x) * 230.0, d.y * 230.0);
     float sh = nightHash(floor(sp));
     float star = step(0.993, sh) * (1.0 - smoothstep(0.08, 0.34, length(fract(sp) - 0.5))) * smoothstep(0.12, 0.6, d.y);
-    col += vec3(0.8, 0.86, 1.0) * star * (0.3 + 0.55 * nightHash(floor(sp) + 9.0)) * (0.85 + 0.15 * sin(uTime * 2.0 + sh * 4000.0))
+    // (over a lit city a camera hardly finds a star)
+    col += vec3(0.8, 0.86, 1.0) * star * (1.0 - 0.82 * PHOTO) * (0.3 + 0.55 * nightHash(floor(sp) + 9.0)) * (0.85 + 0.15 * sin(uTime * 2.0 + sh * 4000.0))
       * smoothstep(0.75, 1.0, NIGHT) * (1.0 - OVERCAST) * (1.0 - FOGGY);
     // the moon with its seas, or the sun as a hard disc inside two printed halos
     float moonish = smoothstep(0.75, 0.9, NIGHT);

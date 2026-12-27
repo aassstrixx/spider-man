@@ -189,11 +189,12 @@ export function buildBridge(spec: BridgeSpec, out: BridgeBuild) {
     }
     const g = new ExtrudeGeometry(face, { depth: 5.4, bevelEnabled: true, bevelThickness: 0.25, bevelSize: 0.2, bevelSegments: 1, curveSegments: 10 }).translate(0, 0, -2.7);
     const p = at(u, 0, 0);
-    add(g.rotateY(Math.PI / 2).rotateY(yaw).translate(p.x, 0, p.z), GRANITE, p.z);
+    // (the stone is washed by lamps of its own after dark)
+    add(g.rotateY(Math.PI / 2).rotateY(yaw).translate(p.x, 0, p.z), GRANITE, p.z, 0.22);
     // courses, cornice and cap
     for (const y of [spring, apex + 3]) slab(6.2, 0.45, Wt * 2 + 0.2, u, y, 0, '#c4ac90');
     slab(7.2, 1, Wt * 2 + 1.2, u, top - 3.6, 0, '#c4ac90');
-    slab(5.6, 2.2, Wt * 2 - 0.8, u, top - 2, 0, GRANITE);
+    slab(5.6, 2.2, Wt * 2 - 0.8, u, top - 2, 0, GRANITE, 0.3);
     slab(6.4, 0.7, Wt * 2, u, top - 0.55, 0, '#d4bc9c');
     for (const v of [-Wt + 0.7, 0, Wt - 0.7]) slab(6.8, deck + 7, 0.9, u, (deck + 7) / 2 + deck * 0.5 - 3, v, GRANITE_D);
     // the joints between the courses of stone, and a flagstaff
