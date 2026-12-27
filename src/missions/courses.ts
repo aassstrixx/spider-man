@@ -79,7 +79,7 @@ export class CourseManager {
       hoop.add(tick);
     }
     const beam = new Mesh(new CylinderGeometry(0.9, 0.9, 260, 10, 1, true), new MeshBasicMaterial({
-      color: outer, transparent: true, opacity: 0.2 * strength, blending: AdditiveBlending, depthWrite: false, side: DoubleSide, fog: false,
+      color: outer, transparent: true, opacity: 0.2 * strength, blending: AdditiveBlending, depthWrite: false, side: DoubleSide, forceSinglePass: true, fog: false,
     }));
     beam.position.y = 130 + RADIUS * 1.25;
     g.add(hoop, beam);

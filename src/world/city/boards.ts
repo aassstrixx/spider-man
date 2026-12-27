@@ -254,7 +254,7 @@ export function glowMesh(glows: Glow[]): Mesh {
   geometry.setAttribute('aPhase', new BufferAttribute(new Float32Array(phase), 1));
   geometry.setIndex(index);
   geometry.computeBoundingSphere();
-  const material = new MeshBasicMaterial({ vertexColors: true, transparent: true, blending: AdditiveBlending, depthWrite: false, side: 2 });
+  const material = new MeshBasicMaterial({ vertexColors: true, transparent: true, blending: AdditiveBlending, depthWrite: false, side: 2, forceSinglePass: true });
   material.onBeforeCompile = (s) => {
     s.uniforms.uTime = worldUniforms.uTime;
     s.uniforms.uNight = worldUniforms.uNight;

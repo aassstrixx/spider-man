@@ -8,6 +8,7 @@ import { Environment } from '../world/Environment';
 import { Life } from '../world/Life';
 import { sky } from '../world/sky';
 import { soak } from '../character/CharacterModel';
+import { sortShadows } from '../world/materials';
 import { placeName } from '../world/layout';
 import { prepareLandmarks } from '../world/city/landmarks';
 import { loadCity } from '../world/city/data';
@@ -67,6 +68,8 @@ export class Game {
     this.renderer = new WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = PCFShadowMap;
+    // (nothing moves the scene itself: were it updated, every still thing in it would be placed anew each frame)
+    this.scene.matrixAutoUpdate = false;
     this.input = new Input(this.settings, canvas);
     this.ui = new UI(this.settings, this.input, {
       play: () => this.begin(false),
@@ -133,7 +136,8 @@ export class Game {
     const s = this.world.city.start;
     this.player.teleport(new Vector3(s.x, s.y, s.z), s.yaw);
     this.camera.snap(this.player);
-    this.world.prewarm(this.player.pos);
+    this.world.prewarm(this.player.pos, this.camera.camera);
+    sortShadows(this.scene);
     this.applySettings();
     this.settings.onChange(() => this.applySettings());
     addEventListener('resize', () => this.resize());
@@ -341,10 +345,10 @@ export class Game {
     }
 
     this.life.panic = this.combat.engaged ? p.pos : null;
-    this.world.update(h, p.pos);
+    this.world.update(h, p.pos, cam);
     this.env.update(p.pos, cam.position);
     soak.value = sky.wet;
-    this.life.update(h, p.pos);
+    this.life.update(h, p.pos, cam);
     this.audio.surroundings(h, this.life.sound, (x, z) => this.panOf(new Vector3(x, p.pos.y, z)));
     this.silk();
     this.fx.perchMark(p.mode === 'zip' || p.frozen || this.missions.inCinematic ? null : p.perchAim?.bite ?? null);

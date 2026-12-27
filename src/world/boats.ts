@@ -8,13 +8,13 @@ import {
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import url from '../assets/models/boats.glb?url';
-import { rng, UP } from '../core/math';
+import { dist, rng, UP } from '../core/math';
 import type { Physics } from '../physics/Physics';
 import type { Grapple } from '../traversal/Grapple';
 import { data, onLand, type P } from './city/data';
 import { WATER_Y } from './city/ground';
 import { playEdge } from './layout';
-import { worldUniforms } from './materials';
+import { used, whiten, worldUniforms } from './materials';
 import { dress } from './vehicleModels';
 
 const KINDS = ['ferry', 'tug', 'tour', 'taxi', 'sail', 'speed', 'barge', 'ship'] as const;
@@ -74,20 +74,25 @@ interface Route { at(t: number, out: Vector3): number }
 /** round and round a closed line, turning as a long hull does */
 function circuit(line: P[], speed: number, start: number, length: number): Route {
   const marks = [0];
-  for (let i = 0; i < line.length; i++) marks.push(marks[i] + Math.hypot(line[(i + 1) % line.length][0] - line[i][0], line[(i + 1) % line.length][1] - line[i][1]));
+  for (let i = 0; i < line.length; i++) marks.push(marks[i] + dist(line[(i + 1) % line.length][0] - line[i][0], line[(i + 1) % line.length][1] - line[i][1]));
   const total = marks[line.length];
-  const point = (s: number): P => {
+  const point = (s: number, out: P): P => {
     const d = ((s % total) + total) % total;
     let i = 0;
     while (marks[i + 1] < d) i++;
     const [ax, az] = line[i], [bx, bz] = line[(i + 1) % line.length], u = (d - marks[i]) / (marks[i + 1] - marks[i]);
-    return [ax + (bx - ax) * u, az + (bz - az) * u];
+    out[0] = ax + (bx - ax) * u;
+    out[1] = az + (bz - az) * u;
+    return out;
   };
+  const a: P = [0, 0], b: P = [0, 0], p: P = [0, 0];
   const reach = Math.max(12, length / 2);
   return {
     at(t, out) {
       const s = start * total + t * speed;
-      const a = point(s - reach), b = point(s + reach), p = point(s);
+      point(s - reach, a);
+      point(s + reach, b);
+      point(s, p);
       out.set(p[0], WATER_Y, p[1]);
       return Math.atan2(b[0] - a[0], b[1] - a[1]);
     },
@@ -96,7 +101,7 @@ function circuit(line: P[], speed: number, start: number, length: number): Route
 
 /** to and fro between two landings, waiting at each; a double-ender never turns */
 function crossing(a: P, b: P, speed: number, start: number): Route {
-  const leg = Math.hypot(b[0] - a[0], b[1] - a[1]) / speed, wait = 20, total = 2 * (leg + wait);
+  const leg = dist(b[0] - a[0], b[1] - a[1]) / speed, wait = 20, total = 2 * (leg + wait);
   const heading = Math.atan2(b[0] - a[0], b[1] - a[1]);
   return {
     at(t, out) {
@@ -127,8 +132,8 @@ export class Harbour {
   /** horns sounded since the last update */
   readonly horns: { type: 'horn' | 'bighorn'; x: number; z: number; level: number }[] = [];
 
-  constructor(scene: Scene, material: Material, private physics: Physics, grapple: Grapple) {
-    this.marina(scene, material);
+  constructor(scene: Scene, material: Material, solid: Material, private physics: Physics, grapple: Grapple) {
+    this.marina(scene, solid);
     this.moorAll();
     this.launchAll(scene);
     const counts = new Map<BoatKind, number>();
@@ -141,6 +146,7 @@ export class Harbour {
         mesh.receiveShadow = true;
         mesh.count = 0;
         if (part === 'body') mesh.setColorAt(0, new Color());
+        else whiten(mesh);
         scene.add(mesh);
         this.meshes.set(`${kind}/${part}`, mesh);
       }
@@ -173,7 +179,7 @@ export class Harbour {
         if (onLand(x + u * c + v * s, z - u * s + v * c)) return false;
       }
     }
-    return !this.moored.some((b) => Math.hypot(b.x - x, b.z - z) < (SPECS[b.kind].length + length) / 2 + 3);
+    return !this.moored.some((b) => dist(b.x - x, b.z - z) < (SPECS[b.kind].length + length) / 2 + 3);
   }
 
   /** along the faces of quays and piers, a few to each stretch of water front */
@@ -182,7 +188,7 @@ export class Harbour {
     for (const { ring } of data.index.land) {
       for (let i = 0; i < ring.length; i++) {
         const [ax, az] = ring[i], [bx, bz] = ring[(i + 1) % ring.length];
-        const L = Math.hypot(bx - ax, bz - az);
+        const L = dist(bx - ax, bz - az);
         if (L < 12) continue;
         const tx = (bx - ax) / L, tz = (bz - az) / L;
         let nx = -tz, nz = tx;
@@ -271,7 +277,7 @@ export class Harbour {
     const tow = (line: P[], start: number) => {
       // (a tug pushing its barge: one pace, the barge a length ahead)
       let total = 0;
-      for (let i = 0; i < line.length; i++) total += Math.hypot(line[(i + 1) % line.length][0] - line[i][0], line[(i + 1) % line.length][1] - line[i][1]);
+      for (let i = 0; i < line.length; i++) total += dist(line[(i + 1) % line.length][0] - line[i][0], line[(i + 1) % line.length][1] - line[i][1]);
       launch('tug', () => circuit(line, 4, start, 17));
       launch('barge', () => circuit(line, 4, start + 31 / total, 42));
     };
@@ -286,8 +292,14 @@ export class Harbour {
     }
   }
 
+  /** (by kind, so that no name is put together for every boat of every frame) */
+  private pairs = new Map<BoatKind, { body: InstancedMesh; rest: InstancedMesh }>();
+  private scratch = { q: new Quaternion(), tilt: new Quaternion(), one: new Vector3(1, 1, 1), before: new Vector3(), p: new Vector3(), m: new Matrix4(), roll: new Vector3(0, 0, 1) };
+
   private draw(kind: BoatKind, matrix: Matrix4, colour: Color) {
-    const body = this.meshes.get(`${kind}/body`)!, rest = this.meshes.get(`${kind}/rest`)!;
+    let pair = this.pairs.get(kind);
+    if (!pair) this.pairs.set(kind, (pair = { body: this.meshes.get(`${kind}/body`)!, rest: this.meshes.get(`${kind}/rest`)! }));
+    const { body, rest } = pair;
     body.setMatrixAt(body.count, matrix);
     body.setColorAt(body.count++, colour);
     rest.setMatrixAt(rest.count++, matrix);
@@ -297,21 +309,20 @@ export class Harbour {
     this.t += dt;
     this.horns.length = 0;
     for (const m of this.meshes.values()) m.count = 0;
-    for (const b of this.moored) if (Math.hypot(b.x - focus.x, b.z - focus.z) < SEEN) this.draw(b.kind, b.matrix, b.colour);
-    const q = new Quaternion(), tilt = new Quaternion(), one = new Vector3(1, 1, 1), before = new Vector3(), p = new Vector3(), m = new Matrix4();
-    const roll = new Vector3(0, 0, 1);
+    for (const b of this.moored) if (dist(b.x - focus.x, b.z - focus.z) < SEEN) this.draw(b.kind, b.matrix, b.colour);
+    const { q, tilt, one, before, p, m, roll } = this.scratch;
     let puff = 0;
     for (const b of this.sailing) {
       const spec = SPECS[b.kind];
       before.copy(b.pos);
       b.yaw = b.route.at(this.t, b.pos);
-      b.speed = dt > 0 ? Math.min(30, Math.hypot(b.pos.x - before.x, b.pos.z - before.z) / dt) : 0;
+      b.speed = dt > 0 ? Math.min(30, dist(b.pos.x - before.x, b.pos.z - before.z) / dt) : 0;
       const swell = this.t * 0.9 + b.phase;
       b.pos.y = WATER_Y + Math.sin(swell) * 0.07;
       // (sails heel to the wind, the rest only rock)
       q.setFromAxisAngle(UP, b.yaw).multiply(tilt.setFromAxisAngle(roll, b.kind === 'sail' ? 0.12 + Math.sin(swell * 0.8) * 0.03 : Math.sin(swell * 1.2) * 0.012));
       b.matrix.compose(b.pos, q, one);
-      const near = Math.hypot(b.pos.x - focus.x, b.pos.z - focus.z);
+      const near = dist(b.pos.x - focus.x, b.pos.z - focus.z);
       b.wake.visible = near < 1800 && b.speed > 0.8;
       if (b.wake.visible) {
         // (a double-ender going home leaves its wake the other way)
@@ -324,7 +335,7 @@ export class Harbour {
         b.next -= dt;
         if (b.next <= 0) {
           b.next = 45 + ((this.t * 7.31 + b.phase) % 1) * 60;
-          const level = 1 - Math.hypot(near, focus.y) / 500;
+          const level = 1 - dist(near, focus.y) / 500;
           if (level > 0.05) this.horns.push({ type: spec.horn, x: b.pos.x, z: b.pos.z, level });
         }
       }
@@ -340,12 +351,7 @@ export class Harbour {
     }
     this.smoke.count = puff;
     this.smoke.instanceMatrix.needsUpdate = true;
-    for (const mesh of this.meshes.values()) {
-      mesh.visible = mesh.count > 0;
-      if (!mesh.visible) continue;
-      mesh.instanceMatrix.needsUpdate = true;
-      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-    }
+    for (const mesh of this.meshes.values()) used(mesh);
   }
 
   /** for the tests: how many lie at berth and how many are under way */

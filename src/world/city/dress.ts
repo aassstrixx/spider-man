@@ -142,10 +142,25 @@ function plazaFittings(chunk: CityChunk, out: Prop[], spots: Spot[], skip: (x: n
 }
 
 export function dressChunk(chunk: CityChunk, inSquare: (x: number, z: number) => boolean): Dressing {
+  const steps = dressSteps(chunk, inSquare);
+  for (;;) {
+    const step = steps.next();
+    if (step.done) return step.value;
+  }
+}
+
+/** the same a little at a time, to be spread over several frames of flight */
+export function* dressSteps(chunk: CityChunk, inSquare: (x: number, z: number) => boolean): Generator<void, Dressing> {
   const r = rng(chunk.i * 6151 + chunk.j * 389 + 5);
   const props: Prop[] = [], spots: Spot[] = [];
-  for (const b of chunk.buildings) rooftop(b, props);
+  let n = 0;
+  for (const b of chunk.buildings) {
+    rooftop(b, props);
+    if (++n % 25 === 0) yield;
+  }
+  yield;
   for (const t of chunk.trees) {
+    if (++n % 80 === 0) yield;
     // (the big park's trees come from its own survey)
     if (inPark(t.x, t.z)) continue;
     props.push(treeProp(t.x, 0, t.z, t.trunk, t.species, r));
@@ -154,9 +169,13 @@ export function dressChunk(chunk: CityChunk, inSquare: (x: number, z: number) =>
     if (by(3, 0) || by(-3, 0)) props.push(prop('treepit', t.x, 0, t.z, 0));
     else if (by(0, 3) || by(0, -3)) props.push(prop('treepit', t.x, 0, t.z, Math.PI / 2));
   }
+  yield;
   plazaFittings(chunk, props, spots, inSquare, r);
+  yield;
   const lights = signals(chunk, props);
+  yield;
   for (const s of chunk.streets) {
+    if (++n % 4 === 0) yield;
     if (s.kind !== Kind.Street || s.points.length < 2) continue;
     const mid = s.points[s.points.length >> 1];
     if (inPark(mid[0], mid[1])) continue;

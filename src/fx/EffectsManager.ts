@@ -69,7 +69,7 @@ export class EffectsManager {
 
 
   ring(at: Vector3, color: string, radius: number, dur = 0.45) {
-    const m = new Mesh(new RingGeometry(0.85, 1, 40).rotateX(-Math.PI / 2), new MeshBasicMaterial({ color, transparent: true, side: DoubleSide, depthWrite: false }));
+    const m = new Mesh(new RingGeometry(0.85, 1, 40).rotateX(-Math.PI / 2), new MeshBasicMaterial({ color, transparent: true, side: DoubleSide, forceSinglePass: true, depthWrite: false }));
     m.position.copy(at);
     this.scene.add(m);
     this.rings.push({ m, t: 0, dur, radius });

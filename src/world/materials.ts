@@ -1,4 +1,7 @@
-import { Color, DataTexture, DoubleSide, FrontSide, LinearFilter, MeshToonMaterial, RGBAFormat, ShaderChunk } from 'three';
+import {
+  Color, DataTexture, DoubleSide, FrontSide, InstancedBufferAttribute, InstancedMesh, LinearFilter, Mesh, MeshDepthMaterial, MeshToonMaterial, RGBAFormat, ShaderChunk,
+  SkinnedMesh, type Object3D,
+} from 'three';
 import './atmosphere';
 import { GLSL_SKY } from './sky';
 import { GLSL_PALETTE } from './palette';
@@ -1019,4 +1022,37 @@ export function partMaterial(foliage = false): MeshToonMaterial {
   if (foliage) m.defines = { ...m.defines, FOLIAGE: '' };
   m.customProgramCacheKey = () => (foliage ? 'parts-foliage' : 'parts');
   return m;
+}
+
+// Three chooses a material's program afresh, at the price of building its whole
+// list of parameters, every time the kind of thing wearing it changes: a plain
+// mesh, instances, instances with their own colours. So each material here is
+// worn by one kind only, and the shadow pass has one of its own for each.
+const depths = { plain: new MeshDepthMaterial(), instanced: new MeshDepthMaterial(), tinted: new MeshDepthMaterial() };
+
+/** the material a thing's shadow is drawn with */
+export function depthFor(mesh: Mesh): MeshDepthMaterial {
+  return !(mesh instanceof InstancedMesh) ? depths.plain : mesh.instanceColor ? depths.tinted : depths.instanced;
+}
+
+/** give everything under `root` the shadow material of its kind (figures that bend keep three's own) */
+export function sortShadows(root: Object3D) {
+  root.traverse((o) => { if (o instanceof Mesh && !(o instanceof SkinnedMesh)) o.customDepthMaterial = depthFor(o); });
+}
+
+/** white instance colours, so that a mesh without its own shares a program with those that have */
+export function whiten(mesh: InstancedMesh) {
+  mesh.instanceColor = new InstancedBufferAttribute(new Float32Array(mesh.instanceMatrix.count * 3).fill(1), 3);
+}
+
+/** send the card only as much of an instanced mesh's data as is in use */
+export function used(mesh: InstancedMesh) {
+  mesh.visible = mesh.count > 0;
+  if (!mesh.visible) return;
+  for (const [attribute, size] of [[mesh.instanceMatrix, 16], [mesh.instanceColor, 3]] as const) {
+    if (!attribute) continue;
+    attribute.clearUpdateRanges();
+    attribute.addUpdateRange(0, mesh.count * size);
+    attribute.needsUpdate = true;
+  }
 }

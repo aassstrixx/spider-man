@@ -22,7 +22,7 @@ export type PropKind =
   | 'newsbox' | 'booth' | 'clockpost' | 'orb' | 'signpost' | 'scaffold' | 'bags' | 'phone' | 'ivy' | 'dome' | 'mansard' | 'bush'
   | 'column' | 'owl' | 'arch' | 'pediment' | 'vine' | 'signal' | 'treepit' | 'flag'
   | 'shrub' | 'yew' | 'hedge' | 'bed' | 'bedwild' | 'ivywall' | 'planterbox' | 'vegbed' | 'reeds' | 'rock'
-  | 'shop_a' | 'shop_b' | 'shop_c' | 'shop_d' | 'fruitstand' | 'flowerstand' | 'halal' | 'menuboard' | 'hatch' | 'shed' | 'bike' | 'bikedock' | 'pipes' | 'litter' | 'freight' | 'areaway' | 'binstore' | 'playset' | 'swings';
+  | 'shop_a' | 'shop_b' | 'shop_c' | 'shop_d' | 'fruitstand' | 'flowerstand' | 'halal' | 'menuboard' | 'hatch' | 'shed' | 'bike' | 'bikedock' | 'pipes' | 'litter' | 'freight' | 'areaway' | 'binstore';
 export interface Prop {
   kind: PropKind;
   x: number; y: number; z: number; rot: number; sx: number; sy: number; sz: number; variant: number; color?: string;

@@ -10,7 +10,7 @@ import { inRing, data, type CityChunk, type P } from './data';
 import { roofSpot, treeProp } from './dress';
 import { Kind, Style } from './format';
 import { crossing } from './ground';
-import { fits, Ground, groundAt, raster, rectangles, regions, SIDE, CELL, type Raster, type Region } from './openground';
+import { fits, Ground, groundAt, rasterSteps, rectangles, regions, SIDE, CELL, type Raster, type Region } from './openground';
 import { Marks, Paving } from './roadbed';
 import { facing } from './signage';
 import { inSquare } from './square';
@@ -201,11 +201,14 @@ function* alongWalls(ground: Raster, region: Region): Generator<P> {
   }
 }
 
-function yards(chunk: CityChunk, ground: Raster, tall: (x: number, z: number) => number, out: Planting) {
+function* yards(chunk: CityChunk, ground: Raster, tall: (x: number, z: number) => number, out: Planting) {
   const owner = new Int32Array(SIDE * SIDE);
   let id = 0;
-  for (const found of regions(ground, Ground.Open)) {
+  const open = regions(ground, Ground.Open);
+  yield;
+  for (const found of open) {
     const mine = ++id;
+    if (mine % 6 === 0) yield;
     for (const n of found.cells) owner[n] = mine;
     const region = { ...found, has: (n: number) => owner[n] === mine };
     const r = rng(((chunk.i * 73856093) ^ (chunk.j * 19349663) ^ (region.cells[0] * 83492791)) >>> 0);
@@ -323,27 +326,6 @@ function roofs(chunk: CityChunk, out: Planting) {
 // ---------------------------------------------------------------- the small parks
 
 interface ParkFill { props: Prop[]; spots: Spot[]; walks: { line: P[]; width: number }[] }
-/** climbing towers and swings on a playground, with grown-ups standing by; returns where they are */
-export function playground(ring: P[], r: () => number, height: (x: number, z: number) => number, at: (x: number, z: number) => { props: Prop[]; spots: Spot[] }): P[] {
-  let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
-  for (const [x, z] of ring) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
-  const edge = inland(ring, x0, x1, z0, z1);
-  const want = Math.min(8, 1 + Math.floor(((x1 - x0) * (z1 - z0)) / 420));
-  const placed: P[] = [];
-  for (let t = 0; t < want * 14 && placed.length < want; t++) {
-    const x = x0 + r() * (x1 - x0), z = z0 + r() * (z1 - z0);
-    if (edge(x, z) < 3 || placed.some(([u, v]) => Math.hypot(u - x, v - z) < 7)) continue;
-    const kind = placed.length % 2 ? 'swings' : 'playset', y = height(x, z);
-    placed.push([x, z]);
-    at(x, z).props.push({ kind, x, y, z, rot: r() * 6.283, sx: 1, sy: 1, sz: 1, variant: 0 });
-    for (let k = 0, n = (r() * 3) | 0; k < n; k++) {
-      const u = r() * 6.283, sx = x + Math.sin(u) * 3.6, sz = z + Math.cos(u) * 3.6;
-      if (edge(sx, sz) > 0.4) at(sx, sz).spots.push({ x: sx, y: height(sx, sz), z: sz, yaw: u + Math.PI, act: 'watch' });
-    }
-  }
-  return placed;
-}
-
 /** what one park puts into each chunk it lies in */
 const parkDone = new Map<number, Map<string, ParkFill>>();
 let parkIndex: Map<string, number[]> | null = null;
@@ -406,7 +388,6 @@ function parkPlan(n: number): Map<string, ParkFill> {
   const at = (x: number, z: number) => (out!.get(chunkKey(x, z)) ?? out!.set(chunkKey(x, z), { props: [], spots: [], walks: [] }).get(chunkKey(x, z))!);
   const park = data.index.parks[n];
   const hard = /Plaza|Playground|Courts|Institutions|Waterfront/.test(park.kind);
-  const toys: P[] = /Playground/.test(park.kind) ? park.rings.flatMap((ring, m) => playground(ring, rng(3571 + n * 17 + m), () => 0, at)) : [];
   park.rings.forEach((ring, m) => {
       const r = rng(7919 + n * 131 + m);
       let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity, area = 0, mx = 0, mz = 0;
@@ -466,7 +447,7 @@ function parkPlan(n: number): Map<string, ParkFill> {
         for (let x = x0 + 2; x < x1; x += gap) {
           const px = x + (r() - 0.5) * gap * 0.8, pz = z + (r() - 0.5) * gap * 0.8;
           const d = edge(px, pz);
-          if (d < 1.6 || onWalk(px, pz) || inSquare(px, pz) || toys.some(([u, v]) => Math.hypot(u - px, v - pz) < 4.5)) continue;
+          if (d < 1.6 || onWalk(px, pz) || inSquare(px, pz)) continue;
           const roll = r();
           if (hard) {
             if (roll < 0.4) at(px, pz).props.push(tree(px, pz, pick(STREET_SPECIES, r), 8 + r() * 14, r, 0.85));
@@ -496,17 +477,24 @@ function parkPlan(n: number): Map<string, ParkFill> {
   return out;
 }
 
-/** everything that grows in one chunk, beyond the surveyed trees */
-export function plantChunk(chunk: CityChunk): Planting {
-  const ground = raster(chunk, inSquare);
+/** everything that grows in one chunk beyond the surveyed trees, a step at a time so that it can be spread over several frames */
+export function* plantSteps(chunk: CityChunk): Generator<void, Planting> {
+  const ground = yield* rasterSteps(chunk, inSquare);
+  yield;
   const tall = heights(chunk);
   const r = rng(((chunk.i * 92821) ^ (chunk.j * 68917) ^ 0x5eed) >>> 0);
   const out: Planting = { props: [], spots: [], lawns: [], walks: [], ground };
+  yield;
   streetsides(chunk, ground, tall, out, r);
+  yield;
   fronts(chunk, ground, tall, out, r);
-  yards(chunk, ground, tall, out);
+  yield;
+  yield* yards(chunk, ground, tall, out);
+  yield;
   medians(chunk, out, r);
+  yield;
   roofs(chunk, out);
+  yield;
   const key = `${chunk.i},${chunk.j}`;
   for (const n of parksIn(key)) {
     const part = parkPlan(n).get(key);
@@ -514,6 +502,7 @@ export function plantChunk(chunk: CityChunk): Planting {
     out.props.push(...part.props);
     out.spots.push(...part.spots);
     out.walks.push(...part.walks);
+    yield;
   }
   return out;
 }
