@@ -1,10 +1,10 @@
-// The silk line the hero travels on: a core and three twisted fibres of uneven
-// thickness, ending in a small sticky tuft where it bites. While it bears weight
-// it is dead straight from fist to bite; it only droops, smoothly, when it is
-// truly slack. Its elasticity shows in the silk itself: it draws thin and its
-// twist opens out as it stretches, a glint runs back along it as it takes hold,
-// and when let go it snaps back toward the bite as it drops and fades. Nothing
-// on it ripples or shivers.
+// The silk line the hero travels on: a fine core and three twisted fibres of
+// uneven thickness, ending in a small sticky tuft where it bites. Thrown, it
+// flies out in loose curls that draw out as it goes, and as it bites it snaps
+// taut with one quick shiver. While it bears weight it is dead straight from
+// fist to bite and still; slack, it droops; stretched, it draws thinner and its
+// twist opens out; let go, it curls back toward the bite as it drops and fades.
+// All of this is how it looks: the length the body hangs on is Tether's alone.
 import {
   BufferAttribute, BufferGeometry, Group, Mesh, ShaderMaterial, Vector3, type Scene,
 } from 'three';
@@ -17,6 +17,10 @@ const LAST = KNOTS - 1;
 /** a long throw takes longer to get there, so it is seen to travel */
 const shotTime = (length: number) => Math.min(0.17, 0.055 + length / 520);
 const FALL_TIME = 0.55, PULSE_TIME = 0.22;
+/** how long the shiver of its snapping taut lasts, and how long the arm takes before it leaves */
+const SNAP_TIME = 0.26, DRAW = 0.035;
+/** spare length that is not yet seen as slack (metres) */
+const SLIGHT = 0.03;
 
 const SHADE = `
   vec3 silk(vec3 n, vec3 world){
@@ -117,6 +121,8 @@ class Line {
   /** how far the middle hangs below the straight line just now */
   private sag = 0;
   private fresh = true;
+  /** how much of the throw it has crossed, 0..1 */
+  private reach = 0;
 
   constructor(strand: BufferGeometry, tuft: BufferGeometry) {
     const line = new Mesh(strand, new ShaderMaterial({
@@ -144,16 +150,16 @@ class Line {
           vec3 side = normalize(cross(d, vec3(0.03, 1.0, 0.01)));
           vec3 over = cross(side, d);
           float dist = distance(cameraPosition, p);
-          float thin = max(1.0, dist / 24.0);      // never thinner than about a pixel
+          float thin = max(1.0, dist / 11.0);      // never thinner than about a pixel
           // it draws thinner under load and as it stretches, and its twist opens out
-          float radius = (f < 0.5 ? 0.02 : 0.0095) * (0.65 + 0.75 * wobble(g * 2.6 + f * 13.0)) * (1.22 - 0.2 * min(uTight, 1.0)) / (1.0 + 0.2 * uStretch);
+          float radius = (f < 0.5 ? 0.0092 : 0.0042) * (0.8 + 0.45 * wobble(g * 2.6 + f * 13.0)) * (1.22 - 0.2 * min(uTight, 1.0)) / (1.0 + 0.2 * uStretch);
           float twist = f * 2.0944 + g * 3.1 / (1.0 + 0.45 * uStretch) + wobble(g * 0.7 + f * 5.0) * 2.2;
           // the take-up: a swelling glint that runs from the bite back to the hand
           vG = uPulse < 0.0 ? 0.0 : exp(-pow((t - (1.0 - uPulse)) * 9.0, 2.0)) * (1.0 - uPulse);
-          radius *= 1.0 + 1.3 * vG;
-          float spread = f < 0.5 ? 0.0 : 0.012 + 0.012 * wobble(g * 1.35 + f * 31.0);
+          radius *= 1.0 + 0.9 * vG;
+          float spread = f < 0.5 ? 0.0 : 0.005 + 0.006 * wobble(g * 1.35 + f * 31.0);
           spread *= (smoothstep(0.0, 0.7, m) * (1.0 - 0.5 * smoothstep(len - 0.5, len, m)) + 0.25) * (1.3 - 0.6 * min(uTight, 1.0));
-          spread = min(spread, 0.03);
+          spread = min(spread, 0.014);
           p += (side * cos(twist) + over * sin(twist)) * spread * min(thin, 2.0);
           vec3 n = side * cos(ang) + over * sin(ang);
           vec3 w = p + n * radius * thin;
@@ -180,7 +186,7 @@ class Line {
         uniform float uGrow;
         varying vec3 vN; varying vec3 vW; varying float vR;
         void main(){
-          vec3 p = position * vec3(uGrow, uGrow, 1.0);
+          vec3 p = position * vec3(uGrow * 0.65, uGrow * 0.65, 0.8);
           vec4 w = modelMatrix * vec4(p, 1.0);
           vN = normalize(mat3(modelMatrix) * normal); vW = w.xyz; vR = length(position.xy);
           gl_Position = projectionMatrix * viewMatrix * w;
@@ -205,6 +211,7 @@ class Line {
     this.fall = -1;
     this.fresh = true;
     this.shotFor = shotTime(from.distanceTo(to));
+    this.reach = 0;
     this.u.uStretch.value = 0;
     this.u.uPulse.value = -1;
     this.u.uFade.value = this.tuftU.uFade.value = 1;
@@ -230,9 +237,9 @@ class Line {
       this.sag = 0;
     }
     // thinner the harder it is drawn
-    this.u.uTight.value = spare > 0.12 ? Math.max(0, 1 - spare) : 1;
-    this.u.uStretch.value = spare > 0.12 ? 0 : Math.min(2.5, stretch * 0.7);
-    const landed = this.age - 0.035 - this.shotFor;
+    this.u.uTight.value = spare > SLIGHT ? Math.max(0, 1 - spare) : 1;
+    this.u.uStretch.value = spare > SLIGHT ? 0 : Math.min(2.5, stretch * 0.7);
+    const landed = this.age - DRAW - this.shotFor;
     this.tuftU.uGrow.value = landed < 0 ? 0 : Math.min(1, 0.35 + landed * 12);
     this.compose();
   }
@@ -250,7 +257,10 @@ class Line {
     this.knots.forEach((k, i) => this.loose[i].copy(k));
   }
 
-  /** the drawn points: the straight line, with one smooth bend downward for whatever is slack */
+  /**
+   * The drawn points: the straight line, bent downward for whatever is slack,
+   * with the curls of the throw while it flies and the shiver as it bites.
+   */
   private compose() {
     const from = this.a;
     const chord = new Vector3().subVectors(this.b, from);
@@ -260,9 +270,22 @@ class Line {
     const down = new Vector3(0, -1, 0).addScaledVector(chord, chord.y);
     const sideways = down.length();
     if (sideways > 1e-4) down.multiplyScalar(this.sag * Math.min(1, sideways * 2) / sideways); else down.set(0, 0, 0);
+    // two directions square to the line, to curl in
+    const side = new Vector3().crossVectors(chord, new Vector3(0.03, 1, 0.01)).normalize();
+    const over = new Vector3().crossVectors(side, chord);
+    const flying = this.reach < 1;
+    const since = this.age - DRAW - this.shotFor;
+    const snap = !flying && since < SNAP_TIME ? Math.exp(-since / 0.065) * Math.sin(since * 68) * Math.min(0.11, 0.02 + len / 500) : 0;
     this.knots.forEach((k, i) => {
       const t = i / LAST;
       k.lerpVectors(from, this.b, t).addScaledVector(down, 4 * t * (1 - t));
+      if (flying && this.reach > 0) {
+        // loose behind the tip, drawn out as the tip runs on
+        const u = Math.min(1, t / this.reach);
+        const amp = Math.sin(Math.PI * u) * (1 - this.reach * this.reach) * Math.min(0.42, 0.08 + len * 0.012);
+        const phase = u * 9.5 - this.age * 55;
+        k.addScaledVector(side, amp * Math.sin(phase)).addScaledVector(over, amp * 0.6 * Math.cos(phase * 0.8));
+      } else if (snap) k.addScaledVector(over, snap * Math.sin(Math.PI * t)).addScaledVector(side, snap * 0.45 * Math.sin(Math.PI * 2 * t));
     });
   }
 
@@ -280,11 +303,17 @@ class Line {
     const drag = 0.3, carried = drag * (1 - Math.exp(-this.fall / drag)), drop = 7 * this.fall * this.fall;
     // elastic silk, let go, draws back toward where it is stuck
     const back = 0.75 * (1 - Math.exp(-this.fall * 5.5));
+    // and curls up on itself as the tension leaves it, rolling toward the bite
+    const chord = new Vector3().subVectors(this.loose[LAST], this.loose[0]);
+    const len = chord.length();
+    const side = new Vector3().crossVectors(chord, new Vector3(0.03, 1, 0.01)).normalize();
+    const curl = Math.min(0.5, len * 0.016) * Math.min(1, this.fall * 7) * (1 - t);
     this.knots.forEach((k, i) => {
       const along = i / LAST, free = 1 - along;
       k.copy(this.loose[i]).lerp(this.loose[LAST], back * free).addScaledVector(this.handVel, carried * free * (1 - back));
       // the middle falls a little faster than the line between the ends, in one smooth bend
       k.y -= drop * free * (1 + 2 * along);
+      k.addScaledVector(side, curl * free * Math.sin(along * 11 - this.fall * 16));
     });
   }
 
@@ -294,15 +323,15 @@ class Line {
     let want: number, ease: number;
     if (this.fall < 0) {
       // the arm snaps out first, then the silk leaves the hand
-      this.u.uExtend.value = Math.min(1, Math.max(0, this.age - 0.035) / this.shotFor);
-      const taken = (this.age - 0.035 - this.shotFor) / PULSE_TIME;
+      this.reach = this.u.uExtend.value = Math.min(1, Math.max(0, this.age - DRAW) / this.shotFor);
+      const taken = (this.age - DRAW - this.shotFor) / PULSE_TIME;
       this.u.uPulse.value = taken > 0 && taken < 1 ? taken : -1;
       if (dt > 0) this.handVel.lerp(new Vector3().subVectors(this.a, this.lastA).divideScalar(dt), 0.5);
       this.lastA.copy(this.a);
       // a shallow curve longer than its chord by the spare length
-      want = this.spare > 0.12 ? Math.min(3, Math.sqrt(0.375 * this.a.distanceTo(this.b) * (this.spare - 0.12))) : 0;
+      want = this.spare > SLIGHT ? Math.min(3, Math.sqrt(0.375 * this.a.distanceTo(this.b) * (this.spare - SLIGHT))) : 0;
       // loosening is lazy, being pulled taut is quick; easing only, so it never swings back
-      ease = want < this.sag ? 0.05 : 0.16;
+      ease = want < this.sag ? 0.035 : 0.14;
     } else {
       this.tumble(dt);
       return;
