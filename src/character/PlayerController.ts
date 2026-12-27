@@ -3,7 +3,7 @@ import { Matrix4, Quaternion, Vector3 } from 'three';
 import type { Input } from '../core/Input';
 import { CAPSULE_RADIUS, CENTRE, type Physics, type Hit } from '../physics/Physics';
 import { angleDiff, clamp, damp, UP } from '../core/math';
-import { arcClear, attachImpulse, CLEARANCE, corridorOffset, findAnchor, floorBelow, makeAnchor, MAX_RANGE, releaseImpulse, swingStep, swingTurn, type Anchor } from '../traversal/Tether';
+import { AIMED_SLOPE, arcClear, attachImpulse, CLEARANCE, corridorOffset, findAnchor, floorBelow, makeAnchor, MAX_RANGE, MIN_RISE, REEL, releaseImpulse, swingStep, swingTurn, type Anchor } from '../traversal/Tether';
 import { steerClear } from '../traversal/Avoid';
 import { isTrick, trickGroup, TRICKS, Variety } from './tricks';
 import { GAITS, gaitSpeed } from './gait';
@@ -314,8 +314,11 @@ export class PlayerController {
     }
   }
 
-  /** one cannot swing from the ground under one's feet */
-  private swingable(hit: Aim) { return hit.collider === undefined || !(hit.normal.y > 0.7 && hit.point.y < this.pos.y + 0.5); }
+  /** a line can only swing him from something well above (and never from the ground underfoot) */
+  private swingable(hit: Aim) {
+    const c = this.chest, rise = hit.point.y - c.y;
+    return rise >= MIN_RISE && rise >= AIMED_SLOPE * hit.point.distanceTo(c) && !(hit.normal.y > 0.9 && hit.collider !== undefined);
+  }
 
   /** a spot picked for the player, when the crosshair offers none */
   private search(probe = false): Hit | null {
@@ -385,10 +388,9 @@ export class PlayerController {
     // diving arcs may dig deeper; high above the roofs there is room to swing big; low down, hardly at all
     const clear = this.clearance();
     const drop = this.input.held('dive') ? 40 : clear > 45 ? 20 : clear < 14 ? 5 : 11;
-    // something too low to swing under is hauled in to instead; but a wall aimed
-    // low in full flight is no wish to fly into it, and takes the line of a swing
-    if (chosen && chosen.point.y < mass.y + (chosen.collider === undefined ? 4 : 1.5) && (chosen.collider === undefined || grounded || this.speed < 14)) return this.haul(chosen);
-    // the aimed spot; failing that a picked one; failing that anything at all
+    // the aimed spot; failing that a picked one; failing that anything at all.
+    // The button only ever swings: a spot too low to swing from merely says
+    // which way the hero is to go (pulling in to a spot is the other button's work)
     let hit: Aim | null = chosen;
     let anchor = hit && this.hang_from(hit, mass, heading, drop);
     if (!anchor) ({ hit, anchor } = this.pickAnchor(mass, heading, usable, drop) ?? { hit: null, anchor: null });
@@ -441,25 +443,14 @@ export class PlayerController {
    * from very near the bite itself; otherwise from over the middle of the street.
    */
   private hang_from(hit: Aim, mass: Vector3, heading: Vector3, drop: number): Anchor | null {
-    for (const lean of [0.75, 0.45]) {
-      const anchor = makeAnchor(this.physics, hit, mass, this.vel, heading, drop, true, lean);
-      if (!anchor || anchor.pivot.y < mass.y + 8) continue;
+    for (const keep of [0.75, 0.45]) {
+      const anchor = makeAnchor(this.physics, hit, mass, this.vel, heading, drop, true, keep);
+      if (!anchor) continue;
       const v = this.vel.clone();
       attachImpulse(v, mass, anchor, heading);
       if (arcClear(this.physics, mass, v, anchor, 1.1) >= 1.1) return anchor;
     }
     return makeAnchor(this.physics, hit, mass, this.vel, heading, drop, true);
-  }
-
-  /** a line to something low: it draws taut at once and pulls him in to it */
-  private haul(hit: Aim): boolean {
-    const mass = this.chest, length = mass.distanceTo(hit.point);
-    this.anchor = { point: hit.point.clone(), normal: hit.normal.clone(), pivot: hit.point.clone(), length, target: length, reel: 0, follow: hit.follow, haul: true };
-    if (this.mode === 'ground') { this.vel.y = Math.max(this.vel.y, 8); this.pos.y += 0.3; }
-    else this.vel.y = Math.max(this.vel.y, 3);
-    this.takeLine();
-    this.events.tether(hit.point);
-    return true;
   }
 
   private release(flip: boolean, auto = false) {
@@ -931,7 +922,7 @@ export class PlayerController {
     this.vel.y *= 1 - (diving ? 0.0011 : 0.0042) * air;
     if (this.vel.y < -75) this.vel.y = -75;
     if (this.action?.drift.lengthSq()) this.vel.lerp(this.action.drift, damp(20, dt));
-    else if (!grip && !diving && !locked && Math.hypot(this.vel.x, this.vel.z) > 11) steerClear(this.physics, this.pos, this.vel, dt, this.tetherWanted ? 1.2 : 0.8, !this.tetherWanted);
+    else if (!grip && !diving && !locked && Math.hypot(this.vel.x, this.vel.z) > 11) steerClear(this.physics, this.pos, this.vel, dt, this.tetherWanted ? 1.2 : 0.8, !this.tetherWanted, false);
     this.face(this.vel.x * this.vel.x + this.vel.z * this.vel.z > 4 ? this.vel : wish, dt, 7);
 
     if (this.input.hit('jump') && !locked) {
@@ -1042,7 +1033,6 @@ export class PlayerController {
       a.pivot.add(now.clone().sub(a.point));
       a.point.copy(now);
     }
-    if (a.haul) { this.updateHaul(dt, a); return; }
     if (!this.ease) a.give = 0;
     const wish = this.wish();
     const forward = this.input.held('forward') || this.input.held('sprint');
@@ -1155,45 +1145,6 @@ export class PlayerController {
     if (spent || rope.y < -3) { this.release(true, true); this.retry = 0.2; }
   }
 
-  /** reeled in to something low: a quick, taut pull, and over the top of it */
-  private updateHaul(dt: number, a: Anchor) {
-    this.swingAge += dt;
-    if (this.input.hit('jump')) { this.release(false); this.popUp(6, 10); return; }
-    const to = a.point.clone().sub(this.chest);
-    const far = to.length();
-    to.divideScalar(far || 1);
-    this.vel.addScaledVector(to, Math.min(1, this.swingAge * 6) * 64 * dt);
-    // drifting aside is taken off, so he goes where the line leads
-    const side = this.vel.clone().addScaledVector(to, -this.vel.dot(to));
-    this.vel.addScaledVector(side, -Math.min(1, 2.6 * dt));
-    this.vel.y -= 14 * dt;
-    if (this.vel.length() > 34) this.vel.setLength(34);
-    const res = this.integrate(dt);
-    a.length = a.target = this.chest.distanceTo(a.pivot);
-    a.stretch = 0;
-    this.load = 1;
-    this.face(this.vel, dt, 9);
-    if (res.grounded && this.swingAge > 0.35) {
-      this.anchor = null;
-      this.mode = 'ground';
-      this.retry = 0.25;
-      this.action = null;
-      return;
-    }
-    if (far < 4.5 || this.swingAge > 1.2 || (this.swingAge > 0.2 && this.vel.dot(to) < 0)) {
-      this.release(false);
-      this.popUp(0, 8);
-      this.retry = 0.25;
-    }
-  }
-
-  /** a hop up off the end of a line, eased in like the release itself */
-  private popUp(add: number, least: number) {
-    const v = this.settled();
-    v.y = Math.max(v.y + add, least);
-    this.swerve(v, 0.16);
-  }
-
   /** bend the swing around what the arc ahead would meet, and keep to the middle of the street */
   private avoid(dt: number, a: Anchor, mass: Vector3, wish: Vector3) {
     this.lookClock -= dt;
@@ -1222,7 +1173,7 @@ export class PlayerController {
         // with room to spare the line swings round in a curve
         if (clear > 0.4) this.dodgeRate = Math.min(this.dodgeRate, 150 / Math.max(30, flat));
         // no way round: take in line and ride over it
-        if (!this.dodge) { a.target = Math.max(5, Math.min(a.target, a.length - 7)); a.reel = 44; }
+        if (!this.dodge) { a.target = Math.max(5, Math.min(a.target, a.length - 7)); a.reel = REEL * 1.4; }
       }
       const wandering = !wish.lengthSq() || wish.x * this.vel.x + wish.z * this.vel.z > flat * 0.8;
       if (wandering && flat > 10) this.drift = clamp(corridorOffset(this.physics, mass, right) ?? 0, -7, 7);
@@ -1245,7 +1196,7 @@ export class PlayerController {
     const clear = this.clearance(0.55);
     if (clear < CLEARANCE && this.vel.y < 6) {
       a.target = Math.max(5, Math.min(a.target, a.length - (CLEARANCE - clear) * 2));
-      a.reel = 44;
+      a.reel = REEL * 1.4;
     }
     // the faster the drop, the sooner the cushion starts
     const margin = 4.5 + Math.min(6, (this.vel.y * this.vel.y) / 220);

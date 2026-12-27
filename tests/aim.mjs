@@ -61,6 +61,12 @@ const result = await page.evaluate(() => {
     return way && way.point.distanceTo(seen.point) > 0.3 ? { hit: way, blocked: true } : { hit: seen, blocked: false };
   };
 
+  /** can a line from here swing him from that spot */
+  const swings = (hit) => {
+    const c = p.chest, rise = hit.point.y - c.y;
+    return rise >= 6.3 && rise >= 0.27 * hit.point.distanceTo(c) && !(hit.normal.y > 0.9 && hit.collider !== undefined);
+  };
+
   const r = { swing: [], zip: [], moved: [], strand: [], blocked: 0, auto: 0, autoTried: 0, low: 0, side: 0, high: 0, markers: 0 };
   let tries = 0;
   while ((r.swing.length < 80 || r.zip.length < 40) && tries++ < 2000) {
@@ -84,6 +90,8 @@ const result = await page.evaluate(() => {
     if (!want) continue;
     const dist = want.hit.point.distanceTo(p.chest);
     if (dist < 3.5 || dist > 94 || (want.hit.normal.y > 0.7 && want.hit.point.y < p.pos.y + 0.6)) continue;
+    // the hook button swings, so it takes the aimed spot only when that stands well above
+    if (!zip && !swings(want.hit)) continue;
     const expected = want.hit.point.clone();
     g.input.simulate(zip ? 'Mouse2' : 'Mouse0', true);
     g.step(1 / 60);
@@ -127,7 +135,7 @@ const result = await page.evaluate(() => {
     if (!want || !want.blocked) continue;
     const d = want.hit.point.distanceTo(p.chest);
     // (nearer than this the hero is there at once and lets the line go in the same step)
-    if (d < 4.5 || d > 94 || (want.hit.normal.y > 0.7 && want.hit.point.y < p.pos.y + 0.6)) continue;
+    if (d < 4.5 || d > 94 || !swings(want.hit)) continue;
     g.input.simulate('Mouse0', true);
     g.step(1 / 60);
     inWay.push(p.anchor ? p.anchor.point.distanceTo(want.hit.point) : 999);

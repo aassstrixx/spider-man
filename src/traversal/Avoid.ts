@@ -18,9 +18,10 @@ function blocked(physics: Physics, pos: Vector3, dir: Vector3, dist: number): Hi
 /**
  * Turns `velocity` away from anything it is about to hit. Returns the angle it
  * was turned by (so a rope can be turned with it). When there is no way round,
- * the flight is slowed and lifted instead.
+ * the flight is slowed; it is lifted only when something could lift it (`lift`:
+ * a line or the wing). A body with nothing to hold never rises off thin air.
  */
-export function steerClear(physics: Physics, pos: Vector3, velocity: Vector3, dt: number, gain = 1, meetHeadOn = false): number {
+export function steerClear(physics: Physics, pos: Vector3, velocity: Vector3, dt: number, gain = 1, meetHeadOn = false, lift = true): number {
   const speed = Math.hypot(velocity.x, velocity.z);
   // alongside: a gentle push off facades that are close enough to clip
   const dir = speed > 0.5 ? new Vector3(velocity.x, 0, velocity.z).divideScalar(speed) : new Vector3(0, 0, 1);
@@ -52,10 +53,10 @@ export function steerClear(physics: Physics, pos: Vector3, velocity: Vector3, dt
       return turn;
     }
   }
-  // boxed in: brake and climb, so that contact, if it comes, is a soft one
+  // boxed in: brake (and climb, on a line or a wing), so that contact, if it comes, is soft
   const brake = 1 - Math.min(0.5, (speed / Math.max(4, hit.distance)) * 0.9 * dt * gain);
   velocity.x *= brake;
   velocity.z *= brake;
-  velocity.y = Math.max(velocity.y, Math.min(14, velocity.y + 42 * dt * gain));
+  if (lift) velocity.y = Math.max(velocity.y, Math.min(14, velocity.y + 42 * dt * gain));
   return 0;
 }
