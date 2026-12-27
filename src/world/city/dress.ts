@@ -9,17 +9,17 @@ import { Flag, Kind, Style } from './format';
 import { crossing } from './ground';
 import { Marks, Paving } from './roadbed';
 
-export interface Dressing { props: Prop[]; spots: Spot[] }
+export interface Dressing { props: Prop[]; spots: Spot[]; signals: Signal[] }
 
 const CARS = ['#a8242c', '#2b4a7a', '#d8d8d4', '#23232b', '#6a7a80', '#2f5a44', '#b8a070', '#7a2a44', '#8a8c94', '#1c5a6a'];
-const LEAVES = ['#2c5a3c', '#3f6a34', '#4a5a2c', '#2a5c4c', '#557a2e', '#35683a'];
+const LEAVES = ['#5a9a3c', '#6aaa38', '#7ca834', '#4a8c48', '#88b440', '#589440'];
 /** by species group: plane, flowering, locust, ginkgo, oak, other, conifer */
-const CROWNS: (string | null)[] = [null, '#c8708c', '#6c8c30', '#a89a28', '#4a6a2c', null, '#1c4434'];
+const CROWNS: (string | null)[] = [null, '#e890ac', '#92b83c', '#c8bc34', '#628c38', null, '#2c6448'];
 
 export function treeProp(x: number, y: number, z: number, trunk: number, species: number, r: () => number): Prop {
   const k = 0.62 + Math.min(trunk, 36) / 44 + r() * 0.12;
   const spread = species === 6 ? 0.6 : species === 0 ? 1.12 : 0.95;
-  return { kind: 'tree', x, y, z, rot: r() * 6.28, sx: k * spread, sy: k * (species === 6 ? 1.25 : 1), sz: k * spread, variant: species === 6 || species === 3 ? 2 : species === 1 ? 1 : (r() * 3) | 0, color: CROWNS[species] ?? LEAVES[(r() * LEAVES.length) | 0] };
+  return { kind: 'tree', x, y, z, rot: r() * 6.28, sx: k * spread, sy: k * (species === 6 ? 1.25 : 1), sz: k * spread, variant: species === 0 ? 0 : species === 6 || species === 3 ? 2 : species === 1 ? 1 : 1 + ((r() * 2) | 0), color: CROWNS[species] ?? LEAVES[(r() * LEAVES.length) | 0] };
 }
 
 const prop = (kind: PropKind, x: number, y: number, z: number, rot = 0, extra: Partial<Prop> = {}): Prop => ({ kind, x, y, z, rot, sx: 1, sy: 1, sz: 1, variant: 0, ...extra });
@@ -73,14 +73,85 @@ export function rooftop(b: Block, out: Prop[]) {
   if (size > 500 && r() < 0.2) put('duct', 3);
 }
 
+export interface Signal {
+  /** the middle of the junction, and whether it is the avenue's light */
+  x: number; z: number; avenue: boolean;
+  /** the pole, and which way its local frame is turned */
+  px: number; pz: number; yaw: number;
+}
+
+/** a pole at the far corner of every approach to a junction, facing who comes */
+function signals(chunk: CityChunk, out: Prop[]): Signal[] {
+  const list: Signal[] = [];
+  for (const s of chunk.streets) {
+    if (s.kind !== Kind.Street || s.points.length < 2 || s.width < 6 || (s.marks ?? 0) & Marks.Closed) continue;
+    const n = s.points.length, insets = crossing(s);
+    for (const [way, end, from, inset] of [[1, s.points[n - 1], s.points[n - 2], insets[1]], [-1, s.points[0], s.points[1], insets[0]]] as [number, P, P, number][]) {
+      if (!(s.flags & (Flag.Both | (way > 0 ? Flag.With : Flag.Against))) || inset < 2.5) continue;
+      const L = Math.hypot(end[0] - from[0], end[1] - from[1]) || 1, dx = (end[0] - from[0]) / L, dz = (end[1] - from[1]) / L;
+      // (across the junction, on the driver's right)
+      let aside = s.width / 2 + 0.8 + (s.shift ?? 0) * way;
+      const forward = inset + 0.8;
+      for (let k = 0; k < 4 && onRoadway(end[0] + dx * forward - dz * aside, end[1] + dz * forward + dx * aside); k++) aside += 1.2;
+      const px = end[0] + dx * forward - dz * aside, pz = end[1] + dz * forward + dx * aside;
+      if (onRoadway(px, pz) || inPark(px, pz) || list.some((o) => Math.hypot(o.px - px, o.pz - pz) < 3)) continue;
+      const yaw = Math.atan2(dz, -dx);
+      list.push({ x: end[0], z: end[1], avenue: Math.abs(dz) > Math.abs(dx), px, pz, yaw });
+      out.push(prop('signal', px, 0, pz, yaw));
+    }
+  }
+  return list;
+}
+
+/** café tables, planters and benches out on the closed plazas */
+function plazaFittings(chunk: CityChunk, out: Prop[], spots: Spot[], skip: (x: number, z: number) => boolean, r: () => number) {
+  for (const patch of chunk.patches) {
+    if (patch.kind !== Paving.Plaza) continue;
+    const ring = patch.rings[0];
+    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+    for (const [x, z] of ring) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
+    for (let x = x0 + 1.6; x < x1 - 1.2; x += 3.8) {
+      for (let z = z0 + 1.8; z < z1 - 1.2; z += 4.2) {
+        const px = x + (r() - 0.5), pz = z + (r() - 0.5), roll = r();
+        if (roll > 0.34 || skip(px, pz) || !inRing(px, pz, ring) || !inRing(px + 1.4, pz, ring) || !inRing(px - 1.4, pz, ring)) continue;
+        if (roll < 0.18) {
+          out.push(prop('cafe', px, 0, pz, r() * 6, { color: ['#3a7ae0', '#e0485a', '#2ab0a0', '#e8b030'][(r() * 4) | 0] }));
+          if (r() < 0.8) spots.push({ x: px + 0.72, y: 0, z: pz, yaw: -Math.PI / 2, act: 'sit' });
+          if (r() < 0.5) spots.push({ x: px - 0.72, y: 0, z: pz, yaw: Math.PI / 2, act: 'sit' });
+        } else if (roll < 0.26) out.push(prop('planter', px, 0, pz, r() * 6));
+        else if (roll < 0.3) out.push(prop('bench', px, 0, pz, ((r() * 4) | 0) * (Math.PI / 2)));
+      }
+    }
+    // posts where the plaza meets the traffic
+    for (let i = 0; i < ring.length; i++) {
+      const [ax, az] = ring[i], [bx, bz] = ring[(i + 1) % ring.length];
+      const L = Math.hypot(bx - ax, bz - az);
+      if (L < 4) continue;
+      let nx = -(bz - az) / L, nz = (bx - ax) / L;
+      if (inRing((ax + bx) / 2 + nx * 0.2, (az + bz) / 2 + nz * 0.2, ring)) { nx = -nx; nz = -nz; }
+      for (let u = 1; u < L - 0.8; u += 2.1) {
+        const x = ax + ((bx - ax) * u) / L, z = az + ((bz - az) * u) / L;
+        if (!skip(x, z) && onRoadway(x + nx * 1.2, z + nz * 1.2)) out.push(prop('bollard', x - nx * 0.4, 0, z - nz * 0.4));
+      }
+    }
+  }
+}
+
 export function dressChunk(chunk: CityChunk, inSquare: (x: number, z: number) => boolean): Dressing {
   const r = rng(chunk.i * 6151 + chunk.j * 389 + 5);
   const props: Prop[] = [], spots: Spot[] = [];
   for (const b of chunk.buildings) rooftop(b, props);
   for (const t of chunk.trees) {
     // (the big park's trees come from its own survey)
-    if (!inPark(t.x, t.z)) props.push(treeProp(t.x, 0, t.z, t.trunk, t.species, r));
+    if (inPark(t.x, t.z)) continue;
+    props.push(treeProp(t.x, 0, t.z, t.trunk, t.species, r));
+    // a tree by the roadway stands in a railed pit, long side to the kerb
+    const by = (dx: number, dz: number) => onRoadway(t.x + dx, t.z + dz) || onRoadway(t.x + dx * 1.7, t.z + dz * 1.7);
+    if (by(3, 0) || by(-3, 0)) props.push(prop('treepit', t.x, 0, t.z, 0));
+    else if (by(0, 3) || by(0, -3)) props.push(prop('treepit', t.x, 0, t.z, Math.PI / 2));
   }
+  plazaFittings(chunk, props, spots, inSquare, r);
+  const lights = signals(chunk, props);
   for (const s of chunk.streets) {
     if (s.kind !== Kind.Street || s.points.length < 2) continue;
     const mid = s.points[s.points.length >> 1];
@@ -121,12 +192,14 @@ export function dressChunk(chunk: CityChunk, inSquare: (x: number, z: number) =>
             if (p && taken && !inSquare(p[0], p[1]) && carFits(p)) props.push(prop(big ? 'van' : 'car', p[0], 0, p[1], Math.atan2(dx * way, dz * way), { color: taxi ? '#d8a010' : color, variant: taxi ? 1 : !big && color.charCodeAt(1) % 3 === 0 ? 2 : 0 }));
           }
         }
-        for (const [kind, chance, v] of [['hydrant', 0.3, 0.8], ['trash', 0.55, 1.5], ['mailbox', 0.16, 1.3], ['newsbox', 0.2, 1.2], ['bags', 0.18, 2.4], ['meter', 0.5, 0.6], ['bikerack', 0.14, 1.5], ['phone', 0.05, 1.6], ['cart', 0.08, 2], ['busstop', 0.07, 1.8], ['bench', 0.14, 2.6], ['subway', 0.035, 2.4]] as [PropKind, number, number][]) {
+        for (const [kind, chance, v] of [['hydrant', 0.3, 0.8], ['trash', 0.55, 1.5], ['mailbox', 0.16, 1.3], ['newsbox', 0.2, 1.2], ['bags', 0.18, 2.4], ['meter', 0.5, 0.6], ['bikerack', 0.14, 1.5], ['phone', 0.05, 1.6], ['cart', 0.08, 2], ['busstop', 0.07, 1.8], ['bench', 0.14, 2.6], ['subway', 0.035, 2.4], ['clockpost', 0.012, 1.4], ['planter', 0.05, 2.2], ['cone', 0.04, -0.7], ['barrier', 0.02, 0.9]] as [PropKind, number, number][]) {
           const here = r() < chance, u = r() * total;
           const p = at(u, side * (half + v));
-          if (!here || !p || !clear(u) || inSquare(p[0], p[1]) || !footway(p)) continue;
+          // (cones stand in the gutter, everything else on the footway)
+          if (!here || !p || !clear(u) || inSquare(p[0], p[1]) || (v > 0 && !footway(p))) continue;
           const yaw = kind === 'trash' || kind === 'bags' ? r() * 6 : kind === 'cart' || kind === 'bikerack' || kind === 'busstop' || kind === 'subway' ? Math.atan2(-nx * side, -nz * side) : facing;
-          props.push(prop(kind, p[0], 0, p[1], yaw, kind === 'hydrant' ? { color: '#8a2a28' } : kind === 'cart' ? { color: ['#8a2a38', '#9a6a14', '#146a60'][(r() * 3) | 0] } : {}));
+          const tint = kind === 'hydrant' ? '#b83830' : kind === 'cart' ? ['#ffb0b8', '#ffe098', '#a8f0e0'][(r() * 3) | 0] : kind === 'newsbox' ? ['#c83040', '#2a6ac0', '#e8b020'][(r() * 3) | 0] : undefined;
+          props.push(prop(kind, p[0], 0, p[1], yaw, tint ? { color: tint } : {}));
           if (kind === 'bench' && r() < 0.7) spots.push({ x: p[0], y: 0, z: p[1], yaw: facing, act: 'sit' });
           if (kind === 'cart') spots.push({ x: p[0] + nx * side * 1.1, y: 0, z: p[1] + nz * side * 1.1, yaw: facing, act: 'vendor' }, { x: p[0] + dx * 1.7, y: 0, z: p[1] + dz * 1.7, yaw: Math.atan2(-dx, -dz), act: 'queue' });
           if (kind === 'busstop') spots.push({ x: p[0] + dx * 1.2, y: 0, z: p[1] + dz * 1.2, yaw: facing, act: 'watch' });
@@ -135,7 +208,7 @@ export function dressChunk(chunk: CityChunk, inSquare: (x: number, z: number) =>
       done += L;
     }
   }
-  return { props, spots };
+  return { props, spots, signals: lights };
 }
 
 /** raised kerbs of pale granite, with their gutters, along every surveyed curb in a chunk */
