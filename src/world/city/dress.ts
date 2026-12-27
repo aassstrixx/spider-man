@@ -14,7 +14,7 @@ export interface Dressing { props: Prop[]; spots: Spot[]; signals: Signal[] }
 const CARS = ['#a8242c', '#2b4a7a', '#d8d8d4', '#23232b', '#6a7a80', '#2f5a44', '#b8a070', '#7a2a44', '#8a8c94', '#1c5a6a'];
 const LEAVES = ['#5a9a3c', '#6aaa38', '#7ca834', '#4a8c48', '#88b440', '#589440'];
 /** by species group: plane, flowering, locust, ginkgo, oak, other, conifer */
-const CROWNS: (string | null)[] = [null, '#e890ac', '#92b83c', '#c8bc34', '#628c38', null, '#2c6448'];
+const CROWNS: (string | null)[] = [null, '#6aa048', '#86ac40', '#a2b03c', '#628c38', null, '#2c6448'];
 
 export function treeProp(x: number, y: number, z: number, trunk: number, species: number, r: () => number): Prop {
   const k = 0.62 + Math.min(trunk, 36) / 44 + r() * 0.12;

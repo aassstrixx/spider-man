@@ -191,7 +191,7 @@ export function facadeMaterial(merged = false): MeshToonMaterial {
           roof = mix(roof, base * 0.14 + vec3(0.036, 0.034, 0.038), 1.0 - smoothstep(0.5, 0.6, edge));
           roof = mix(roof, ${SNOW_COL}, SNOW * smoothstep(0.1, 0.55, vnoise(q * 0.3 + seed * 3.0) + SNOW * 0.4));
           toonRoof(roof, edge, seed);
-          diffuseColor.rgb = roof * (1.0 - 0.45 * band(edge, 0.56, 0.75));
+          diffuseColor.rgb = roof * (1.0 - 0.45 * band(edge, 0.56, 0.75)) * mix(1.0, mix(0.85, 0.45, smoothstep(60.0, 700.0, distance(cameraPosition, vWorld))), smoothstep(0.6, 1.0, NIGHT) * PHOTO);
         } else {
           float h = vLocal.y + vSize.y * 0.5;
           float wy = vBase + h;                       // height above the street
@@ -325,18 +325,23 @@ export function facadeMaterial(merged = false): MeshToonMaterial {
           float lit, chance;
           vec3 lampCol;
           if (homes) {
-            chance = 0.23 * habit;
+            chance = 0.34 * habit * HOMES;
             // neighbouring windows often belong to one flat
             float flat_ = h21(vec2(floor((id.x + floor(seed * 3.0)) / 2.0), id.y) + seed * 7.0);
             lit = max(step(1.0 - chance * 0.6, rnd), step(1.0 - chance * 0.5, flat_) * step(0.2, rnd));
             float tone = h21(id.yx + seed * 5.0 + face);
             lampCol = tone < 0.4 ? vec3(1.0, 0.54, 0.2) : tone < 0.7 ? vec3(1.0, 0.68, 0.36) : tone < 0.92 ? vec3(1.0, 0.82, 0.6) : vec3(0.7, 0.82, 1.0);
           } else {
-            chance = 0.2 * habit;
+            chance = 0.3 * habit * OFFICES;
             float floorOn = step(1.0 - chance * 0.85, h21(vec2(id.y, seed * 41.0 + face * 0.1)));
             float run = step(0.3, h21(vec2(floor((id.x + floor(h21(vec2(id.y, seed)) * 5.0)) / 5.0), id.y + seed * 13.0)));
-            lit = max(floorOn * run, step(0.955, rnd));
-            lampCol = kind < 0.5 ? vec3(0.95, 0.93, 0.84) : kind < 0.8 ? vec3(0.76, 0.87, 1.0) : vec3(1.0, 0.78, 0.5);
+            lit = max(floorOn * run, step(1.0 - 0.05 * OFFICES, rnd));
+            // fluorescent and LED white, mostly on the cool side; a tenant here
+            // and there has warmer tubes
+            lampCol = h21(vec2(id.y, seed * 67.0)) > 0.9 ? vec3(1.0, 0.74, 0.44)
+              : kind < 0.42 ? vec3(0.84, 0.92, 1.0) : kind < 0.72 ? vec3(0.62, 0.78, 1.0) : kind < 0.88 ? vec3(0.96, 0.95, 0.9) : vec3(1.0, 0.76, 0.46);
+            // the lowest floors of a tower stay lit: its halls and the floors over them
+            if (vSize.y > 42.0 && vBase + h < 11.0) lit = max(lit, step(0.3, h21(id * 1.7 + seed * 13.0)));
           }
 
           // (the animated style's night: most windows cyan, a few crimson)
@@ -372,6 +377,11 @@ export function facadeMaterial(merged = false): MeshToonMaterial {
               deep = mix(deep, lampCol * vec3(0.6, 0.3, 0.45) * (0.7 + 0.3 * step(0.5, fract(wuv.x * 14.0))), drape * 0.9);
               float blind = step(blindR, 0.24) * step(0.35 + blindR, wuv.y);
               deep = mix(deep, lampCol * (0.55 + 0.25 * step(0.4, fract(f.y * cell.y / 0.14))), blind);
+            } else {
+              float shade_ = step(h21(id + 17.0), 0.45) * step(0.35 + 0.6 * h21(id.yx + 23.0), wuv.y);
+              deep = mix(deep, lampCol * (0.3 + 0.12 * step(0.45, fract(f.y * cell.y / 0.16))), shade_);
+              deep *= 1.0 - 0.45 * (1.0 - smoothstep(0.04, 0.32, wuv.y));   // the dimmer foot of the room
+              deep += lampCol * 0.5 * band(wuv.y, 0.93, 0.965) * band(fract(wuv.x * 2.0), 0.2, 0.8) * (1.0 - shade_);
             }
             room = mix(room, deep, fine);
           } else if (homes) {
@@ -443,7 +453,27 @@ export function facadeMaterial(merged = false): MeshToonMaterial {
             if (style == 15) cover *= step(mod(id.x, 4.0), 2.5);
             float blur = smoothstep(0.16 - 0.11 * PAINTED, 0.55 - 0.33 * PAINTED, max(fw.x, fw.y));
             float share = mix(lit, chance, blur);
-            vec3 farGlow = mix(reflection * 0.95, lampCol * mix(0.9, 0.5, PHOTO) * mix(0.12, 1.0, mix(NIGHT, smoothstep(0.3, 1.0, NIGHT), PHOTO)) + reflection * 0.8 * (1.0 - NIGHT), share);
+            // at night the grid calms with distance: near by each window has a
+            // strength of its own, further off they run together into a soft glow,
+            // a little uneven from floor to floor, never black and white squares
+            float dusk_ = mix(NIGHT, smoothstep(0.3, 1.0, NIGHT), PHOTO);
+            float m = max(fw.x, fw.y);
+            float away_ = smoothstep(500.0, 2500.0, distance(cameraPosition, vWorld));
+            float part = homes ? chance * 0.9 : chance * 0.66 + 0.05 * OFFICES;
+            // a cell a pixel or two across, so floors read as fine broken lines of
+            // light over a faint glow; no hard edges and no black squares
+            vec2 q = g / vec2(max(2.0, m * 2.4), max(1.0, m * 1.3));
+            vec2 qi = floor(q) + seed * 71.0 + face, qf = smoothstep(0.15, 0.85, fract(q));
+            float grain = mix(mix(h21(qi), h21(qi + vec2(1.0, 0.0)), qf.x), mix(h21(qi + vec2(0.0, 1.0)), h21(qi + 1.0), qf.x), qf.y);
+            float cut = 1.0 - clamp(part * 1.35, 0.05, 0.9);
+            float runs = 0.07 + 0.3 * part + 0.62 * smoothstep(cut - 0.18, cut + 0.2, grain);
+            float spark = mix(lit * (0.4 + 0.6 * h21(id + 4.0)), runs, smoothstep(0.25, 0.8, m));
+            share = mix(share, spark, dusk_);
+            float power_ = 1.0;
+            vec3 farLamp = mix(lampCol, vec3(1.0, 0.8, 0.56), 0.3 * away_ * dusk_);
+            // (the exposure a camera takes for a city at night: far windows stay bright points)
+            float carry = 1.0 + 0.25 * smoothstep(120.0, 800.0, distance(cameraPosition, vWorld)) * NIGHT;
+            vec3 farGlow = mix(reflection * 0.95, farLamp * power_ * carry * mix(0.9, 0.62, PHOTO) * mix(0.12, 1.0, dusk_) + reflection * 0.8 * (1.0 - NIGHT), share);
             vec3 farWall = wall * (1.0 + 0.16 * (step(0.12, fract(g.y)) - 0.88) * (1.0 - blur));
             // (the standing piers between bays, box filtered, and the crown and base of the block)
             float pilaster = pulse(g.x / 3.0, 0.0, 0.11, fw.x / 3.0 + 1e-3);
@@ -453,13 +483,11 @@ export function facadeMaterial(merged = false): MeshToonMaterial {
             farWall = mix(farWall, trim, crown * 0.75);
             cover *= 1.0 - crown;
             farWall *= 1.0 - 0.2 * (1.0 - smoothstep(5.5, 7.0, h)) * step(12.0, vSize.y);
-            // whole floors of an office are lit or dark together
-            float storey = step(0.62, h21(vec2(floor(g.y), seed * 41.0 + face * 0.1)));
-            share = mix(share, curtainWall ? storey * 0.55 : share, smoothstep(0.3, 0.7, max(fw.x, fw.y)));
             // (painted: a few floors and bays at a time take one tone, so blocks read as shapes)
             farWall *= 1.0 + PAINTED * 0.5 * (h21(vec2(floor(g.y / 5.0), floor(g.x / 7.0) + seed * 31.0)) - 0.5);
             col = mix(col, mix(farWall, pane, cover), far);
-            glow = mix(glow, farGlow * cover, far);
+            // (the foot of a tower, lit halls and the street, seen from far off)
+            glow = mix(glow, farGlow * cover + vec3(1.0, 0.82, 0.58) * 0.42 * step(42.0, vSize.y) * (1.0 - smoothstep(3.0, 16.0, vBase + h)) * away_ * dusk_, far);
           }
 
           // street level: shops with real depth behind the glass
@@ -514,17 +542,34 @@ export function facadeMaterial(merged = false): MeshToonMaterial {
           }
 
           // architectural floodlighting: warm white lamps along the foot of a crown,
-          // each throwing its own scallop that fades as it climbs the stone
-          if (floodlit) {
+          // each throwing its own scallop that fades as it climbs the stone; old
+          // stone setbacks are washed the same way. Most go out in the small hours.
+          float lightsUp = NIGHT * (1.0 - 0.85 * SMALLHOURS);
+          bool stone = style == 1 || style == 12 || style == 13;
+          if (floodlit || (stone && vBase > 28.0 && h21(vec2(seed, 79.0)) < 0.4)) {
             float scallop = 0.62 + 0.38 * pow(abs(cos(u * 0.62)), 2.0);
-            float reach = 0.8 * exp(-h / 5.5) * scallop + 0.14 * exp(-h / 28.0);
-            glow += vec3(1.0, 0.8, 0.55) * (col * 0.85 + 0.012) * reach * (1.0 - glass * 0.7) * NIGHT;
+            float reach = 1.2 * exp(-h / 7.0) * scallop + 0.2 * exp(-h / 30.0);
+            glow += vec3(1.0, 0.76, 0.48) * (col * 0.95 + 0.02) * reach * (1.0 - glass * 0.7) * lightsUp;
+          }
+          // a whole shaft lit white (the great art deco tower)
+          if ((form & 32) != 0) glow += vec3(1.0, 0.95, 0.88) * (col * 1.15 + 0.06) * (1.0 - 0.45 * glass) * (0.7 + 0.3 * exp(-h / 12.0)) * lightsUp;
+          // a few tall towers, and only a few, wear colour under their parapet
+          if (!homes && vBase + vSize.y > 90.0 && vSize.y > 12.0 && h21(vec2(seed, 71.0)) < 0.1) {
+            float pick = h21(vec2(seed, 73.0));
+            vec3 hue = pick < 0.45 ? vec3(1.0, 0.78, 0.5) : pick < 0.68 ? vec3(0.45, 0.66, 1.0) : pick < 0.84 ? vec3(1.0, 0.52, 0.1)
+              : pick < 0.93 ? vec3(0.08, 0.9, 0.45) : vec3(0.8, 0.22, 0.8);
+            float top_ = smoothstep(vSize.y - 8.5, vSize.y - 7.0, h);
+            float climb = 1.0 - 0.7 * smoothstep(vSize.y - 7.0, vSize.y, h);
+            float fins = mix(0.82, 0.55 + 0.45 * band(fract(u / 2.6), 0.2, 0.8), fine);
+            glow = glow * (1.0 - 0.5 * top_ * lightsUp) + hue * (col * 0.7 + 0.07) * top_ * climb * fins * lightsUp;
           }
           col *= mix(mix(0.7, 0.86, PHOTO), 1.0, clamp(wy / 10.0, 0.0, 1.0));
           col *= 1.0 - 0.16 * smoothstep(vSize.y - 2.6, vSize.y - 0.4, h);
           toonFacade(col, glow, N, u, h, wy, width, seed, face, g, cols, first, cell.y, lampCol, fine);
           // the street lamps light the lower storeys
           glow += streetColor(dw) * col * 0.42 * exp(-max(wy - 3.0, 0.0) / 9.0) * (1.0 - glass) * NIGHT;
+          // at night a wall away from any lamp is all but black, more so far off
+          col *= mix(1.0, mix(0.82, 0.4, smoothstep(60.0, 700.0, distance(cameraPosition, vWorld))), smoothstep(0.6, 1.0, NIGHT) * PHOTO);
           diffuseColor.rgb = col;
           // glass takes a sharp glint of the sun, stone and brick do not
           gRough = mix(clamp(relief.z + 0.1, 0.4, 0.95), 0.12, glass * (1.0 - frames));
@@ -753,8 +798,16 @@ export function cityGroundMaterial(layer: number): MeshToonMaterial {
           glow += groundMirror(envCity(R, p), vW, V, R, fres, puddle, wet, wet * (0.02 + 0.5 * puddle + 0.14 * uRain)) * (1.0 - SNOW * 0.9) * WETLOOK;
           glow += vec3(0.05, 0.065, 0.11) * ring.z * puddle * (1.0 - 0.7 * PHOTO);   // (a bright crest reads as a printed ring)
         }
-        vec3 lampTint = mix(vec3(1.0, 0.74, 0.46), streetColor(dw), 0.2);
-        glow += lampTint * (col * 1.5 + 0.02 + 0.05 * uRain) * lampPool * uNight;
+        // the city's lamps are LEDs of two vintages: warm, and whiter from the first years
+        vec3 lampTint = mix(mix(vec3(1.0, 0.68, 0.38), vec3(1.0, 0.86, 0.66), step(0.55, h21(floor(p / 260.0)))), streetColor(dw), 0.12);
+        glow += lampTint * (col * 2.3 + 0.032 + 0.05 * uRain) * lampPool * uNight;
+        // from far off the roads themselves read as lines of light, the avenues and
+        // highways brightest, with head and tail lights running along them
+        float afar = smoothstep(160.0, 700.0, reach) * NIGHT;
+        if (afar > 0.0 && (kind == 1 || kind == 2 || kind == 12)) {
+          float big = kind == 2 ? 1.0 : kind == 1 && vSurf.y >= 2.5 ? 0.9 : 0.6;
+          glow += mix(vec3(1.0, 0.5, 0.16), lampTint, 0.35) * 0.27 * big * afar * (0.6 + 0.8 * vnoise(p * 0.035)) * (1.0 - 0.5 * SNOW);
+        }
         // the general spill of the street's light on the ground at night
         glow += streetColor(dw) * col * 0.16 * NIGHT;
         gRough = mix(gRough, 0.2, max(puddle, uRain * wet * 0.5) * WETLOOK);
@@ -812,7 +865,9 @@ export function waterMaterial(riverHalf: number, halfZ: number, pitch: number): 
           refl = mix(refl, streetColor(bank) * 0.65, (1.0 - smoothstep(1.0, 5.0, y)) * (0.3 + 0.7 * pow(abs(cos(z * 0.2417)), 8.0)) * NIGHT);
         }
         float fres = mix(0.3 + 0.7 * pow(1.0 - clamp(-V.y, 0.0, 1.0), 3.0), 0.08 + 0.92 * pow(1.0 - clamp(-V.y, 0.0, 1.0), 4.0), PHOTO);
-        totalEmissiveRadiance += refl * fres;
+        // after dark the river is nearly black, and the moon leaves little on it
+        float black = smoothstep(0.75, 0.95, NIGHT) * PHOTO;
+        totalEmissiveRadiance += refl * fres * (1.0 - 0.35 * black);
         if (PHOTO > 0.5) {
           // deep, silty river water, and the sun broken up by the chop
           diffuseColor.rgb = vec3(0.012, 0.022, 0.022);
@@ -822,7 +877,7 @@ export function waterMaterial(riverHalf: number, halfZ: number, pitch: number): 
         // the moon's broken road across the water
         float crest = smoothstep(0.7, 0.86, n3) * smoothstep(0.4, 0.75, n2) * fade;
         float toMoon = max(dot(R, SUNDIR), 0.0);
-        totalEmissiveRadiance += mix(SUNCOL, vec3(0.45, 0.58, 1.0), NIGHT) * (pow(toMoon, 24.0) * 0.12 + pow(toMoon, 90.0) * smoothstep(0.55, 0.8, n3) * 1.4) * gSun * (1.0 - OVERCAST);
+        totalEmissiveRadiance += mix(SUNCOL, vec3(0.45, 0.58, 1.0), NIGHT) * (pow(toMoon, 24.0) * 0.12 + pow(toMoon, 90.0) * smoothstep(0.55, 0.8, n3) * 1.4) * gSun * (1.0 - OVERCAST) * (1.0 - 0.85 * black);
         totalEmissiveRadiance += vec3(0.3, 0.38, 0.6) * crest * 0.05 * (1.0 - PHOTO);
         // far out, the low sun or the moon scatters into a road of hard flecks
         vec2 sa = normalize(SUNDIR.xz + 1e-4);
@@ -833,7 +888,7 @@ export function waterMaterial(riverHalf: number, halfZ: number, pitch: number): 
           vec2 q = vec2(dot(vW.xz, vec2(sa.y, -sa.x)) * 0.13, dot(vW.xz, sa) * 0.045);
           float fleck = smoothstep(0.6, 0.8, vnoise(q + vec2(uTime * 0.25, uTime * 0.6)) * 0.65 + vnoise(q * 3.1 - uTime * 0.4) * 0.35);
           totalEmissiveRadiance += mix(SUNCOL * mix(0.55, 1.5, smoothstep(0.1, 0.4, NIGHT)), vec3(0.42, 0.55, 0.95), smoothstep(0.75, 0.9, NIGHT))
-            * path * (fleck * 0.9 + 0.08) * smoothstep(90.0, 420.0, reach) * (1.0 - OVERCAST) * (1.0 - FOGGY);
+            * path * (fleck * 0.9 + 0.08) * smoothstep(90.0, 420.0, reach) * (1.0 - OVERCAST) * (1.0 - FOGGY) * (1.0 - 0.92 * black);
         }
       }`);
   };
@@ -855,11 +910,24 @@ export function waterMaterial(riverHalf: number, halfZ: number, pitch: number): 
 export function partMaterial(foliage = false): MeshToonMaterial {
   const m = new MeshToonMaterial({ vertexColors: true, gradientMap: worldGradient(), side: foliage ? DoubleSide : FrontSide });
   m.onBeforeCompile = (s) => {
-    s.vertexShader = 'attribute float aGlow; attribute vec2 aLeaf; varying vec2 vLeaf; varying float vCrown; varying vec3 vAcross; varying vec3 vUp; varying float vGloss; varying float vBark; varying vec3 vGlow; varying vec3 vPart; varying vec3 vOwn; varying vec3 vOwnN;\n' + s.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+    s.vertexShader = (foliage ? 'uniform float uTime;\n' : '') + 'attribute float aGlow; attribute vec2 aLeaf; varying vec2 vLeaf; varying float vCrown; varying vec3 vAcross; varying vec3 vUp; varying float vGloss; varying float vBark; varying vec3 vGlow; varying vec3 vPart; varying vec3 vOwn; varying vec3 vOwnN;\n' + s.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
       vGlow = color * max(aGlow, 0.0);
       // (-0.4: leaves; aLeaf is their place on the leaf picture, x < 0 the solid heart of a crown)
       vCrown = step(abs(aGlow + 0.4), 0.05);
       vLeaf = aLeaf;
+      #ifdef FOLIAGE
+      {
+        // a light wind stirs the leaves: the more the higher they hang
+        vec3 stand = vec3(0.0);
+        #ifdef USE_INSTANCING
+          stand = instanceMatrix[3].xyz;
+        #endif
+        float gust = sin(uTime * 1.5 + stand.x * 0.31 + stand.z * 0.23) + 0.45 * sin(uTime * 3.3 + position.x * 2.1 + position.y * 1.3 + position.z * 1.7);
+        float give = vCrown * clamp(position.y * 0.22, 0.12, 1.0);
+        transformed.x += gust * 0.034 * give;
+        transformed.z += gust * 0.022 * give;
+      }
+      #endif
       // (-1: bark, its own colour and a little light of its own; -2: just its own colour)
       vBark = step(abs(aGlow + 1.0), 0.1);
       // (-0.1: vehicle paint; -0.25: glass and polished metal)
@@ -922,7 +990,7 @@ export function partMaterial(foliage = false): MeshToonMaterial {
         // lamps and lit panes are dim by day; snow settles on whatever faces the sky
         totalEmissiveRadiance += vGlow * mix(0.22, 1.0, NIGHT);
         float upward = dot(normal, normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz));
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.62, 0.68, 0.8), SNOW * smoothstep(0.55, 0.85, upward) * step(length(vGlow), 0.01) * (1.0 - 0.55 * vCrown));
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.62, 0.68, 0.8), SNOW * smoothstep(0.55, 0.85, upward) * step(length(vGlow), 0.01) * (1.0 - 0.72 * vCrown));
         #ifdef USE_FOG
           float rim = pow(1.0 - clamp(abs(dot(normal, normalize(vViewPosition))), 0.0, 1.0), 3.0);
           // (in a photograph lamp light falls from above, no brighter on a figure than on the ground at its feet)

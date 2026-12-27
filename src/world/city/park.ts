@@ -7,6 +7,7 @@ import { Surface } from '../materials';
 import type { Prop, Spot } from '../layout';
 import { CHUNK, data, inRing, type P } from './data';
 import { treeProp } from './dress';
+import { GREENS } from './greenery';
 import { Sheet } from './ground';
 
 /** where the castle stands on its rock, for the landmark that is lifted onto it */
@@ -381,15 +382,53 @@ function fill(): Map<string, Fill> {
       if (r() < 0.3) at(bx, bz).spots.push({ x: bx, y: parkHeight(bx, bz), z: bz, yaw, act: r() < 0.1 ? 'sax' : 'sit' });
     }
   }
-  // the woods are filled in between the surveyed trunks
-  const STEP = 9;
-  for (const ring of park.areas.wood ?? []) {
-    const [a, b, c, d] = boundsOf(ring);
-    for (let z = c; z <= d; z += STEP) {
-      for (let x = a; x <= b; x += STEP) {
-        const px = x + (r() - 0.5) * 6, pz = z + (r() - 0.5) * 6;
-        if (!inRing(px, pz, ring) || !inRing(px, pz, park.outline) || taken.has(mark(px, pz)) || !open(px, pz)) continue;
-        plant(px, pz, 6 + r() * 26, r() < 0.5 ? 1 : (r() * 7) | 0);
+  // the woods are filled in between the surveyed trunks, and the park is mostly wood:
+  // what is not lawn, ball ground, water, rock, paving or a walk is planted
+  const boxed = (names: string[]) => names.flatMap((k) => (park.areas[k] ?? []).map((ring) => ({ ring, box: boundsOf(ring) })));
+  const within = (list: ReturnType<typeof boxed>, x: number, z: number) => list.some(({ ring, box: [a, b, c, d] }) => x >= a && x <= b && z >= c && z <= d && inRing(x, z, ring));
+  const lawns = boxed(['grass', 'pitch', 'diamond', 'sand', 'zoo']), woods = boxed(['wood', 'garden']), water = boxed(['water', 'basin']);
+  const nearWater = (x: number, z: number, d: number) => within(water, x + d, z) || within(water, x - d, z) || within(water, x, z + d) || within(water, x, z - d);
+  const [pa, pb, pc, pd] = boundsOf(park.outline);
+  const put0 = (kind: Prop['kind'], x: number, z: number, s: number, color: string, extra: Partial<Prop> = {}) =>
+    at(x, z).props.push({ kind, x, y: parkHeight(x, z) - 0.04, z, rot: r() * 6.283, sx: s, sy: s, sz: s, variant: 0, color, ...extra });
+  const green = () => GREENS[(r() * GREENS.length) | 0];
+  const STEP = 7.2;
+  for (let z = pc; z <= pd; z += STEP) {
+    for (let x = pa; x <= pb; x += STEP) {
+      const px = x + (r() - 0.5) * 5.5, pz = z + (r() - 0.5) * 5.5;
+      if (!inRing(px, pz, park.outline) || taken.has(mark(px, pz)) || !open(px, pz)) continue;
+      const wood = within(woods, px, pz), lawn = !wood && within(lawns, px, pz);
+      if (lawn) {
+        // (a lone shade tree on the open grass now and then)
+        if (r() < 0.012) plant(px, pz, 20 + r() * 16, (r() * 7) | 0);
+        continue;
+      }
+      if (r() < (wood ? 0.92 : 0.66)) {
+        const by = nearWater(px, pz, 5) && r() < 0.35;
+        if (by) at(px, pz).props.push({ ...treeProp(px, parkHeight(px, pz) - 0.05, pz, 14 + r() * 14, 5, r), variant: 4 });
+        else plant(px, pz, 6 + r() * 26, r() < 0.34 ? 1 : r() < 0.07 ? 6 : (r() * 6) | 0);
+      }
+    }
+  }
+  // undergrowth between the trunks, rocks here and there, reeds along the water
+  for (let z = pc; z <= pd; z += 4.6) {
+    for (let x = pa; x <= pb; x += 4.6) {
+      const px = x + (r() - 0.5) * 4, pz = z + (r() - 0.5) * 4;
+      if (!inRing(px, pz, park.outline) || taken.has(mark(px, pz)) || !open(px, pz)) continue;
+      const wood = within(woods, px, pz), roll = r();
+      if (!wood && within(lawns, px, pz)) continue;
+      if (roll < (wood ? 0.34 : 0.14)) put0('shrub', px, pz, 0.7 + r() * 1.1, green());
+      else if (roll < (wood ? 0.37 : 0.17)) put0('bedwild', px, pz, 1.2 + r(), green());
+      else if (roll < (wood ? 0.385 : 0.176)) put0('rock', px, pz, 0.6 + r() * 1.7, '#ffffff');
+    }
+  }
+  for (const { ring } of water) {
+    for (let i = 0; i < ring.length; i++) {
+      const [ax, az] = ring[i], [bx, bz] = ring[(i + 1) % ring.length], L = Math.hypot(bx - ax, bz - az) || 1;
+      for (let u = 0; u < L; u += 2.6) {
+        if (r() > 0.4) continue;
+        const x = ax + ((bx - ax) * u) / L + (r() - 0.5) * 1.2, z = az + ((bz - az) * u) / L + (r() - 0.5) * 1.2;
+        if (inRing(x, z, park.outline) && !taken.has(mark(x, z))) put0(r() < 0.82 ? 'reeds' : 'rock', x, z, 0.7 + r() * 0.6, '#ffffff');
       }
     }
   }

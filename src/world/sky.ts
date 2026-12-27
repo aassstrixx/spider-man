@@ -78,7 +78,7 @@ const TIMELINE: [number, Look][] = [
 // The same hours as a camera would see them: a plain sky, one hue of haze, warm
 // sun and cool shade, and the orange-grey glow of a city after dark.
 const clearNight: Look = {
-  top: '#070b17', mid: '#0d1426', low: '#1d2234', after: '#2c2224', haze: '#272833', horizon: '#4e403d', wash: 1,
+  top: '#04060d', mid: '#070b16', low: '#10151f', after: '#1c1718', haze: '#181b25', horizon: '#2e2a30', wash: 1,
   sun: '#a9bcdc', sunI: 1.05, fill: '#666e94', fillI: 0.36, hemiSky: '#55668e', hemiGround: '#7e6048', hemiI: 1.9,
   night: 1, dir: 3, disc: '#eef2ff', cloud: '#1a1d2a', cloudLit: '#3c363c', grey: '#20232c', murk: '#2e2e36',
   shade: [1, 1, 1], light: [1, 1, 1], sat: 1, bloom: 0.62,
@@ -176,7 +176,7 @@ function saved(): Saved {
 }
 
 /** the size of the uniform array; the meaning of each slot is in `GLSL_SKY` */
-const SLOTS = 23;
+const SLOTS = 24;
 export const skyData = new Float32Array(SLOTS * 3);
 export const skyUniform = { value: skyData };
 
@@ -203,6 +203,11 @@ uniform vec3 uSky[${SLOTS}];
 #define CYANWIN uSky[21].z
 #define PAINTED uSky[22].x
 #define DUSK uSky[22].y
+/* how much of the city is still up: offices and homes against their evening
+   share, and 1 in the small hours when the crowns of towers are put out */
+#define OFFICES uSky[23].x
+#define HOMES uSky[23].y
+#define SMALLHOURS uSky[23].z
 #endif
 `;
 // every built-in material gets the array, so that the fog of all of them can read it
@@ -214,6 +219,18 @@ export const DISTRICT_AIR = [
   { haze: '#321a52', horizon: '#8c4054' }, { haze: '#0e3286', horizon: '#4a44c4' },
   { haze: '#44186c', horizon: '#a03684' }, { haze: '#06424e', horizon: '#1c8274' },
 ];
+
+// Who is still up, hour by hour: offices empty through the evening, homes fill
+// towards nine and go dark after midnight (see docs/nyc-night-lighting.md).
+type Curve = [number, number][];
+const OFFICES_BY_HOUR: Curve = [[0, 0.62], [2, 0.42], [4.5, 0.36], [6, 0.55], [8, 1.2], [17, 1.55], [20, 1.25], [22, 1], [24, 0.62]];
+const HOMES_BY_HOUR: Curve = [[0, 0.6], [2, 0.27], [4.5, 0.2], [6, 0.65], [8, 0.7], [17, 0.85], [20, 1.35], [22, 1.15], [24, 0.6]];
+function curve(c: Curve, h: number): number {
+  let i = 0;
+  while (i < c.length - 2 && c[i + 1][0] <= h) i++;
+  const [a, x] = c[i], [b, y] = c[i + 1];
+  return x + (y - x) * Math.min(1, Math.max(0, (h - a) / (b - a)));
+}
 
 const settings = saved();
 let lookAt: [Look, Look, number] = [night, night, 0];
@@ -330,6 +347,7 @@ export const sky = {
     put(16, veil(colour('cloud'), 0.6, 0.8));
     put(17, veil(colour('cloudLit'), 0.75, 0.8));
     put(18, veil(colour('grey'), 0, 0.8));
+    skyData.set([curve(OFFICES_BY_HOUR, h), curve(HOMES_BY_HOUR, h), h >= 2 && h < 5.5 ? 1 : 0], 23 * 3);
 
     light.night = night_;
     light.sun.copy(colour('sun')).lerp(grey, overcast * 0.35);
