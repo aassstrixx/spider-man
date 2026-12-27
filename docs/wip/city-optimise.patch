@@ -1,0 +1,838 @@
+diff --git a/src/world/WorldManager.ts b/src/world/WorldManager.ts
+index 048fab3..1c10173 100644
+--- a/src/world/WorldManager.ts
++++ b/src/world/WorldManager.ts
+@@ -10,6 +10,7 @@ import type { Physics } from '../physics/Physics';
+ import { Grapple } from '../traversal/Grapple';
+ import type { MapSource } from '../ui/mapData';
+ import { buildBridge } from './bridge';
++import { Crowd, lean, type Piece, type Placed } from './crowd';
+ import { Harbour } from './boats';
+ import { parkFill, parkGround, parkSolids, parkSquares, parkWall, parkWater } from './city/park';
+ import { Quads, roofAt, shellGeometry, trim } from './city/buildings';
+@@ -49,7 +50,7 @@ const RANGE: Partial<Record<PropKind, number>> = {
+   skylight: 200, duct: 220, bulkhead: 420, water: 800, antenna: 900, sign: 210, vsign: 230, awning: 190, stoop: 140, escape: 260,
+   signal: 230, treepit: 80, flag: 220, clockpost: 220, planter: 130, cafe: 140, barrier: 110, cone: 80, kiosk: 170,
+   shop_a: 150, shop_b: 140, shop_c: 140, shop_d: 150, fruitstand: 100, flowerstand: 90, halal: 160, menuboard: 70, hatch: 80, shed: 240,
+-  areaway: 90, binstore: 90, bike: 80, bikedock: 120, pipes: 90, litter: 42, freight: 90,
++  areaway: 90, binstore: 90, playset: 260, swings: 200, bike: 80, bikedock: 120, pipes: 90, litter: 42, freight: 90,
+   shrub: 95, yew: 120, hedge: 90, bed: 65, bedwild: 70, ivywall: 150, planterbox: 95, vegbed: 90, reeds: 120, rock: 220,
+ };
+ /** what has leaves, drawn with the foliage material */
+@@ -57,7 +58,7 @@ const LEAFY = new Set<PropKind>(['tree', 'shrub', 'yew', 'hedge', 'bed', 'bedwil
+ /** small things that are many: gathered in hundred-metre squares and dropped with distance */
+ const PLANTS: PropKind[] = ['shrub', 'yew', 'hedge', 'bed', 'bedwild', 'ivywall', 'planterbox', 'vegbed', 'reeds', 'rock'];
+ /** what stands along the shop fronts */
+-const KIT: PropKind[] = ['shop_a', 'shop_b', 'shop_c', 'shop_d', 'fruitstand', 'flowerstand', 'halal', 'menuboard', 'hatch', 'shed', 'bike', 'bikedock', 'pipes', 'litter', 'freight', 'areaway', 'binstore'];
++const KIT: PropKind[] = ['shop_a', 'shop_b', 'shop_c', 'shop_d', 'fruitstand', 'flowerstand', 'halal', 'menuboard', 'hatch', 'shed', 'bike', 'bikedock', 'pipes', 'litter', 'freight', 'areaway', 'binstore', 'playset', 'swings'];
+ const SMALL = new Set<PropKind>([...PLANTS, ...KIT]);
+ /** of those, what a line may still take hold of */
+ const HOLDS = new Set<PropKind>(['shed', 'halal']);
+@@ -94,6 +95,23 @@ function crownGeometry(lumps: 1 | 2) {
+   return g;
+ }
+ 
++/** a tree as seen from afar: where, how big (k) and how broad for its height (w) */
++interface Crowned { x: number; y: number; z: number; k: number; w: number }
++
++function crownMaterial(leafAt: { value: Vector3 }) {
++  const m = partMaterial(), compile = m.onBeforeCompile.bind(m), key = m.customProgramCacheKey.bind(m);
++  m.onBeforeCompile = (s, renderer) => {
++    compile(s, renderer);
++    s.uniforms.uLeafAt = leafAt;
++    s.vertexShader = 'uniform vec3 uLeafAt;\n' + s.vertexShader.replace('#include <project_vertex>', `#ifdef USE_INSTANCING
++      if (length(max(abs(uLeafAt.xy - (floor(instanceMatrix[3].xz / ${CANOPY}.0) + 0.5) * ${CANOPY}.0) - ${CANOPY / 2}.0, 0.0)) < uLeafAt.z) transformed = vec3(0.0);
++      #endif
++      #include <project_vertex>`);
++  };
++  m.customProgramCacheKey = () => `${key()}|crown`;
++  return m;
++}
++
+ /** distance from a point to a square of given half size */
+ const away = (px: number, pz: number, x: number, z: number, half: number) => Math.hypot(Math.max(Math.abs(px - x) - half, 0), Math.max(Math.abs(pz - z) - half, 0));
+ 
+@@ -107,13 +125,18 @@ export class WorldManager {
+   private styles = propStyles();
+   private facade = facadeMaterial(true);
+   private propMat = partMaterial();
++  /** where leaves are drawn: x, z and how far */
++  private leafAt = { value: new Vector3(1e9, 1e9, 0) };
+   /** the same for trees near at hand, whose leaves are cut out of their cards */
+   private treeMat = partMaterial(true);
+   private signMat: MeshBasicMaterial;
+   private plane = signPlane();
+   private ground = [0, 1, 2, 3, 4].map((layer) => cityGroundMaterial(layer));
+   private tiles: Tile[] = [];
+-  private canopy: { x: number; z: number; key: string; mesh: InstancedMesh; chunk: CityChunk }[] = [];
++  /** the crowns seen from afar, one mesh to a square of the city */
++  private canopy = new Map<CityChunk, { mesh: InstancedMesh | null; trees: Crowned[]; /** in the great park: seen from further off */ wood: boolean }>();
++  /** like propMat, but folds away the crowns of squares where the trees stand in full leaf */
++  private crownMat = crownMaterial(this.leafAt);
+   /** grass and walks laid over bare ground, by square */
+   private turf: { x: number; z: number; meshes: Mesh[] }[] = [];
+   private grown = new Set<CityChunk>();
+@@ -126,6 +149,8 @@ export class WorldManager {
+   private crown = crownGeometry(2);
+   private crownFar = crownGeometry(1);
+   private near = new Map<CityChunk, Near>();
++  /** the small fittings of the dressed squares, one batch to a material: those that cast shadows, the rest, the leaved */
++  private crowds!: Record<'shaded' | 'plain' | 'leafy', Crowd>;
+   private pinned = new Set<CityChunk>();
+   private screenGroups: { x: number; z: number; group: Group }[] = [];
+   private squareProps: Group | null = null;
+@@ -147,6 +172,12 @@ export class WorldManager {
+       s.vertexShader = 'attribute vec4 aCell;\n' + s.vertexShader.replace('#include <uv_vertex>', '#include <uv_vertex>\n#ifdef USE_MAP\n  vMapUv = aCell.xy + uv * aCell.zw;\n#endif');
+     };
+     this.solids = new Solids(physics);
++    this.crowds = { shaded: new Crowd(this.propMat), plain: new Crowd(this.propMat), leafy: new Crowd(this.treeMat) };
++    for (const [name, crowd] of Object.entries(this.crowds)) {
++      crowd.castShadow = name === 'shaded';
++      crowd.receiveShadow = true;
++      scene.add(crowd);
++    }
+     this.fleet = new Fleet(scene, this.propMat);
+     // (what a line takes hold of, on a parked car)
+     this.styles.car = { geometry: vehicles.sedan.near.body, shadow: true };
+@@ -366,6 +397,7 @@ export class WorldManager {
+     this.scene.add(mesh);
+     this.grapple.addMesh(mesh);
+     const group = this.buildProps(square.props);
++    this.place(group);
+     this.scene.add(group);
+     this.detail.add(square.props);
+     this.hook(square.props);
+@@ -395,11 +427,18 @@ export class WorldManager {
+   private buildProps(props: Prop[]): Group {
+     const g = new Group();
+     const groups = new Map<string, Prop[]>();
++    // signs and trees have meshes of their own; all else goes into the batches (see place)
++    const pieces: [keyof WorldManager['crowds'], Piece][] = (g.userData.pieces = []);
+     for (const p of props) {
+       // (trees are gathered in hundred-metre squares too, so that only those close by are drawn in full leaf)
+       const square = (side = 100) => `@${Math.floor(p.x / side)},${Math.floor(p.z / side)}`;
+       const key = p.kind === 'sign' || p.kind === 'vsign' || p.kind === 'clock' ? 'signs:' + p.kind
+-        : p.kind === 'tree' ? `tree${p.variant || ''}${square()}` : SMALL.has(p.kind) ? p.kind + square(CHUNK / 3) : p.kind === 'cafe' && p.variant ? 'cafe1' : p.kind;
++        : p.kind === 'tree' ? `tree${p.variant || ''}${square()}` : null;
++      if (!key) {
++        const piece = this.piece(p);
++        if (piece) pieces.push(piece);
++        continue;
++      }
+       let list = groups.get(key);
+       if (!list) groups.set(key, (list = []));
+       list.push(p);
+@@ -441,6 +480,30 @@ export class WorldManager {
+     return g;
+   }
+ 
++  /** a fitting as a piece of one of the batches */
++  private piece(p: Prop): [keyof WorldManager['crowds'], Piece] | null {
++    const style = this.styles[p.kind === 'cafe' && p.variant ? 'cafe1' : p.kind];
++    if (!style) return null;
++    const leaved = LEAFY.has(p.kind), simple = this.treeFar.get(style.geometry);
++    const matrix = new Matrix4().compose(new Vector3(p.x, p.y, p.z), new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), p.rot), new Vector3(p.sx, p.sy, p.sz));
++    // (a range is from the thing itself, a little beyond the old one that went by its whole square)
++    const range = (RANGE[p.kind] ?? 300) + (SMALL.has(p.kind) ? 30 : 100);
++    return [leaved ? 'leafy' : style.shadow ? 'shaded' : 'plain',
++      { geometry: style.geometry, plain: simple ?? (leaved ? undefined : lean(style.geometry)), matrix, color: p.color, range, swap: simple ? 30 : p.kind === 'cafe' ? 34 : 48 }];
++  }
++
++  /** hand a group's pieces to the batches; take them back with unplace */
++  private place(group: Group) {
++    const placed: Record<string, Placed[]> = { shaded: [], plain: [], leafy: [] };
++    for (const [name, piece] of group.userData.pieces as [keyof WorldManager['crowds'], Piece][]) placed[name].push(this.crowds[name].place(piece));
++    group.userData.pieces = [];
++    group.userData.placed = placed;
++  }
++
++  private unplace(group: Group) {
++    for (const [name, list] of Object.entries((group.userData.placed ?? {}) as Record<keyof WorldManager['crowds'], Placed[]>)) this.crowds[name as keyof WorldManager['crowds']].take(list);
++  }
++
+   private hook(props: Prop[]) {
+     /** thin parts, as lengths from foot to head in the prop's own space */
+     const WIRES: Partial<Record<PropKind, [number, number, number, number, number, number, number][]>> = {
+@@ -539,7 +602,11 @@ export class WorldManager {
+     yield;
+ 
+     const q = new Quads();
+-    for (const b of chunk.buildings) trim(q, b);
++    for (let i = 0; i < chunk.buildings.length; i++) {
++      trim(q, chunk.buildings[i]);
++      if (i % 30 === 29) yield;
++    }
++    yield;
+     kerbs(q, chunk);
+     yield;
+     // shop signs hang with the other props; painted walls and roof boards are screens
+@@ -560,6 +627,7 @@ export class WorldManager {
+       this.scene.add(edges);
+     }
+     this.scene.add(group);
++    this.place(group);
+     if (boards) group.add(...boards.children);
+     const lampAt = props.filter((p) => p.kind === 'lamp').map((p) => ({ x: p.x + Math.sin(p.rot) * 1.5, y: 6.2, z: p.z + Math.cos(p.rot) * 1.5 }));
+     const lamps = lampAt.length ? lampCones(lampAt) : null;
+@@ -573,6 +641,7 @@ export class WorldManager {
+   private undress(chunk: CityChunk) {
+     const n = this.near.get(chunk)!;
+     this.scene.remove(n.group);
++    this.unplace(n.group);
+     n.group.traverse((o) => {
+       if (!(o instanceof InstancedMesh)) return;
+       if (o.userData.own) o.geometry.dispose();
+@@ -635,6 +704,7 @@ export class WorldManager {
+     bakeSunShade(focus.x, focus.z);
+     this.stream(focus, 1);
+     const k = this.detailRadius / 260;
++    for (const crowd of Object.values(this.crowds)) crowd.scaleRange = k;
+     const view = this.detailRadius < 200 ? VIEW.low : this.detailRadius < 300 ? VIEW.medium : VIEW.high;
+     this.nightLights.update(focus, view, worldUniforms.uNight.value);
+     for (const t of this.tiles) {
+@@ -648,11 +718,9 @@ export class WorldManager {
+         const mesh = o as InstancedMesh, kind = mesh.userData.kind as PropKind;
+         mesh.visible = d < (RANGE[kind] ?? 300) * k;
+         mesh.castShadow = d < 60 && !!this.styles[kind]?.shadow;
+-        // small planting goes by its own patch, not by the whole square
+         const s = mesh.boundingSphere;
+         const near = s ? Math.hypot(s.center.x - focus.x, s.center.z - focus.z) - s.radius : d;
+-        if (SMALL.has(kind)) mesh.visible = near < (RANGE[kind] ?? 100) * k;
+-        else if (mesh.userData.cell) {
++        if (mesh.userData.cell) {
+           const [i, j] = (mesh.userData.cell as string).split(',').map(Number);
+           mesh.visible = away(focus.x, focus.z, (i + 0.5) * CANOPY, (j + 0.5) * CANOPY, CANOPY / 2) < LEAF_RANGE * k;
+         }
+@@ -678,9 +746,12 @@ export class WorldManager {
+     this.traffic?.(this.fleet);
+     this.fleet.end();
+     this.lightSignals(focus);
+-    for (const f of this.canopy) {
+-      const d = away(focus.x, focus.z, f.x, f.z, CANOPY / 2);
+-      f.mesh.visible = d < view * 0.7 && !(d < LEAF_RANGE * k && this.near.has(f.chunk));
++    this.leafAt.value.set(focus.x, focus.z, LEAF_RANGE * k);
++    for (const [chunk, f] of this.canopy) {
++      if (!f.mesh) continue;
++      const d = away(focus.x, focus.z, chunk.x, chunk.z, CHUNK / 2);
++      f.mesh.visible = d < view * (f.wood ? 1.1 : 0.7);
++      f.mesh.material = this.near.has(chunk) ? this.crownMat : this.propMat;
+       // (one lump to a tree far off)
+       f.mesh.geometry = d < 420 ? this.crown : this.crownFar;
+     }
+@@ -702,33 +773,31 @@ export class WorldManager {
+     for (const chunk of data.chunks) {
+       this.crowns(chunk, [
+         ...chunk.trees.filter((t) => !inPark(t.x, t.z)).map((t) => ({ x: t.x, y: 0, z: t.z, k: 0.62 + Math.min(t.trunk, 36) / 44, w: 1 })),
+-        ...(parkFill(chunk.i, chunk.j)?.props ?? []).filter((p) => p.kind === 'tree').map((p) => ({ x: p.x, y: p.y, z: p.z, k: p.sy, w: p.variant === 1 ? 0.8 : 1 })),
++        // (the park's crowns as broad as they are close to, so that its woods close over from the air)
++        ...(parkFill(chunk.i, chunk.j)?.props ?? []).filter((p) => p.kind === 'tree').map((p) => ({ x: p.x, y: p.y, z: p.z, k: p.sy, w: (p.sx / p.sy) * (p.variant === 1 ? 1.15 : 1.36) })),
+       ]);
+     }
+   }
+ 
+-  private crowns(chunk: CityChunk, trees: { x: number; y: number; z: number; k: number; w: number }[]) {
+-    const cells = new Map<string, typeof trees>();
+-    for (const t of trees) {
+-      const k = `${Math.floor(t.x / CANOPY)},${Math.floor(t.z / CANOPY)}`;
+-      (cells.get(k) ?? cells.set(k, []).get(k)!).push(t);
+-    }
++  /** add trees to a square's far crowns, and build its mesh afresh */
++  private crowns(chunk: CityChunk, more: Crowned[]) {
++    if (!more.length) return;
++    let wood = this.canopy.get(chunk);
++    if (!wood) this.canopy.set(chunk, (wood = { mesh: null, trees: [], wood: inPark(chunk.x, chunk.z) }));
++    for (const t of more) wood.trees.push(t);
++    const mesh = new InstancedMesh(this.crown, this.propMat, wood.trees.length);
+     const m = new Matrix4(), c = new Color(), q = new Quaternion(), up = new Vector3(0, 1, 0), at = new Vector3(), size = new Vector3();
+-    for (const [key, list] of cells) {
+-      const mesh = new InstancedMesh(this.crown, this.propMat, list.length);
+-      list.forEach((t, i) => {
+-        // (a little turned and spread, so that a wood does not look like a crop)
+-        const turn = (t.x * 12.9 + t.z * 7.3) % 6.283;
+-        mesh.setMatrixAt(i, m.compose(at.set(t.x, t.y, t.z), q.setFromAxisAngle(up, turn), size.set(t.k * t.w * 1.34, t.k * 1.05, t.k * t.w * 1.34)));
+-        mesh.setColorAt(i, c.set(CANOPIES[Math.abs(Math.round(t.x * 3 + t.z * 5)) % CANOPIES.length]));
+-      });
+-      mesh.computeBoundingSphere();
+-      mesh.matrixAutoUpdate = false;
+-      mesh.visible = false;
+-      this.scene.add(mesh);
+-      const [i, j] = key.split(',').map(Number);
+-      this.canopy.push({ x: (i + 0.5) * CANOPY, z: (j + 0.5) * CANOPY, key, mesh, chunk });
+-    }
++    wood.trees.forEach((t, i) => {
++      // (a little turned and spread, so that a wood does not look like a crop)
++      const turn = (t.x * 12.9 + t.z * 7.3) % 6.283;
++      mesh.setMatrixAt(i, m.compose(at.set(t.x, t.y, t.z), q.setFromAxisAngle(up, turn), size.set(t.k * t.w * 1.34, t.k * 1.05, t.k * t.w * 1.34)));
++      mesh.setColorAt(i, c.set(CANOPIES[Math.abs(Math.round(t.x * 3 + t.z * 5)) % CANOPIES.length]));
++    });
++    mesh.computeBoundingSphere();
++    mesh.matrixAutoUpdate = false;
++    mesh.visible = false;
++    if (wood.mesh) { this.scene.remove(wood.mesh); wood.mesh.dispose(); }
++    this.scene.add((wood.mesh = mesh));
+   }
+ 
+   /**
+diff --git a/src/world/city/buildings.ts b/src/world/city/buildings.ts
+index 8399ae7..c2a62e5 100644
+--- a/src/world/city/buildings.ts
++++ b/src/world/city/buildings.ts
+@@ -201,27 +201,35 @@ export const PARAPET = 0.9;
+ 
+ /** quads in the plain painted material of props: position, normal, colour, no glow */
+ export class Quads {
+-  private position: number[] = [];
+-  private normal: number[] = [];
+-  private color: number[] = [];
+-  private glow: number[] = [];
++  // (typed and grown by doubling: plain arrays of numbers leave much to be swept up)
++  private position = new Float32Array(1536);
++  private normal = new Float32Array(1536);
++  private color = new Float32Array(1536);
++  private glow = new Float32Array(512);
++  private count = 0;
+   private index: number[] = [];
+   private rgb = new Color();
+ 
+   /** four corners, counter-clockwise seen from the side it faces */
+   quad(a: number[], b: number[], c: number[], d: number[], color: string, glow = 0) {
+-    const n = this.position.length / 3;
++    const n = this.count;
++    if ((n + 4) * 3 > this.position.length) {
++      const grow = (from: Float32Array) => { const to = new Float32Array(from.length * 2); to.set(from); return to; };
++      this.position = grow(this.position); this.normal = grow(this.normal); this.color = grow(this.color); this.glow = grow(this.glow);
++    }
+     const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = d[0] - a[0], vy = d[1] - a[1], vz = d[2] - a[2];
+     let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+     const l = Math.hypot(nx, ny, nz) || 1;
+     nx /= l; ny /= l; nz /= l;
+     this.rgb.set(color);
+-    for (const p of [a, b, c, d]) {
+-      this.position.push(p[0], p[1], p[2]);
+-      this.normal.push(nx, ny, nz);
+-      this.color.push(this.rgb.r, this.rgb.g, this.rgb.b);
+-      this.glow.push(glow);
++    for (let k = 0; k < 4; k++) {
++      const p = k === 0 ? a : k === 1 ? b : k === 2 ? c : d, at = (n + k) * 3;
++      this.position[at] = p[0]; this.position[at + 1] = p[1]; this.position[at + 2] = p[2];
++      this.normal[at] = nx; this.normal[at + 1] = ny; this.normal[at + 2] = nz;
++      this.color[at] = this.rgb.r; this.color[at + 1] = this.rgb.g; this.color[at + 2] = this.rgb.b;
++      this.glow[n + k] = glow;
+     }
++    this.count += 4;
+     this.index.push(n, n + 1, n + 2, n, n + 2, n + 3);
+   }
+ 
+@@ -229,10 +237,11 @@ export class Quads {
+ 
+   geometry(): BufferGeometry {
+     const g = new BufferGeometry();
+-    g.setAttribute('position', new BufferAttribute(new Float32Array(this.position), 3));
+-    g.setAttribute('normal', new BufferAttribute(new Float32Array(this.normal), 3));
+-    g.setAttribute('color', new BufferAttribute(new Float32Array(this.color), 3));
+-    g.setAttribute('aGlow', new BufferAttribute(new Float32Array(this.glow), 1));
++    const n = this.count;
++    g.setAttribute('position', new BufferAttribute(this.position.slice(0, n * 3), 3));
++    g.setAttribute('normal', new BufferAttribute(this.normal.slice(0, n * 3), 3));
++    g.setAttribute('color', new BufferAttribute(this.color.slice(0, n * 3), 3));
++    g.setAttribute('aGlow', new BufferAttribute(this.glow.slice(0, n), 1));
+     g.setIndex(this.index);
+     g.computeBoundingSphere();
+     return g;
+diff --git a/src/world/city/greenery.ts b/src/world/city/greenery.ts
+index 8e3d454..b6a1152 100644
+--- a/src/world/city/greenery.ts
++++ b/src/world/city/greenery.ts
+@@ -323,6 +323,27 @@ function roofs(chunk: CityChunk, out: Planting) {
+ // ---------------------------------------------------------------- the small parks
+ 
+ interface ParkFill { props: Prop[]; spots: Spot[]; walks: { line: P[]; width: number }[] }
++/** climbing towers and swings on a playground, with grown-ups standing by; returns where they are */
++export function playground(ring: P[], r: () => number, height: (x: number, z: number) => number, at: (x: number, z: number) => { props: Prop[]; spots: Spot[] }): P[] {
++  let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
++  for (const [x, z] of ring) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
++  const edge = inland(ring, x0, x1, z0, z1);
++  const want = Math.min(8, 1 + Math.floor(((x1 - x0) * (z1 - z0)) / 420));
++  const placed: P[] = [];
++  for (let t = 0; t < want * 14 && placed.length < want; t++) {
++    const x = x0 + r() * (x1 - x0), z = z0 + r() * (z1 - z0);
++    if (edge(x, z) < 3 || placed.some(([u, v]) => Math.hypot(u - x, v - z) < 7)) continue;
++    const kind = placed.length % 2 ? 'swings' : 'playset', y = height(x, z);
++    placed.push([x, z]);
++    at(x, z).props.push({ kind, x, y, z, rot: r() * 6.283, sx: 1, sy: 1, sz: 1, variant: 0 });
++    for (let k = 0, n = (r() * 3) | 0; k < n; k++) {
++      const u = r() * 6.283, sx = x + Math.sin(u) * 3.6, sz = z + Math.cos(u) * 3.6;
++      if (edge(sx, sz) > 0.4) at(sx, sz).spots.push({ x: sx, y: height(sx, sz), z: sz, yaw: u + Math.PI, act: 'watch' });
++    }
++  }
++  return placed;
++}
++
+ /** what one park puts into each chunk it lies in */
+ const parkDone = new Map<number, Map<string, ParkFill>>();
+ let parkIndex: Map<string, number[]> | null = null;
+@@ -385,6 +406,7 @@ function parkPlan(n: number): Map<string, ParkFill> {
+   const at = (x: number, z: number) => (out!.get(chunkKey(x, z)) ?? out!.set(chunkKey(x, z), { props: [], spots: [], walks: [] }).get(chunkKey(x, z))!);
+   const park = data.index.parks[n];
+   const hard = /Plaza|Playground|Courts|Institutions|Waterfront/.test(park.kind);
++  const toys: P[] = /Playground/.test(park.kind) ? park.rings.flatMap((ring, m) => playground(ring, rng(3571 + n * 17 + m), () => 0, at)) : [];
+   park.rings.forEach((ring, m) => {
+       const r = rng(7919 + n * 131 + m);
+       let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity, area = 0, mx = 0, mz = 0;
+@@ -444,7 +466,7 @@ function parkPlan(n: number): Map<string, ParkFill> {
+         for (let x = x0 + 2; x < x1; x += gap) {
+           const px = x + (r() - 0.5) * gap * 0.8, pz = z + (r() - 0.5) * gap * 0.8;
+           const d = edge(px, pz);
+-          if (d < 1.6 || onWalk(px, pz) || inSquare(px, pz)) continue;
++          if (d < 1.6 || onWalk(px, pz) || inSquare(px, pz) || toys.some(([u, v]) => Math.hypot(u - px, v - pz) < 4.5)) continue;
+           const roll = r();
+           if (hard) {
+             if (roll < 0.4) at(px, pz).props.push(tree(px, pz, pick(STREET_SPECIES, r), 8 + r() * 14, r, 0.85));
+diff --git a/src/world/city/park.ts b/src/world/city/park.ts
+index 252ed05..86e2b5e 100644
+--- a/src/world/city/park.ts
++++ b/src/world/city/park.ts
+@@ -7,7 +7,7 @@ import { Surface } from '../materials';
+ import type { Prop, Spot } from '../layout';
+ import { CHUNK, data, inRing, type P } from './data';
+ import { treeProp } from './dress';
+-import { GREENS } from './greenery';
++import { GREENS, playground } from './greenery';
+ import { Sheet } from './ground';
+ 
+ /** where the castle stands on its rock, for the landmark that is lifted onto it */
+@@ -233,7 +233,8 @@ export function parkGround(): { sheet: Sheet; layer: number }[] {
+   if (!heights) build();
+   const { park } = data, d = new Drapes();
+   const areas = park.areas, lines = park.lines;
+-  d.ring(park.outline, Surface.Lawn, 1);
++  // under the trees the ground is rough and dark; the mown lawns are drawn over it
++  d.ring(park.outline, Surface.Wild, 1);
+   const cover: [string, Surface][] = [['wood', Surface.Wild], ['garden', Surface.Wild], ['grass', Surface.Lawn], ['sand', Surface.Sand], ['pitch', Surface.Field], ['diamond', Surface.Field], ['rock', Surface.Rock]];
+   for (const [name, kind] of cover) for (const ring of areas[name] ?? []) d.ring(ring, kind, 2);
+   for (const name of ['paving', 'playground', 'zoo']) for (const ring of areas[name] ?? []) d.ring(ring, Surface.Plaza, 2);
+@@ -360,11 +361,16 @@ function fill(): Map<string, Fill> {
+   const bare = ['water', 'building', 'rock', 'paving', 'playground'].flatMap((k) => (park.areas[k] ?? []).map((ring) => ({ ring, box: boundsOf(ring) })));
+   const open = (x: number, z: number) => !bare.some(({ ring, box: [a, b, c, d] }) => x >= a && x <= b && z >= c && z <= d && inRing(x, z, ring));
+   const planted = new Set<number>();
+-  const plant = (x: number, z: number, trunk: number, species: number) => {
++  /** `grown`: how far beyond the size its trunk says: in a wood the crowns close over */
++  const plant = (x: number, z: number, trunk: number, species: number, grown = 1) => {
+     const k = Math.round(x / 3.5) * 100000 + Math.round(z / 3.5);
+     if (planted.has(k)) return;
+     planted.add(k);
+-    at(x, z).props.push(treeProp(x, parkHeight(x, z) - 0.05, z, trunk, species, r));
++    const t = treeProp(x, parkHeight(x, z) - 0.05, z, trunk, species, r);
++    t.sx *= grown; t.sz *= grown; t.sy *= 1 + (grown - 1) * 0.4;
++    // a wood reads darker than a tree in a street
++    t.color = '#' + [1, 3, 5].map((i) => Math.round(parseInt(t.color!.slice(i, i + 2), 16) * (i === 1 ? 0.74 : 0.82)).toString(16).padStart(2, '0')).join('');
++    at(x, z).props.push(t);
+   };
+   for (const [x, z, trunk, species] of park.trees) plant(x, z, trunk, species);
+   for (const [x, z] of park.points.tree ?? []) plant(x, z, 8 + r() * 24, (r() * 7) | 0);
+@@ -392,7 +398,14 @@ function fill(): Map<string, Fill> {
+   const put0 = (kind: Prop['kind'], x: number, z: number, s: number, color: string, extra: Partial<Prop> = {}) =>
+     at(x, z).props.push({ kind, x, y: parkHeight(x, z) - 0.04, z, rot: r() * 6.283, sx: s, sy: s, sz: s, variant: 0, color, ...extra });
+   const green = () => GREENS[(r() * GREENS.length) | 0];
+-  const STEP = 7.2;
++  // clearings of open grass, a few dozen metres across, so the woods have glades
++  const knot = (i: number, j: number) => { const s = Math.sin(i * 127.1 + j * 311.7) * 43758.5453; return s - Math.floor(s); };
++  const glade = (x: number, z: number) => {
++    const u = x / 46, v = z / 46, i = Math.floor(u), j = Math.floor(v);
++    const ease2 = (t: number) => t * t * (3 - 2 * t), fu = ease2(u - i), fv = ease2(v - j);
++    return (knot(i, j) * (1 - fu) + knot(i + 1, j) * fu) * (1 - fv) + (knot(i, j + 1) * (1 - fu) + knot(i + 1, j + 1) * fu) * fv > 0.76;
++  };
++  const STEP = 5.6;
+   for (let z = pc; z <= pd; z += STEP) {
+     for (let x = pa; x <= pb; x += STEP) {
+       const px = x + (r() - 0.5) * 5.5, pz = z + (r() - 0.5) * 5.5;
+@@ -403,10 +416,14 @@ function fill(): Map<string, Fill> {
+         if (r() < 0.012) plant(px, pz, 20 + r() * 16, (r() * 7) | 0);
+         continue;
+       }
+-      if (r() < (wood ? 0.92 : 0.66)) {
++      if (!wood && glade(px, pz)) {
++        if (r() < 0.03) plant(px, pz, 22 + r() * 14, (r() * 6) | 0);
++        continue;
++      }
++      if (r() < (wood ? 0.97 : 0.9)) {
+         const by = nearWater(px, pz, 5) && r() < 0.35;
+         if (by) at(px, pz).props.push({ ...treeProp(px, parkHeight(px, pz) - 0.05, pz, 14 + r() * 14, 5, r), variant: 4 });
+-        else plant(px, pz, 6 + r() * 26, r() < 0.34 ? 1 : r() < 0.07 ? 6 : (r() * 6) | 0);
++        else plant(px, pz, 8 + r() * 26, r() < 0.3 ? 1 : r() < 0.06 ? 6 : (r() * 6) | 0, 1.25 + r() * 0.25);
+       }
+     }
+   }
+@@ -435,6 +452,20 @@ function fill(): Map<string, Fill> {
+   const put = (kind: Prop['kind'], x: number, z: number, rot: number, extra: Partial<Prop> = {}) => {
+     at(x, z).props.push({ kind, x, y: parkHeight(x, z), z, rot, sx: 1, sy: 1, sz: 1, variant: 0, ...extra });
+   };
++  for (const ring of park.areas.playground ?? []) playground(ring, r, parkHeight, at);
++  // and along the walks: somebody stopped to talk or to look about
++  for (const l of park.lines.path ?? []) {
++    for (let i = 1; i < l.p.length; i++) {
++      const [ax, az] = l.p[i - 1], [bx, bz] = l.p[i], L = Math.hypot(bx - ax, bz - az) || 1;
++      const nx = -(bz - az) / L, nz = (bx - ax) / L;
++      for (let u = r() * 40; u < L; u += 40) {
++        if (r() > 0.22) continue;
++        const x = ax + ((bx - ax) * u) / L + nx * 1.1, z = az + ((bz - az) * u) / L + nz * 1.1, yaw = r() * 6.28;
++        at(x, z).spots.push({ x, y: parkHeight(x, z), z, yaw, act: 'watch' });
++        if (r() < 0.6) at(x, z).spots.push({ x: x + Math.sin(yaw), y: parkHeight(x, z), z: z + Math.cos(yaw), yaw: yaw + Math.PI, act: 'watch' });
++      }
++    }
++  }
+   /** the direction from a point to the nearest walk, so benches look onto it */
+   const walks = ['path', 'mall', 'drive'].flatMap((k) => park.lines[k] ?? []);
+   const facing = (x: number, z: number) => {
+diff --git a/src/world/crowd.ts b/src/world/crowd.ts
+new file mode 100644
+index 0000000..9b86ec8
+--- /dev/null
++++ b/src/world/crowd.ts
+@@ -0,0 +1,185 @@
++// The street's small fittings, many of a kind and many kinds, drawn in one call
++// a material: every piece is an instance in one batched mesh that is kept for
++// the whole game, shown or hidden by its own distance and by whether its patch
++// of ground is in view, and swapped for a plainer shape when it is far off.
++import {
++  BatchedMesh, BufferAttribute, BufferGeometry, Color, Frustum, Matrix4, Sphere, Vector3,
++  type Camera, type Material, type Scene, type WebGLRenderer,
++} from 'three';
++
++/** side of the patches that are tested against the view together */
++const CELL = 40;
++/** what is this close stays drawn whichever way one looks (it may throw a shadow into view) */
++const ALWAYS = 60;
++
++export interface Piece {
++  geometry: BufferGeometry;
++  /** the shape to show beyond `swap` metres, if any */
++  plain?: BufferGeometry;
++  matrix: Matrix4;
++  color?: string;
++  range: number;
++  swap: number;
++}
++
++export interface Placed { id: number; x: number; y: number; z: number; range: number; swap: number; near: number; far: number; on: boolean; low: boolean; cell: Cell }
++interface Cell { x: number; z: number; low: number; high: number; reach: number; items: Set<Placed>; shown: boolean; atX: number; atZ: number; dirty: boolean }
++
++const shapes = new WeakMap<BufferGeometry, BufferGeometry>();
++
++/** every shape in a batch has the same five attributes and no index */
++function uniform(source: BufferGeometry): BufferGeometry {
++  let out = shapes.get(source);
++  if (out) return out;
++  const g = source.index ? source.toNonIndexed() : source;
++  const n = g.attributes.position.count;
++  out = new BufferGeometry();
++  for (const [name, size] of [['position', 3], ['normal', 3], ['color', 3], ['aGlow', 1], ['aLeaf', 2]] as const) {
++    const has = g.getAttribute(name);
++    out.setAttribute(name, has ? (has as BufferAttribute).clone() : new BufferAttribute(new Float32Array(n * size), size));
++  }
++  shapes.set(source, out);
++  return out;
++}
++
++const plainer = new WeakMap<BufferGeometry, BufferGeometry | null>();
++
++/**
++ * The same shape without its smallest faces (rails, fruit, bottles, spokes),
++ * which from a few dozen metres are less than a pixel each. Nothing if that
++ * would hardly save anything.
++ */
++export function lean(source: BufferGeometry, least = 0.012): BufferGeometry | undefined {
++  let out = plainer.get(source);
++  if (out !== undefined) return out ?? undefined;
++  const g = source.index ? source.toNonIndexed() : source;
++  const p = g.attributes.position, keep: number[] = [];
++  const a = new Vector3(), b = new Vector3(), c = new Vector3();
++  for (let i = 0; i + 2 < p.count; i += 3) {
++    a.fromBufferAttribute(p, i); b.fromBufferAttribute(p, i + 1); c.fromBufferAttribute(p, i + 2);
++    if (b.sub(a).cross(c.sub(a)).length() / 2 > least) keep.push(i, i + 1, i + 2);
++  }
++  out = null;
++  if (keep.length && keep.length < p.count * 0.8) {
++    out = new BufferGeometry();
++    for (const name of Object.keys(g.attributes)) {
++      const from = g.getAttribute(name) as BufferAttribute, k = from.itemSize;
++      const to = new Float32Array(keep.length * k);
++      keep.forEach((v, i) => { for (let j = 0; j < k; j++) to[i * k + j] = from.getComponent(v, j); });
++      out.setAttribute(name, new BufferAttribute(to, k));
++    }
++  }
++  plainer.set(source, out);
++  return out ?? undefined;
++}
++
++export class Crowd extends BatchedMesh {
++  private grid = new Map<number, Cell>();
++  private ids = new Map<BufferGeometry, number>();
++  private room = 4096;
++  private verts = 98304;
++  private used = 0;
++  private live = 0;
++  private frustum = new Frustum();
++  private view = new Matrix4();
++  private ball = new Sphere();
++  private eye = new Vector3();
++  private white = new Color('#ffffff');
++  private tint = new Color();
++  /** stretches every range and swap distance, with the quality */
++  scaleRange = 1;
++
++  constructor(material: Material) {
++    super(4096, 98304, 0, material);
++    this.sortObjects = false;
++    // (culled by patches below, not piece by piece: that costs a matrix each)
++    this.perObjectFrustumCulled = false;
++    this.frustumCulled = false;
++    this.matrixAutoUpdate = false;
++    this.userData.noReflect = true;
++  }
++
++  private shape(source: BufferGeometry): number {
++    let id = this.ids.get(source);
++    if (id !== undefined) return id;
++    const g = uniform(source), n = g.attributes.position.count;
++    if (this.used + n > this.verts) {
++      while (this.used + n > this.verts) this.verts *= 2;
++      this.setGeometrySize(this.verts, 0);
++    }
++    id = this.addGeometry(g);
++    this.used += n;
++    this.ids.set(source, id);
++    return id;
++  }
++
++  place(piece: Piece): Placed {
++    const near = this.shape(piece.geometry), far = piece.plain ? this.shape(piece.plain) : near;
++    if (this.live >= this.room) this.setInstanceCount((this.room *= 2));
++    this.live++;
++    const id = this.addInstance(near);
++    this.setMatrixAt(id, piece.matrix);
++    this.setColorAt(id, piece.color ? this.tint.set(piece.color) : this.white);
++    this.setVisibleAt(id, false);
++    const e = piece.matrix.elements, x = e[12], y = e[13], z = e[14];
++    const i = Math.floor(x / CELL), j = Math.floor(z / CELL), key = (i + 2048) * 4096 + j + 2048;
++    let cell = this.grid.get(key);
++    if (!cell) this.grid.set(key, (cell = { x: (i + 0.5) * CELL, z: (j + 0.5) * CELL, low: y, high: y, reach: 0, items: new Set(), shown: false, atX: 1e9, atZ: 1e9, dirty: true }));
++    const item = { id, x, y, z, range: piece.range, swap: piece.swap, near, far, on: false, low: false, cell };
++    cell.items.add(item);
++    cell.reach = Math.max(cell.reach, piece.range);
++    cell.low = Math.min(cell.low, y);
++    cell.high = Math.max(cell.high, y);
++    cell.dirty = true;
++    return item;
++  }
++
++  take(items: Placed[]) {
++    for (const item of items) {
++      this.deleteInstance(item.id);
++      this.live--;
++      item.cell.items.delete(item);
++      if (!item.cell.items.size) this.grid.delete((Math.floor(item.cell.x / CELL) + 2048) * 4096 + Math.floor(item.cell.z / CELL) + 2048);
++    }
++  }
++
++  /** show what is near enough and in sight of the camera */
++  private sort(camera: Camera) {
++    this.frustum.setFromProjectionMatrix(this.view.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
++    this.eye.setFromMatrixPosition(camera.matrixWorld);
++    const { x, y, z } = this.eye, k = this.scaleRange;
++    for (const cell of this.grid.values()) {
++      const d = Math.hypot(cell.x - x, cell.z - z);
++      let shown = d - CELL * 0.71 < cell.reach * k;
++      if (shown && d > ALWAYS) {
++        // (from the ground to the roofs of the patch)
++        this.ball.center.set(cell.x, (cell.low + cell.high) / 2 + 6, cell.z);
++        this.ball.radius = Math.hypot(CELL * 0.71, (cell.high - cell.low) / 2 + 16);
++        shown = this.frustum.intersectsSphere(this.ball);
++      }
++      if (!shown) {
++        if (cell.shown) for (const item of cell.items) if (item.on) this.setVisibleAt(item.id, (item.on = false));
++        cell.shown = false;
++        continue;
++      }
++      // (looked over again only when something has changed)
++      if (cell.shown && !cell.dirty && Math.abs(x - cell.atX) + Math.abs(z - cell.atZ) < 6) continue;
++      cell.shown = true;
++      cell.dirty = false;
++      cell.atX = x; cell.atZ = z;
++      for (const item of cell.items) {
++        const away = Math.hypot(item.x - x, item.z - z);
++        const on = away < item.range * k;
++        if (on !== item.on) this.setVisibleAt(item.id, (item.on = on));
++        if (!on || item.near === item.far) continue;
++        const low = Math.hypot(away, y - item.y) > item.swap * k;
++        if (low !== item.low) this.setGeometryIdAt(item.id, (item.low = low) ? item.far : item.near);
++      }
++    }
++  }
++
++  override onBeforeRender(renderer: WebGLRenderer, scene: Scene, camera: Camera, ...rest: unknown[]) {
++    if (scene) this.sort(camera);
++    (BatchedMesh.prototype.onBeforeRender as (...a: unknown[]) => void).call(this, renderer, scene, camera, ...rest);
++  }
++}
+diff --git a/src/world/detail.ts b/src/world/detail.ts
+index d8413fc..872f54e 100644
+--- a/src/world/detail.ts
++++ b/src/world/detail.ts
+@@ -72,6 +72,9 @@ const SHAPES: Partial<Record<PropKind, Shape>> = {
+   kiosk: { boxes: [[2.6, 0.22, 1.9, 0, 2.4, 0.1]] },
+   stall: { boxes: [[3.2, 1.06, 1, 0, 0.53, 0.55], [3, 2.1, 0.12, 0, 1.05, -0.75], [3.4, 0.5, 2.1, 0, 2.66, 0.1], ...[-1.5, 1.5].flatMap((x): BoxSpec[] => [-0.75, 0.95].map((z) => [0.1, 2.6, 0.1, x, 1.3, z]))] },
+   shed: { boxes: [[6.1, 0.15, 2.4, 0, 2.8, 1.3], [6.1, 1, 0.1, 0, 3.35, 2.45]] },
++  // the two decks of the climbing tower and the top bar of the swings
++  playset: { boxes: [[1.5, 0.12, 1.5, -0.9, 1.39, 0], [1.45, 0.12, 1.5, 0.55, 0.99, 0]] },
++  swings: { boxes: [[4.2, 0.16, 0.16, 0, 2.5, 0]] },
+   halal: { boxes: [[2.4, 1.35, 1.2, 0, 0.68, 0], [2.6, 0.15, 1.5, 0, 2.3, 0]] },
+   fruitstand: { boxes: [[2.5, 0.85, 0.85, 0, 0.43, 0.45]], thin: true },
+   flowerstand: { boxes: [[2.1, 0.75, 0.9, 0, 0.38, 0.45]], thin: true },
+diff --git a/src/world/layout.ts b/src/world/layout.ts
+index cb2ffc9..88a4bdf 100644
+--- a/src/world/layout.ts
++++ b/src/world/layout.ts
+@@ -22,7 +22,7 @@ export type PropKind =
+   | 'newsbox' | 'booth' | 'clockpost' | 'orb' | 'signpost' | 'scaffold' | 'bags' | 'phone' | 'ivy' | 'dome' | 'mansard' | 'bush'
+   | 'column' | 'owl' | 'arch' | 'pediment' | 'vine' | 'signal' | 'treepit' | 'flag'
+   | 'shrub' | 'yew' | 'hedge' | 'bed' | 'bedwild' | 'ivywall' | 'planterbox' | 'vegbed' | 'reeds' | 'rock'
+-  | 'shop_a' | 'shop_b' | 'shop_c' | 'shop_d' | 'fruitstand' | 'flowerstand' | 'halal' | 'menuboard' | 'hatch' | 'shed' | 'bike' | 'bikedock' | 'pipes' | 'litter' | 'freight' | 'areaway' | 'binstore';
++  | 'shop_a' | 'shop_b' | 'shop_c' | 'shop_d' | 'fruitstand' | 'flowerstand' | 'halal' | 'menuboard' | 'hatch' | 'shed' | 'bike' | 'bikedock' | 'pipes' | 'litter' | 'freight' | 'areaway' | 'binstore' | 'playset' | 'swings';
+ export interface Prop {
+   kind: PropKind;
+   x: number; y: number; z: number; rot: number; sx: number; sy: number; sz: number; variant: number; color?: string;
+diff --git a/src/world/sunShade.ts b/src/world/sunShade.ts
+index 805d823..efe4730 100644
+--- a/src/world/sunShade.ts
++++ b/src/world/sunShade.ts
+@@ -28,16 +28,31 @@ export const shadeUniforms = {
+ };
+ 
+ let centre: { x: number; z: number } | null = null;
++/** the baking under way, a part to a frame */
++let job: Generator<void, void> | null = null;
++const height = new Float32Array(W * H), shade = new Float32Array(W * H);
++/** the maps as they are being laid out, shown together when all are done */
++const staged = SUN_DIRS.map(() => new Uint8Array(W * H));
+ 
+-/** bake the square round a point, unless the last one still serves */
++/**
++ * Bake the square round a point, unless the last one still serves. The first
++ * time, and after a jump, all at once; on the move a part every frame.
++ */
+ export function bakeSunShade(x: number, z: number) {
+-  if (centre && Math.abs(x - centre.x) < STEP && Math.abs(z - centre.z) < STEP) return;
+-  centre = { x: Math.round(x / CELL) * CELL, z: Math.round(z / CELL) * CELL };
+-  const x0 = centre.x - HALF, z0 = centre.z - HALF;
+-  shadeUniforms.uShadeRect.value.set(x0, z0, 1 / (W * CELL), 1 / (H * CELL));
+-  const height = new Float32Array(W * H);
++  const moved = centre ? Math.max(Math.abs(x - centre.x), Math.abs(z - centre.z)) : Infinity;
++  if (moved >= STEP) {
++    centre = { x: Math.round(x / CELL) * CELL, z: Math.round(z / CELL) * CELL };
++    job = baking(centre);
++    if (moved > STEP * 2) { while (!job.next().done); job = null; }
++  }
++  if (job?.next().done) job = null;
++}
++
++function* baking(at_: { x: number; z: number }): Generator<void, void> {
++  const x0 = at_.x - HALF, z0 = at_.z - HALF;
++  height.fill(0);
+   const xs: number[] = [];
+-  for (const b of buildingsNear(centre.x, centre.z, HALF)) {
++  for (const b of buildingsNear(at_.x, at_.z, HALF)) {
+     const ring = b.ring;
+     const from = Math.max(0, Math.round((b.z0 - z0) / CELL)), to = Math.min(H, Math.round((b.z1 - z0) / CELL));
+     for (let j = from; j < to; j++) {
+@@ -55,13 +70,21 @@ export function bakeSunShade(x: number, z: number) {
+       }
+     }
+   }
+-  SUN_DIRS.forEach((dir, k) => sweep(height, dir, maps[k]));
++  for (let k = 0; k < SUN_DIRS.length; k++) {
++    yield;
++    sweep(SUN_DIRS[k], staged[k]);
++  }
++  yield;
++  shadeUniforms.uShadeRect.value.set(x0, z0, 1 / (W * CELL), 1 / (H * CELL));
++  maps.forEach((map, k) => {
++    (map.image.data as Uint8Array).set(staged[k]);
++    map.needsUpdate = true;
++  });
+ }
+ 
+ /** sweep away from the light: each row inherits the shadow of the row before it */
+-function sweep(height: Float32Array, [sx, sy, sz]: [number, number, number], texture: DataTexture) {
+-  const data = texture.image.data as Uint8Array;
+-  const shade = new Float32Array(W * H);
++function sweep([sx, sy, sz]: [number, number, number], data: Uint8Array) {
++  shade.fill(0);
+   const step = 1 / Math.abs(sz);                       // cells travelled per row
+   const shift = sx * step, drop = (sy / Math.hypot(sx, sz)) * Math.hypot(shift, 1) * CELL;
+   const towards = sz < 0 ? -1 : 1;                     // row index nearer the light
+@@ -79,7 +102,6 @@ function sweep(height: Float32Array, [sx, sy, sz]: [number, number, number], tex
+   }
+   // (the rim is left lit: beyond the square the map is read from its edge)
+   for (let j = 1; j < H - 1; j++) for (let i = 1; i < W - 1; i++) data[j * W + i] = Math.min(255, Math.round(shade[j * W + i]));
+-  texture.needsUpdate = true;
+ }
+ 
+ /** point the shade at the two directions the light is passing between */
+diff --git a/tools/blender/streetkit.py b/tools/blender/streetkit.py
+index 0ae3111..ec9f18a 100644
+--- a/tools/blender/streetkit.py
++++ b/tools/blender/streetkit.py
+@@ -370,8 +370,51 @@ def binstore():
+         slab(u('15161a'), x - 0.2, x - 0.12, 0.0, 0.14, -0.3, -0.2)
+ 
+ 
++def playset():
++    """A climbing tower for children: two decks, a little roof, a slide and a ladder."""
++    tag('playset')
++    post, red, blue, yellow = u('6a7078'), u('c8402c'), u('2a6ac8'), u('e8b030')
++    for x in (-1.6, -0.2, 1.2):
++        for z in (-0.7, 0.7):
++            tube(post, (x, 0.0, z), (x, 2.0 if x > -1.6 else 2.9, z), 0.06, 0.06, 6)
++    slab(u('8a6a48'), -1.66, -0.14, 1.34, 1.44, -0.76, 0.76)
++    slab(u('8a6a48'), -0.2, 1.26, 0.94, 1.04, -0.76, 0.76)
++    for z in (-0.73, 0.73):
++        slab(blue, -1.62, -0.2, 1.9, 1.98, z - 0.03, z + 0.03)
++        slab(yellow, -0.2, 1.22, 1.5, 1.58, z - 0.03, z + 0.03)
++        for x in (-1.25, -0.9, -0.55, 0.15, 0.5, 0.85):
++            low = 1.44 if x < -0.2 else 1.04
++            tube(post, (x, low, z), (x, low + 0.5, z), 0.018, 0.018, 4)
++    tube(post, (-1.6, 2.0, 0.7), (-1.6, 2.9, 0.7), 0.05, 0.05, 5)
++    mesh('d', red, [(-1.85, 2.55, -0.95), (0.05, 2.55, -0.95), (-0.9, 3.2, 0.0), (-1.85, 2.55, 0.95), (0.05, 2.55, 0.95)],
++         [(0, 2, 1), (1, 2, 4), (4, 2, 3), (3, 2, 0), (0, 1, 4, 3)])
++    for z in (-0.34, 0.34):
++        path(red, [(1.2, 1.2, z), (1.45, 1.05, z), (2.5, 0.35, z), (2.95, 0.28, z)], 0.04, 5)
++    mesh('d', yellow, [(1.2, 1.02, -0.32), (1.2, 1.02, 0.32), (2.5, 0.22, 0.32), (2.5, 0.22, -0.32), (2.95, 0.2, 0.32), (2.95, 0.2, -0.32)],
++         [(0, 1, 2, 3), (3, 2, 4, 5), (3, 2, 1, 0), (5, 4, 2, 3)])
++    for i in range(5):
++        y = 0.25 + i * 0.27
++        tube(post, (-2.05 + i * 0.1, y, -0.3), (-2.05 + i * 0.1, y, 0.3), 0.025, 0.025, 4)
++    for z in (-0.3, 0.3):
++        tube(post, (-2.15, 0.0, z), (-1.6, 1.44, z), 0.035, 0.035, 5)
++
++
++def swings():
++    """Three swings on a frame."""
++    tag('swings')
++    frame = u('2c5a40')
++    for x in (-2.0, 2.0):
++        tube(frame, (x, 0.0, -0.9), (x, 2.5, 0.0), 0.07, 0.07, 6)
++        tube(frame, (x, 0.0, 0.9), (x, 2.5, 0.0), 0.07, 0.07, 6)
++    tube(frame, (-2.1, 2.5, 0.0), (2.1, 2.5, 0.0), 0.08, 0.08, 7)
++    for x, sway in ((-1.2, 0.18), (0.0, -0.05), (1.2, 0.0)):
++        for dx in (-0.22, 0.22):
++            tube(METAL, (x + dx, 2.45, 0.0), (x + dx, 0.55, sway), 0.012, 0.012, 3)
++        slab(u('22242a'), x - 0.28, x + 0.28, 0.5, 0.56, sway - 0.1, sway + 0.1)
++
++
+ reset()
+-for build in (areaway, binstore, shop_display, shop_grocer, shop_cafe, shop_shutter, fruitstand, flowerstand, halal, menuboard, hatch, shed, bike, bikedock, pipes, litter, freight):
++for build in (playset, swings, areaway, binstore, shop_display, shop_grocer, shop_cafe, shop_shutter, fruitstand, flowerstand, halal, menuboard, hatch, shed, bike, bikedock, pipes, litter, freight):
+     build()
+ export(OUT, normals=True, uvs=False)
+ print('wrote', OUT, os.path.getsize(OUT), 'bytes')

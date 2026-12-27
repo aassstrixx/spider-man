@@ -421,7 +421,10 @@ export class Game {
       const hand = p.tetherHand === 'L' ? 0 : 1;
       // always a taut straight line; it draws thinner as the load on it grows
       this.fx.tether(hand, p.grip(p.tetherHand), p.anchor.point, p.anchor.normal, 0, Math.max(0, p.load) * 1.4);
-      this.fx.tether(hand === 0 ? 1 : 0, null, null);
+      // (a sling has a second line in the other hand)
+      const twin = p.anchor.twin;
+      if (twin) this.fx.tether(hand === 0 ? 1 : 0, p.grip(p.tetherHand === 'L' ? 'R' : 'L'), twin.point, twin.normal);
+      else this.fx.tether(hand === 0 ? 1 : 0, null, null);
     } else if (p.mode === 'zip' && p.zipLines) {
       this.fx.tether(1, p.grip('R'), p.zipPoint, p.zipFace);
       this.fx.tether(0, p.grip('L'), p.zipPoint, p.zipFace);
