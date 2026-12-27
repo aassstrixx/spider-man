@@ -128,7 +128,7 @@ def leaves(name, clumps, count, size, shades, seed):
 
 # ('k': painted its own colour, whatever the tree is tinted. Neutral grey-browns,
 # a little on the cool side, so that warm evening light does not turn them olive.)
-PLANE = ['k_a4907a', 'k_d8c9ae', 'k_7c6854']   # a street plane's flaking patches
+PLANE = ['k_8a7a66', 'k_b0a38c', 'k_665646']   # a street plane's flaking patches
 RIDGE = ['k_847060', 'k_524238']               # furrowed bark: ridge and groove
 
 

@@ -1,4 +1,4 @@
-// Wires the systems together and runs the fixed-step loop.
+// Wires the systems together and runs the frame loop.
 import { PCFShadowMap, Scene, Vector2, Vector3, WebGLRenderer } from 'three';
 import { Settings, type Quality } from './Settings';
 import { Input } from './Input';
@@ -97,6 +97,7 @@ export class Game {
     this.env = new Environment(this.scene);
     this.life = new Life(this.scene, this.world.city);
     this.life.hook(this.world.grapple);
+    this.life.harbour = this.world.harbour;
     this.world.traffic = (fleet) => this.life.traffic.draw(fleet);
     this.fx = new EffectsManager(this.scene);
     this.fx.setQuality(this.settings.data.quality);
@@ -111,7 +112,7 @@ export class Game {
       release: () => { this.audio.play('release'); this.camera.kick(3); },
       jump: () => this.audio.play('jump'),
       land: (impact) => this.landed(impact),
-      zip: () => this.audio.play('zip'),
+      zip: () => { this.audio.play('zip'); this.camera.kick(5); },
       trick: () => { this.audio.play('trick'); this.abilities.gain(6); },
       trickDone: (chain, auto) => { this.abilities.gain(3 + 2 * Math.min(chain, 5)); if (chain > 1 && !auto) this.ui.notify(`Связка трюков ×${chain}`); },
       splash: (at) => { this.audio.play('splash'); this.fx.burst(at.setY(-2.5), '#bfe6ff', 60, 12, 0.4); this.ui.notify('Вода! Возврат на твёрдую поверхность'); },
@@ -174,9 +175,8 @@ export class Game {
     publishLook();
     const { ink, halftone, cel, offset } = look;
     this.post.uniforms.uComic.value = Math.max(ink, halftone, cel, offset);
-    // characters draw their own lines and dots; the screen-wide pass adds a hairline
-    // around them, so their own line is drawn thinner to match
-    comic.ink.value = ink * 0.62;
+    // the figures carry no outline of their own; skin and hair keep the printed dots
+    comic.ink.value = 0;
     comic.dots.value = halftone * 0.6;
     comic.film.value = offset;
   }
@@ -347,6 +347,7 @@ export class Game {
     this.life.update(h, p.pos);
     this.audio.surroundings(h, this.life.sound, (x, z) => this.panOf(new Vector3(x, p.pos.y, z)));
     this.silk();
+    this.fx.perchMark(p.mode === 'zip' || p.frozen || this.missions.inCinematic ? null : p.perchAim?.bite ?? null);
     if (p.mode === 'glide') {
       this.fx.glider((['L', 'R'] as const).map((s) => ({ wrist: p.model.worldPos(`hand${s}`), shoulder: p.model.worldPos(`upperArm${s}`), hip: p.model.worldPos(`thigh${s}`) })));
     } else this.fx.glider(null);
@@ -355,7 +356,7 @@ export class Game {
     this.fx.update(h, cam.position);
 
     const u = this.post.uniforms;
-    u.uStreak.value += ((airborne ? smoothstep(28, 62, p.speed) : 0) - u.uStreak.value) * damp(5, dt);
+    u.uStreak.value += ((airborne ? smoothstep(24, 56, p.speed) : 0) - u.uStreak.value) * damp(5, dt);
     if (u.uStreak.value > 0.01) {
       // the streaks pour out of the point ahead, or the middle of the view when heading away from it
       const ahead = cam.position.clone().addScaledVector(p.vel, 100 / Math.max(p.speed, 1)).project(cam);
@@ -418,10 +419,10 @@ export class Game {
     const p = this.player;
     if (p.mode === 'swing' && p.anchor) {
       const hand = p.tetherHand === 'L' ? 0 : 1;
-      // the real state of the rope: spare length when the body is not on it, stretch when it is
-      this.fx.tether(hand, p.grip(p.tetherHand), p.anchor.point, p.anchor.normal, Math.max(0, p.slack), Math.max(0, -p.slack));
+      // always a taut straight line; it draws thinner as the load on it grows
+      this.fx.tether(hand, p.grip(p.tetherHand), p.anchor.point, p.anchor.normal, 0, Math.max(0, p.load) * 1.4);
       this.fx.tether(hand === 0 ? 1 : 0, null, null);
-    } else if (p.mode === 'zip') {
+    } else if (p.mode === 'zip' && p.zipLines) {
       this.fx.tether(1, p.grip('R'), p.zipPoint, p.zipFace);
       this.fx.tether(0, p.grip('L'), p.zipPoint, p.zipFace);
     } else {
@@ -440,10 +441,16 @@ export class Game {
     this.fps += (1 / Math.max(dt, 1e-3) - this.fps) * 0.05;
     if (this.state === 'playing') {
       if (this.sharpness.watch(dt)) this.resize();
-      this.acc += dt;
-      let n = 0;
-      while (this.acc >= STEP && n++ < 4) { this.step(STEP); this.acc -= STEP; }
-      if (n >= 4) this.acc = 0;
+      // Each frame lives through the whole of its own time, in steps of a sixtieth at most, so motion
+      // is as smooth as the screen is fast and never shows a frame with nothing moved, or two moves in one.
+      // (capped: a machine too slow to keep up slows down instead)
+      this.acc = Math.min(this.acc + dt, STEP * 4);
+      const n = Math.ceil(this.acc / STEP - 0.1);
+      if (n > 0) {
+        const h = this.acc / n;
+        for (let i = 0; i < n; i++) this.step(h);
+        this.acc = 0;
+      }
     } else if (this.state === 'title') { this.menu.update(dt); this.input.endStep(); }
     this.render();
   }

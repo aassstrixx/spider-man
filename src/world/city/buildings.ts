@@ -6,7 +6,7 @@ import { BufferAttribute, BufferGeometry, Color, ShapeUtils, Vector2 } from 'thr
 import { rng } from '../../core/math';
 import { districtAt } from '../layout';
 import { WALLS, type Walls } from '../palette';
-import { ringArea, type Block, type P } from './data';
+import { inRing, onLand, ringArea, type Block, type P } from './data';
 import { Style } from './format';
 
 export interface Look { style: number; color: string; trim: string; seed: number }
@@ -35,12 +35,100 @@ export function lookOf(b: Block): Look {
     case Style.CastIron: style = pick([5, 10, 5], a); color = pick(c < 0.7 ? walls.stone : walls.office, r()); break;
     default: style = pick([8, 6, 2, 1, 13], a); color = pick(c < 0.5 ? walls.office : walls.brick, r());
   }
+  // the little single-storey pavilions standing in the middle of Times Square: glass and dark metal, not masonry
+  if (b.h < 6 && Math.abs(b.x) < 130 && Math.abs(b.z) < 450 && (b.x1 - b.x0) * (b.z1 - b.z0) < 200) { style = 16; color = '#4a5058'; }
   return { style, color, trim: pick(walls.trim, r()), seed: b.seed };
 }
 
 /** the footprint turned so that walls face outwards */
 export function outline(b: Block): P[] {
   return ringArea(b.ring) > 0 ? [...b.ring].reverse() : b.ring;
+}
+
+/** a storey-stack of a building: an outline raised from y0 to y1 */
+export interface Tier { ring: P[]; y0: number; y1: number; extra?: boolean }
+
+const shapes = new WeakMap<Block, Tier[]>();
+
+/** `ring` drawn in towards the middle (x, z), or null where that would leave the outline */
+function drawnIn(ring: P[], x: number, z: number, k: number): P[] | null {
+  const out: P[] = ring.map(([px, pz]) => [x + (px - x) * k, z + (pz - z) * k]);
+  for (let i = 0; i < out.length; i++) {
+    const [ax, az] = out[i], [bx, bz] = out[(i + 1) % out.length];
+    if (!inRing(ax, az, ring) || !inRing((ax + bx) / 2, (az + bz) / 2, ring)) return null;
+  }
+  return out;
+}
+
+/** the long, low sheds out on the piers: a raised clerestory along the ridge */
+function monitor(b: Block): P[] | null {
+  if (b.h < 6 || b.h > 20) return null;
+  let ux = 1, uz = 0, best = 0;
+  for (let i = 0; i < b.ring.length; i++) {
+    const [ax, az] = b.ring[i], [bx, bz] = b.ring[(i + 1) % b.ring.length];
+    const L = Math.hypot(bx - ax, bz - az);
+    if (L > best) { best = L; ux = (bx - ax) / L; uz = (bz - az) / L; }
+  }
+  if (best < 45) return null;
+  const us = b.ring.map(([x, z]) => x * ux + z * uz), vs = b.ring.map(([x, z]) => z * ux - x * uz);
+  const u0 = Math.min(...us), u1 = Math.max(...us), v0 = Math.min(...vs), v1 = Math.max(...vs);
+  const long = u1 - u0, wide = v1 - v0;
+  if (long < wide * 2.2 || wide < 14 || Math.abs(ringArea(b.ring)) < long * wide * 0.82) return null;
+  const um = (u0 + u1) / 2, vm = (v0 + v1) / 2;
+  const at = (u: number, v: number): P => [(um + u) * ux - (vm + v) * uz, (um + u) * uz + (vm + v) * ux];
+  const reach = long / 2 + 45;
+  const byWater = [[reach, 0], [-reach, 0], [0, wide / 2 + 30], [0, -wide / 2 - 30]].some(([u, v]) => !onLand(...at(u, v)));
+  if (!byWater) return null;
+  return [at(-long * 0.44, -wide * 0.17), at(long * 0.44, -wide * 0.17), at(long * 0.44, wide * 0.17), at(-long * 0.44, wide * 0.17)];
+}
+
+/**
+ * The shape of a building above its footprint. The survey gives one outline and
+ * a height; the setbacks, the plant rooms on the flat roofs and the clerestories
+ * of the pier sheds are worked out here, the same for what is drawn and what is
+ * solid. (Times Square is left as surveyed: its screens hang on those walls.)
+ */
+export function tiers(b: Block): Tier[] {
+  let out = shapes.get(b);
+  if (out) return out;
+  out = [{ ring: b.ring, y0: 0, y1: b.h }];
+  shapes.set(b, out);
+  if (Math.abs(b.x) < 180 && Math.abs(b.z) < 480) return out;
+  const shed = monitor(b);
+  if (shed) {
+    out.push({ ring: shed, y0: b.h, y1: b.h + 2.6, extra: true });
+    return out;
+  }
+  const r = rng(b.seed * 613 + Math.round(b.x * 3) + Math.round(b.z * 5) + 7);
+  const area = Math.abs(ringArea(b.ring)), fill = area / Math.max(1, (b.x1 - b.x0) * (b.z1 - b.z0));
+  // setbacks, as the towers of the city step in on their way up
+  if (b.h > 36 && area > 340 && fill > 0.6 && inRing(b.x, b.z, b.ring) && r() < 0.62) {
+    const steps = b.h > 95 && area > 700 ? 2 : 1;
+    let ring = b.ring, from = b.h * (steps > 1 ? 0.5 + r() * 0.16 : 0.64 + r() * 0.2);
+    for (let i = 0; i < steps; i++) {
+      const inner = drawnIn(ring, b.x, b.z, 0.72 + r() * 0.14);
+      if (!inner) break;
+      const last = out[out.length - 1];
+      last.y1 = from;
+      out.push({ ring: inner, y0: from, y1: b.h });
+      ring = inner;
+      from += (b.h - from) * (0.45 + r() * 0.2);
+    }
+  }
+  // a plant room or a penthouse on a broad flat roof
+  if (b.h > 15 && area > 240 && r() < 0.7) {
+    const top = out[out.length - 1].ring;
+    const room = inRing(b.x, b.z, top) ? drawnIn(top, b.x, b.z, 0.34 + r() * 0.2) : null;
+    if (room) out.push({ ring: room, y0: b.h, y1: b.h + 2.8 + r() * 2.6, extra: true });
+  }
+  return out;
+}
+
+/** how high one would stand at a point of a building's roof */
+export function roofAt(b: Block, x: number, z: number): number {
+  let y = b.h;
+  for (const t of tiers(b)) if (t.extra && inRing(x, z, t.ring)) y = Math.max(y, t.y1);
+  return y;
 }
 
 const tris = (ring: P[]) => ShapeUtils.triangulateShape(ring.map(([x, z]) => new Vector2(x, z)), []);
@@ -50,7 +138,7 @@ const COLOR = new Color();
 /** the walls and roofs of many buildings as one mesh */
 export function shellGeometry(blocks: Block[]): BufferGeometry {
   let nv = 0, ni = 0;
-  for (const b of blocks) { const n = b.ring.length; nv += n * 5; ni += n * 6 + (n - 2) * 3; }
+  for (const b of blocks) for (const t of tiers(b)) { const n = t.ring.length; nv += n * 5; ni += n * 6 + (n - 2) * 3; }
   const position = new Float32Array(nv * 3), normal = new Int16Array(nv * 3), color = new Uint8Array(nv * 3);
   const wall = new Uint16Array(nv * 4), info = new Uint8Array(nv * 4), index = new Uint32Array(ni);
   let v = 0, i = 0;
@@ -64,33 +152,37 @@ export function shellGeometry(blocks: Block[]): BufferGeometry {
     return v++;
   };
   for (const b of blocks) {
-    const ring = outline(b), look = lookOf(b), n = ring.length, H = b.h;
+    const look = lookOf(b);
     COLOR.set(look.color);
     rgb = [COLOR.r * 255, COLOR.g * 255, COLOR.b * 255];
-    tag = [look.style, look.seed, 0, 0];
-    for (let k = 0; k < n; k++) {
-      const [ax, az] = ring[k], [bx, bz] = ring[(k + 1) % n];
-      const L = Math.hypot(bx - ax, bz - az);
-      if (L < 0.05) continue;
-      const nx = -(bz - az) / L, nz = (bx - ax) / L;
-      // what is at the foot of this wall: shops (0), windows down to the ground (8), bare brick (16)
-      const front = facing(b, k, ax, az, bx, bz).front;
-      tag = [look.style, look.seed, front === 'home' ? 8 : front === 'blank' ? 16 : 0, 0];
-      const p = vertex(ax, 0, az, nx, 0, nz, 0, 0, L, H);
-      vertex(bx, 0, bz, nx, 0, nz, L, 0, L, H);
-      vertex(bx, H, bz, nx, 0, nz, L, H, L, H);
-      vertex(ax, H, az, nx, 0, nz, 0, H, L, H);
-      index.set([p, p + 1, p + 2, p, p + 2, p + 3], i);
-      i += 6;
-    }
-    const first = v;
-    tag = [look.style, look.seed, 0, 0];
-    for (const [x, z] of ring) vertex(x, H, z, 0, 1, 0, 0, 0, 0, 0);
-    for (const [a, c, d] of tris(ring)) {
-      const [ax, az] = ring[a], [cx, cz] = ring[c], [dx, dz] = ring[d];
-      // wound to face the sky
-      const up = (cz - az) * (dx - ax) - (cx - ax) * (dz - az) > 0;
-      index[i++] = first + a; index[i++] = first + (up ? c : d); index[i++] = first + (up ? d : c);
+    for (const tier of tiers(b)) {
+      const ring = ringArea(tier.ring) > 0 ? [...tier.ring].reverse() : tier.ring, n = ring.length, foot = tier.y0, H = tier.y1;
+      // (aInfo.w: the height a storey stack starts from, so it carries no shops and counts its own floors)
+      const base = Math.min(255, Math.round(foot));
+      for (let k = 0; k < n; k++) {
+        const [ax, az] = ring[k], [bx, bz] = ring[(k + 1) % n];
+        const L = Math.hypot(bx - ax, bz - az);
+        if (L < 0.05) continue;
+        const nx = -(bz - az) / L, nz = (bx - ax) / L;
+        // what is at the foot of this wall: shops (0), windows down to the ground (8), bare brick (16)
+        const front = foot === 0 ? facing(b, k, ax, az, bx, bz).front : 'home';
+        tag = [look.style, look.seed, front === 'home' ? 8 : front === 'blank' || (tier.extra && H - foot < 3.5) ? 16 : 0, base];
+        const p = vertex(ax, foot, az, nx, 0, nz, 0, 0, L, H - foot);
+        vertex(bx, foot, bz, nx, 0, nz, L, 0, L, H - foot);
+        vertex(bx, H, bz, nx, 0, nz, L, H - foot, L, H - foot);
+        vertex(ax, H, az, nx, 0, nz, 0, H - foot, L, H - foot);
+        index.set([p, p + 1, p + 2, p, p + 2, p + 3], i);
+        i += 6;
+      }
+      const first = v;
+      tag = [look.style, look.seed, 0, base];
+      for (const [x, z] of ring) vertex(x, H, z, 0, 1, 0, 0, 0, 0, 0);
+      for (const [a, c, d] of tris(ring)) {
+        const [ax, az] = ring[a], [cx, cz] = ring[c], [dx, dz] = ring[d];
+        // wound to face the sky
+        const up = (cz - az) * (dx - ax) - (cx - ax) * (dz - az) > 0;
+        index[i++] = first + a; index[i++] = first + (up ? c : d); index[i++] = first + (up ? d : c);
+      }
     }
   }
   const g = new BufferGeometry();
@@ -149,8 +241,12 @@ export class Quads {
 
 /** parapets all round, and a moulded cornice on the older buildings */
 export function trim(q: Quads, b: Block) {
-  const ring = outline(b), look = lookOf(b), n = ring.length, H = b.h;
-  if (H < 6) return;
+  if (b.h < 6) return;
+  for (const tier of tiers(b)) if (!tier.extra) crownOf(q, b, tier);
+}
+
+function crownOf(q: Quads, b: Block, tier: Tier) {
+  const ring = ringArea(tier.ring) > 0 ? [...tier.ring].reverse() : tier.ring, look = lookOf(b), n = ring.length, H = tier.y1;
   const moulded = (b.style === Style.Walkup || b.style === Style.Prewar || b.style === Style.CastIron) && H < 90;
   const top = H + PARAPET;
   for (let k = 0; k < n; k++) {
@@ -172,6 +268,6 @@ export function trim(q: Quads, b: Block) {
       band(0, 0.22, H - 1.15, H - 0.9, look.trim);
     }
     // the sill band above the shops
-    if (L > 3 && H > 9) band(0, 0.16, 4.15, 4.4, look.trim);
+    if (L > 3 && H > 9 && tier.y0 === 0) band(0, 0.16, 4.15, 4.4, look.trim);
   }
 }

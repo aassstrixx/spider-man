@@ -11,9 +11,29 @@ export const TRICKS = {
   diagonalRight: ['corkscrew_r', 'cartwheel_r', 'screw', 'arabian'],
   line: ['line_spin', 'line_flip', 'line_scissor', 'line_fan', 'line_whirl', 'line_overhead', 'line_cork'],
   wall: ['wallflip', 'wallspin'],
+  /** the called tricks, by the direction held with the trick key (see STYLE_NAMES) */
+  styleNone: ['st_burst', 'st_chair', 'st_stand'],
+  styleForward: ['st_nail', 'st_hook'],
+  styleBack: ['st_sail', 'st_shard'],
+  styleLeft: ['st_top_l', 'st_blade_l'],
+  styleRight: ['st_top_r', 'st_blade_r'],
+  /** while diving: the arms stay swept back */
+  dive: ['dive_twist', 'dive_screw'],
   /** quick ones, when there is no room for anything longer */
   snap: ['snap_twist', 'snap_tuck', 'snap_roll'],
 } as const;
+
+/** what each called trick is called on screen */
+export const STYLE_NAMES: Record<string, string> = {
+  st_burst: 'Разлом', st_chair: 'Кресло', st_stand: 'Стойка в пустоте', st_nail: 'Гвоздь', st_hook: 'Крюк',
+  st_sail: 'Парус', st_shard: 'Осколок', st_top_l: 'Волчок', st_top_r: 'Волчок', st_blade_l: 'Лезвие', st_blade_r: 'Лезвие',
+};
+
+export function styleGroup(x: number, y: number): keyof typeof TRICKS {
+  if (y) return y > 0 ? 'styleForward' : 'styleBack';
+  if (x) return x < 0 ? 'styleLeft' : 'styleRight';
+  return 'styleNone';
+}
 
 const ALL = new Set<string>(Object.values(TRICKS).flat());
 export const isTrick = (name: string) => ALL.has(name.endsWith('~') ? name.slice(0, -1) : name);

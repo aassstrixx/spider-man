@@ -7,6 +7,8 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import url from '../../assets/models/landmarks.glb?url';
 import { loadStreetModels } from '../streetModels';
 import { loadVehicles } from '../vehicleModels';
+import { loadBoats } from '../boats';
+import { BELVEDERE, parkHeight } from './park';
 import { data, inRing, type Block, type CityData } from './data';
 
 export interface Landmark {
@@ -71,6 +73,8 @@ export async function loadLandmarks(): Promise<Landmarks> {
     const material = Array.isArray(o.material) ? o.material[0] : o.material;
     const look = read(material.name);
     const src = (o.geometry as BufferGeometry).clone().applyMatrix4(o.matrixWorld);
+    // (the park's land rises: the castle goes up with its rock)
+    if (id === 'belvedere') src.translate(0, parkHeight(...BELVEDERE), 0);
     const p = src.getAttribute('position');
     const index = src.getIndex()!.array;
     // the loose parts: corners joined by shared triangles
@@ -159,6 +163,6 @@ export let landmarks: Landmarks;
 /** load the models and clear their ground; after loadCity() */
 export async function prepareLandmarks() {
   clearGround(data);
-  await Promise.all([loadVehicles(), loadStreetModels()]);
+  await Promise.all([loadVehicles(), loadStreetModels(), loadBoats()]);
   landmarks ??= await loadLandmarks();
 }

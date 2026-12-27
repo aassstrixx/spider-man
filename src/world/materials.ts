@@ -221,12 +221,14 @@ export function facadeMaterial(merged = false): MeshToonMaterial {
           else if (style == 13) { cell = vec2(2.9, 3.4);  win = vec4(0.14, 0.86, 0.15, 0.86); }   // deep stone grid
           else if (style == 14) { cell = vec2(2.4, 3.6);  win = vec4(0.0, 1.0, 0.27, 0.97); }     // ribbon glass
           else if (style == 15) { cell = vec2(1.9, 3.3);  win = vec4(0.19, 0.81, 0.17, 0.85); }   // grouped bays
+          else if (style == 16) { cell = vec2(1.5, 2.6);  win = vec4(0.03, 0.97, 0.05, 0.93); first = 0.1; }   // a glazed pavilion
           else                  { cell = vec2(4.0, 2.0);  win = vec4(0.0); }
           if (homeFront) first = min(first, 1.2);
           if (vBase > 0.5) first = 0.4;
+          if (style == 16) first = 0.1;
           cell.x *= 0.9 + 0.22 * h21(vec2(seed, 7.0));
-          bool curtainWall = style == 0 || style == 9 || style == 12 || style == 14;
-          bool curtainLike = style == 0 || style == 9 || style == 14;
+          bool curtainWall = style == 0 || style == 9 || style == 12 || style == 14 || style == 16;
+          bool curtainLike = style == 0 || style == 9 || style == 14 || style == 16;
           bool homes = style == 1 || style == 2 || style == 3 || style == 7 || style == 15;
 
           // centre the window columns on each wall
@@ -430,10 +432,21 @@ export function facadeMaterial(merged = false): MeshToonMaterial {
             float within = step(0.0, g.x) * step(g.x, cols) * step(0.0, g.y) * step(first + (floor(g.y) + 1.0) * cell.y, vSize.y + 0.05);
             float cover = pulse(g.x, win.x, win.y, fw.x) * pulse(g.y, win.z, win.w, fw.y) * within;
             if (style == 15) cover *= step(mod(id.x, 4.0), 2.5);
-            float blur = smoothstep(0.35, 0.85, max(fw.x, fw.y));
+            float blur = smoothstep(0.16, 0.55, max(fw.x, fw.y));
             float share = mix(lit, chance, blur);
             vec3 farGlow = mix(reflection * 0.95, lampCol * mix(0.9, 0.5, PHOTO) * mix(0.12, 1.0, mix(NIGHT, smoothstep(0.3, 1.0, NIGHT), PHOTO)) + reflection * 0.8 * (1.0 - NIGHT), share);
             vec3 farWall = wall * (1.0 + 0.16 * (step(0.12, fract(g.y)) - 0.88) * (1.0 - blur));
+            // (the standing piers between bays, box filtered, and the crown and base of the block)
+            float pilaster = pulse(g.x / 3.0, 0.0, 0.11, fw.x / 3.0 + 1e-3);
+            farWall *= 1.0 + 0.5 * (pilaster - 0.11);
+            cover *= 1.0 - 0.75 * pilaster;
+            float crown = smoothstep(vSize.y - 2.6, vSize.y - 2.2, h) * step(9.0, vSize.y);
+            farWall = mix(farWall, trim, crown * 0.75);
+            cover *= 1.0 - crown;
+            farWall *= 1.0 - 0.2 * (1.0 - smoothstep(5.5, 7.0, h)) * step(12.0, vSize.y);
+            // whole floors of an office are lit or dark together
+            float storey = step(0.62, h21(vec2(floor(g.y), seed * 41.0 + face * 0.1)));
+            share = mix(share, curtainWall ? storey * 0.55 : share, smoothstep(0.3, 0.7, max(fw.x, fw.y)));
             col = mix(col, mix(farWall, pane, cover), far);
             glow = mix(glow, farGlow * cover, far);
           }
@@ -550,8 +563,8 @@ export function cityGroundMaterial(layer: number): MeshToonMaterial {
           // poured flags, some of them relaid, with old gum trodden into them
           stuff = 6; span = 3.2;
           col = vec3(0.27, 0.262, 0.25) * surfColour(stuff, st, span) * (0.86 + 0.26 * mottle);
-          col *= 1.0 + (h21(floor(p / 1.6)) - 0.5) * 0.16 * detail;
-          vec2 gum = fract(p * 1.7) - vec2(h21(floor(p * 1.7)), h21(floor(p * 1.7) + 5.0));
+          col *= 0.9 + 0.2 * vnoise(p * 0.55 + 11.0);
+          vec2 gum = fract(p * 1.7) - 0.15 - 0.7 * vec2(h21(floor(p * 1.7)), h21(floor(p * 1.7) + 5.0));
           col *= 1.0 - 0.35 * (1.0 - smoothstep(0.03, 0.05, length(gum))) * step(0.8, h21(floor(p * 1.7) + 9.0)) * detail;
           wet = 0.55;
         } else if (kind == 1 || kind == 2 || kind == 12) {
@@ -565,7 +578,10 @@ export function cityGroundMaterial(layer: number): MeshToonMaterial {
           col = vec3(0.045, 0.044, 0.045) * tar * (0.8 + 0.42 * mottle);
           // worn wheel tracks and tar repairs
           if (kind != 12) col *= 1.0 - 0.16 * band(abs(fract((across + halfW) / 3.3) - 0.5), 0.17, 0.3);
-          col *= 1.0 - 0.3 * step(0.93, h21(kind == 12 ? floor(p / vec2(3.0, 1.7)) + 31.0 : floor(vec2(along / 3.0, across / 1.7) + 31.0))) * detail;
+          // fresh tar over old cuts: ragged patches, longer along the road than across
+          float tarred = vnoise((kind == 12 ? p : vec2(along * 0.6, across * 1.5)) * 0.55 + 31.0);
+          float rim_ = fwidth(tarred) + 0.008;
+          col *= 1.0 - 0.24 * smoothstep(0.76 - rim_, 0.76 + rim_, tarred);
           float line = 0.0, yellow = 0.0, open = 1.0;
           float thin = 1.0 - smoothstep(0.1, 0.5, fwidth(across));
           float travel = halfW - park * 2.3;
@@ -634,7 +650,7 @@ export function cityGroundMaterial(layer: number): MeshToonMaterial {
           stuff = 10; span = 2.8;
           col *= surfColour(stuff, st, span);
           if (kind == 3) col *= 1.0 + 0.1 * step(0.5, fract((p.x + p.y * 0.3) / 7.0));
-          if (kind == 8) col *= vec3(0.66, 0.7, 0.62) + 0.5 * step(0.6, h21(floor(p * 1.3))) * detail * vec3(0.5, 0.35, 0.2);
+          if (kind == 8) col *= vec3(0.66, 0.7, 0.62) + 0.5 * smoothstep(0.55, 0.75, vnoise(p * 1.3)) * vec3(0.5, 0.35, 0.2);
           if (kind == 10) col *= 1.15 + 0.12 * step(0.5, fract(p.x / 4.0));
           wet = 0.15;
         } else if (kind == 4) {

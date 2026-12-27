@@ -22,7 +22,7 @@ export interface Shape {
 export let vehicles: Record<VehicleName, { near: Shape; far: Shape }>;
 
 /** attach colour and light to a loaded part, by its material's name */
-function dress(mesh: Mesh): { geometry: BufferGeometry; body: boolean } {
+export function dress(mesh: Mesh): { geometry: BufferGeometry; body: boolean } {
   const material = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
   const [head, hex] = material.name.split('_');
   const colour = new Color(`#${hex.slice(0, 6)}`);
@@ -83,6 +83,7 @@ export class Fleet {
       for (const lod of ['near', 'far'] as const) {
         for (const part of ['body', 'lit', 'dark'] as const) {
           const mesh = new InstancedMesh(vehicles[name][lod][part], material, lod === 'near' ? near : far);
+          mesh.name = `${name}/${lod}/${part}`;
           mesh.frustumCulled = false;
           mesh.castShadow = lod === 'near';
           mesh.receiveShadow = true;

@@ -3,9 +3,11 @@ import { Matrix4, Quaternion, Vector3 } from 'three';
 import type { Input } from '../core/Input';
 import { CAPSULE_RADIUS, CENTRE, type Physics, type Hit } from '../physics/Physics';
 import { angleDiff, clamp, damp, UP } from '../core/math';
-import { arcClear, attachImpulse, CLEARANCE, corridorOffset, findAnchor, floorBelow, makeAnchor, MAX_RANGE, releaseImpulse, swingStep, swingTurn, type Anchor } from '../traversal/Tether';
-import { steerClear } from '../traversal/Avoid';
-import { isTrick, trickGroup, TRICKS, Variety } from './tricks';
+import { AIMED_SLOPE, arcClear, attachImpulse, CLEARANCE, corridorOffset, findAnchor, floorBelow, lineFor, makeAnchor, MAX_RANGE, MIN_RISE, MIN_SWING, releaseImpulse, swingStep, swingTurn, type Anchor } from '../traversal/Tether';
+import { room, steerClear } from '../traversal/Avoid';
+import { crouches, findPerch, pathAt, perchNear, plan, type Path, type Spot } from '../traversal/Perch';
+import { isTrick, STYLE_NAMES, styleGroup, trickGroup, TRICKS, Variety } from './tricks';
+import { StuntTag } from '../fx/StuntTag';
 import { GAITS, gaitSpeed } from './gait';
 import type { Character } from './CharacterModel';
 import type { Grapple, Snag } from '../traversal/Grapple';
@@ -53,6 +55,9 @@ const SHAPES = [
   ['hang_catch', 'line_dangle', 'hang_long', 'line_stride_low', 'line_sit'],
   ['hang_catch', 'swing', 'line_lance', 'line_twirl', 'line_swan'],
 ];
+/** how near the crosshair a thing must be to count as what is being aimed at */
+const SAME_SPOT = 1.1;
+
 /** shapes that show off with the second hand free */
 const ONE_HANDED = new Set(['line_star', 'line_flag', 'line_dangle', 'line_sit', 'line_invert_split', 'line_surf']);
 const ramp = (v: number, from: number, to: number) => clamp((v - from) / (to - from), 0, 1);
@@ -67,16 +72,29 @@ export class PlayerController {
   /** movement is driven by cutscenes or finishers */
   frozen = false;
   zipTarget = new Vector3();
-  private zipKind: 'ground' | 'perch' | 'wall' | 'strike' = 'ground';
+  private zipKind: 'perch' | 'strike' = 'perch';
   private zipNormal = new Vector3();
+  private springFrom: { spot: Spot; far: number } | null = null;
   private zipTime = 0;
-  private zipFollow: Snag['follow'];
   private strikeDone: (() => void) | null = null;
   wallNormal = new Vector3(0, 0, 1);
   private coyote = 0;
   private airTime = 0;
   private wallCooldown = 0;
   private perched = false;
+  /** the spot the zip button would take, for the marker */
+  perchAim: Spot | null = null;
+  private spotClock = 0;
+  /** where the hero is on the arc, for the drive of the legs: + before the bottom, - rising past it */
+  private tap = 0;
+  /** how long a line suited the last catch, metres */
+  private lineWant = 50;
+  /** the flight under way to a spot */
+  private run: { spot: Spot; path: Path; u: number; jumped: number; far: number; style: string; stuck: number } | null = null;
+  /** standing on a spot: held to it, and carried along if it moves */
+  private hold: Spot | null = null;
+  /** just arrived: a jump now still springs on from the spot */
+  private springTime = 0;
   private swingArm: 'L' | 'R' = 'R';
   private tetherWanted = false;
   private retry = 0;
@@ -115,9 +133,18 @@ export class PlayerController {
   chain = 0;
   /** a line has just been let go of and its one trick is still to come */
   private trickDue = false;
+  /** the trick turning now was asked for with the stunt key */
+  private called = false;
+  private stunts = 0;
+  private tag = new StuntTag();
+  /** the crouch he is in, the ones that suit the spot, and how long until he shifts */
+  private sit = { pose: 'perch', poses: ['perch'], shift: 6, yaw: 0, ease: 1, from: new Vector3() };
+  /** a moment after a landing in which, standing still, he settles on an edge */
+  private settling = 0;
   /** the one trick of this flight has been turned */
   private trickSpent = false;
   private sets = new Variety();
+  private throws = new Variety();
   /** head first in a long fall */
   diving = false;
   /** how much of the second hand is on the line */
@@ -175,6 +202,13 @@ export class PlayerController {
   /** close to the boundary of the city and heading for it (or right beside it) */
   nearEdge = false;
   private swingAge = 0;
+  /** how long since the hook button was last down: while on the hook nothing takes him onto a wall */
+  private sinceHook = 9;
+  /** this flight has been on a line: until he lands, only steering into a wall takes hold of it */
+  private webbed = false;
+  /** walls met in quick succession on this line */
+  private knocks = 0;
+  private knockClock = 0;
   private lookClock = 0;
   private drift = 0;
   private dodge = 0;
@@ -189,6 +223,8 @@ export class PlayerController {
   }
 
   teleport(p: Vector3, yaw: number) {
+    this.webbed = false;
+    this.sinceHook = 9;
     this.pos.copy(p);
     this.safe.copy(p);
     this.vel.set(0, 0, 0);
@@ -197,6 +233,14 @@ export class PlayerController {
     this.anchor = null;
     this.action = null;
     this.perched = false;
+    this.hold = this.run = null;
+    this.settling = 0;
+    this.called = false;
+    this.stunts = 0;
+    this.tag.clear();
+    this.springTime = 0;
+    this.perchAim = null;
+    this.spotClock = 0;
     this.chain = 0;
     this.trickDue = this.trickSpent = false;
     this.diving = false;
@@ -239,6 +283,7 @@ export class PlayerController {
 
   startAction(name: string, dur: number, lock = true, drift = new Vector3()) {
     this.action = { name, t: 0, dur, lock, drift };
+    this.called = false;
     this.model.play(name, { once: true, restart: true, fade: 0.08, speed: this.model.duration(name) / dur });
   }
 
@@ -246,6 +291,8 @@ export class PlayerController {
     const f = new Vector3(Math.sin(this.camYaw), 0, Math.cos(this.camYaw));
     const r = new Vector3(-f.z, 0, f.x);
     const w = new Vector3();
+    // with the stunt key down in the air the direction keys choose tricks instead
+    if ((this.mode === 'air' || this.mode === 'swing') && this.input.held('stunt')) return w;
     if (this.input.held('forward')) w.add(f);
     if (this.input.held('back')) w.sub(f);
     if (this.input.held('right')) w.add(r);
@@ -288,9 +335,21 @@ export class PlayerController {
     if (!seen || seen.distance < 0.01) return null;
     const to = seen.point.clone().sub(chest);
     const reach = to.length();
-    // something in the way of the hand takes the line instead
+    // The player gets what is under the crosshair or nothing. Where something
+    // stands in the hand's way well short of the spot, the line cannot go there,
+    // and it is not moved onto whatever is in the way instead.
     const inWay: Aim | null = this.physics.raycast(chest, to.divideScalar(reach), reach - 0.05);
-    const hit = inWay && inWay.point.distanceTo(seen.point) > 0.3 ? inWay : seen;
+    let hit = seen;
+    if (inWay && inWay.point.distanceTo(seen.point) > 0.3) {
+      // (a lip or corner right beside the spot takes it: that is the same place)
+      if (inWay.point.distanceTo(seen.point) < SAME_SPOT) hit = inWay;
+      else {
+        const raised = chest.clone().setY(chest.y + 0.9);
+        const over = seen.point.clone().sub(raised);
+        const len = over.length();
+        if (this.physics.raycast(raised, over.divideScalar(len), len - 0.3)) return null;
+      }
+    }
     const distance = hit.point.distanceTo(chest);
     if (distance < 3 || distance > MAX_RANGE || playEdge(hit.point.x, hit.point.z).d < -1) return null;
     return hit;
@@ -315,8 +374,13 @@ export class PlayerController {
     }
   }
 
-  /** one cannot swing from the ground under one's feet */
-  private swingable(hit: Aim) { return hit.collider === undefined || !(hit.normal.y > 0.7 && hit.point.y < this.pos.y + 0.5); }
+  /** a line can only swing him from something well above (and never from the ground underfoot) */
+  private swingable(hit: Aim) {
+    const c = this.chest, rise = hit.point.y - c.y;
+    const far = hit.point.distanceTo(c);
+    // (nothing near at hand: there are no short swings)
+    return far >= MIN_SWING && rise >= MIN_RISE && rise >= AIMED_SLOPE * far && !(hit.normal.y > 0.9 && hit.collider !== undefined);
+  }
 
   /** a spot picked for the player, when the crosshair offers none */
   private search(probe = false): Hit | null {
@@ -342,7 +406,7 @@ export class PlayerController {
    */
   private pickAnchor(mass: Vector3, heading: Vector3, wish: Aim | null, drop: number): { hit: Aim; anchor: Anchor } | null {
     const list: { hit: Hit; score: number }[] = [];
-    findAnchor(this.physics, mass, heading, null, { side: -this.lastSide, list });
+    findAnchor(this.physics, mass, heading, null, { side: -this.lastSide, list, length: this.lineWant });
     list.sort((a, b) => b.score - a.score);
     // the best few, spread out: neighbouring rays mostly strike the same wall
     const spots: { hit: Aim; score: number }[] = [];
@@ -386,16 +450,27 @@ export class PlayerController {
     // diving arcs may dig deeper; high above the roofs there is room to swing big; low down, hardly at all
     const clear = this.clearance();
     const drop = this.input.held('dive') ? 40 : clear > 45 ? 20 : clear < 14 ? 5 : 11;
-    // something too low to swing under is hauled in to instead; but a wall aimed
-    // low in full flight is no wish to fly into it, and takes the line of a swing
-    if (chosen && chosen.point.y < mass.y + (chosen.collider === undefined ? 4 : 1.5) && (chosen.collider === undefined || grounded || this.speed < 14)) return this.haul(chosen);
-    // the aimed spot; failing that a picked one; failing that anything at all
+    // and the line is as long as the place and the moment call for
+    const across = new Vector3(-heading.z, 0, heading.x);
+    const room = (k: number) => this.physics.raycast(mass, across.clone().multiplyScalar(k), 40)?.distance ?? 40;
+    const wish = this.wish();
+    const turn = wish.lengthSq() ? Math.abs(angleDiff(Math.atan2(wish.x, wish.z), Math.atan2(heading.x, heading.z))) : 0;
+    this.lineWant = lineFor(this.speed, clear, room(1) + room(-1), turn, this.input.held('dive'));
+    // the aimed spot; failing that a picked one; failing that anything at all.
+    // The button only ever swings: a spot too low to swing from merely says
+    // which way the hero is to go (pulling in to a spot is the other button's work)
     let hit: Aim | null = chosen;
     let anchor = hit && this.hang_from(hit, mass, heading, drop);
     if (!anchor) ({ hit, anchor } = this.pickAnchor(mass, heading, usable, drop) ?? { hit: null, anchor: null });
-    if (!anchor) {
-      hit = findAnchor(this.physics, mass, heading, null, { side: -this.lastSide, wide: true });
-      anchor = hit && makeAnchor(this.physics, hit, mass, this.vel, heading, drop, true);
+    // (look further: every long line there is, best first, before giving up)
+    for (const desperate of [false, true]) {
+      if (anchor) break;
+      const list: { hit: Hit; score: number }[] = [];
+      findAnchor(this.physics, mass, heading, null, { side: -this.lastSide, wide: true, desperate, list, length: this.lineWant });
+      for (const c of list.sort((a, b) => b.score - a.score).slice(0, 16)) {
+        anchor = makeAnchor(this.physics, c.hit, mass, this.vel, heading, drop, true);
+        if (anchor) { hit = c.hit; break; }
+      }
     }
     if (!hit || !anchor) return false;
     anchor.follow = hit.follow;
@@ -408,12 +483,17 @@ export class PlayerController {
     // the faster the change of course, the longer it is taken over
     const over = clamp(turned.distanceTo(this.vel) / 85, 0.2, 0.55);
     this.swerve(turned, over);
-    const out = this.vel.dot(mass.clone().sub(anchor.pivot).normalize());
-    anchor.give = clamp(out * over * 0.75, 0, 20);
+    this.knocks = 0;
+    this.webbed = true;
     this.lastSide = Math.sign((hit.point.x - mass.x) * heading.z - (hit.point.z - mass.z) * heading.x) || -this.lastSide;
     this.takeLine();
-    // out of a dive the legs have to swing through from overhead first
+    // out of a dive the legs have to swing through from overhead first; otherwise
+    // the throw and catch are never made the same way twice running
     if (fast) this.startAction('swing_drop', 0.45, false);
+    else {
+      const way = this.throws.pick(['catch_a', 'catch_b', 'catch_c', 'catch_d', 'plain']);
+      if (way !== 'plain') this.startAction(way, way === 'catch_d' ? 0.4 : 0.34, false);
+    }
     this.events.tether(hit.point);
     return true;
   }
@@ -442,9 +522,9 @@ export class PlayerController {
    * from very near the bite itself; otherwise from over the middle of the street.
    */
   private hang_from(hit: Aim, mass: Vector3, heading: Vector3, drop: number): Anchor | null {
-    for (const lean of [0.75, 0.45]) {
-      const anchor = makeAnchor(this.physics, hit, mass, this.vel, heading, drop, true, lean);
-      if (!anchor || anchor.pivot.y < mass.y + 8) continue;
+    for (const keep of [0.75, 0.45]) {
+      const anchor = makeAnchor(this.physics, hit, mass, this.vel, heading, drop, true, keep);
+      if (!anchor) continue;
       const v = this.vel.clone();
       attachImpulse(v, mass, anchor, heading);
       if (arcClear(this.physics, mass, v, anchor, 1.1) >= 1.1) return anchor;
@@ -452,26 +532,14 @@ export class PlayerController {
     return makeAnchor(this.physics, hit, mass, this.vel, heading, drop, true);
   }
 
-  /** a line to something low: it draws taut at once and pulls him in to it */
-  private haul(hit: Aim): boolean {
-    const mass = this.chest, length = mass.distanceTo(hit.point);
-    this.anchor = { point: hit.point.clone(), normal: hit.normal.clone(), pivot: hit.point.clone(), length, target: length, reel: 0, follow: hit.follow, haul: true };
-    if (this.mode === 'ground') { this.vel.y = Math.max(this.vel.y, 8); this.pos.y += 0.3; }
-    else this.vel.y = Math.max(this.vel.y, 3);
-    this.takeLine();
-    this.events.tether(hit.point);
-    return true;
-  }
-
   private release(flip: boolean, auto = false) {
     if (this.mode !== 'swing') return;
     // letting go on the upswing is rewarded with extra height and speed
     const angle = Math.atan2(this.vel.y, Math.hypot(this.vel.x, this.vel.z));
     const perfect = !auto && angle > 0.3 && angle < 1.1 && this.speed > 22;
-    const a = this.anchor;
     // the push off the line builds over a few steps rather than all at once
     const off = this.settled();
-    releaseImpulse(off, a ? { dir: a.pivot.clone().sub(this.chest).normalize(), by: a.stretch ?? 0 } : undefined);
+    releaseImpulse(off);
     if (perfect) { off.multiplyScalar(1.07); off.y += 4; }
     // never let go straight into the street
     if (!this.input.held('dive') && this.clearance() < CLEARANCE + 2) off.y = Math.max(off.y, 11);
@@ -538,7 +606,8 @@ export class PlayerController {
     if (!onLine && this.clearance(0.3) < 3) return;
     const i = this.input;
     const x = (i.held('right') ? 1 : 0) - (i.held('left') ? 1 : 0), y = (i.held('forward') ? 1 : 0) - (i.held('back') ? 1 : 0);
-    this.turn(this.tricks.pick(onLine ? TRICKS.line : TRICKS[trickGroup(x, y)]), false);
+    const headfirst = !onLine && (this.diving || this.input.held('dive') || this.vel.y < -17);
+    this.turn(this.tricks.pick(onLine ? TRICKS.line : headfirst ? TRICKS.dive : TRICKS[trickGroup(x, y)]), false);
   }
 
   private turn(name: string, self: boolean) {
@@ -548,6 +617,42 @@ export class PlayerController {
     this.diving = false;
     this.startAction(name, this.model.duration(name), false);
     this.events.trick();
+  }
+
+  /**
+   * The tricks he does on demand: with the stunt key held, one after another for
+   * as long as it is held and there is height, chosen by the direction held. A
+   * fresh direction part way through one cuts across to the next.
+   */
+  private stunt(locked: boolean) {
+    const i = this.input;
+    if (this.mode === 'ground' || this.mode === 'wall' || this.mode === 'wallrun') { this.stunts = 0; return; }
+    if (!i.held('stunt') || locked || this.mode === 'zip') return;
+    if (this.mode === 'glide') {
+      if (!i.hit('stunt') || this.clearance(0.8) < 16) return;
+      this.mode = 'air';
+      this.autoWing = false;
+    }
+    const onLine = this.mode === 'swing';
+    const a = this.action;
+    if (a?.lock) return;
+    if (a && isTrick(a.name)) {
+      const done = a.t / a.dur;
+      const steer = i.hit('forward') || i.hit('back') || i.hit('left') || i.hit('right');
+      // his own trick gives way at once; a called one once it has all but come round
+      if (this.called ? done < (steer ? 0.55 : 0.86) : done < 0.2 && !i.hit('stunt')) return;
+    }
+    const x = (i.held('right') ? 1 : 0) - (i.held('left') ? 1 : 0), y = (i.held('forward') ? 1 : 0) - (i.held('back') ? 1 : 0);
+    let name: string = this.tricks.pick(onLine ? TRICKS.line : TRICKS[styleGroup(x, y)]);
+    if (!onLine && !this.room(this.model.duration(name) + 0.1)) {
+      name = this.tricks.pick(TRICKS.snap);
+      if (!this.room(this.model.duration(name))) return;
+    }
+    this.clipNow = '';
+    this.diving = false;
+    this.turn(name, false);
+    this.called = true;
+    this.tag.show(STYLE_NAMES[name] ?? (onLine ? 'На нити' : 'Рывок'), ++this.stunts);
   }
 
   /** is there height, and clear air ahead, for `time` more seconds of flight */
@@ -568,7 +673,8 @@ export class PlayerController {
   private autoTrick() {
     if (!this.trickDue || this.mode !== 'air' || this.action || this.airTime < 0.25 || this.clearance() < 3.5) return;
     const vy = this.vel.y, flat = Math.hypot(this.vel.x, this.vel.z);
-    const list: readonly string[] = this.input.held('dive') ? ['twist', 'screw', 'spin', 'torpedo', 'jackknife', 'pike']
+    const headfirst = this.diving || this.input.held('dive') || vy < -17;
+    const list: readonly string[] = headfirst ? TRICKS.dive
       : Math.abs(this.turning) > 0.7 ? (this.turning > 0 ? [...TRICKS.left] : [...TRICKS.right])
         : vy > 8 ? ['backflip', 'layout', 'double', 'flip', 'gainer', 'full_out', 'eagle', 'webster', 'arabian', 'cannonball', 'lotus']
           : vy < -22 ? ['swan', 'layout', 'star', 'screw', 'scorpion', 'eagle', 'butterfly']
@@ -576,6 +682,8 @@ export class PlayerController {
               : [...TRICKS.none, ...TRICKS.forward, ...TRICKS.back];
     let name = this.tricks.pick(list);
     if (!this.room(this.model.duration(name) + 0.1)) {
+      // (nothing quick enough keeps the arms back: in a dive he turns no trick then)
+      if (headfirst) { this.trickWait = 0.15; return; }
       name = this.tricks.pick(TRICKS.snap);
       if (!this.room(this.model.duration(name))) { this.trickWait = 0.15; return; }
     }
@@ -589,48 +697,60 @@ export class PlayerController {
     this.events.trickDone?.(this.chain, this.selfTrick);
   }
 
-  /** Right mouse: pull quickly to the very spot under the crosshair. */
+  /** the spot the view offers, if there is a way to it from here */
+  private findSpot() {
+    const spot = findPerch(this.physics, this.grapple, this.chest, this.aimOrigin, this.aimDir);
+    return spot && plan(this.physics, this.pos, this.vel, spot, this.mode === 'ground') ? spot : null;
+  }
+
+  /** Right mouse: two lines to the marked spot, and a haul that lands him on it. */
   zip(): boolean {
-    const hit = this.aimed();
-    if (!hit || playEdge(hit.point.x, hit.point.z).d < 0) return false;
-    const target = hit.point.clone();
-    this.zipNormal.copy(hit.normal);
-    this.zipKind = 'ground';
-    if (Math.abs(hit.normal.y) < 0.5) {
-      this.zipKind = 'wall';
-      // aimed just under the top of a wall: come to rest on the edge above it
-      const probe = hit.point.clone().addScaledVector(hit.normal, -0.6).add(new Vector3(0, 2.5, 0));
-      const top = this.physics.raycast(probe, new Vector3(0, -1, 0), 3);
-      if (top && top.distance > 0.05 && top.point.y >= hit.point.y - 0.2) {
-        target.copy(top.point);
-        this.zipKind = 'perch';
-      } else target.addScaledVector(hit.normal, 0.45).y -= 0.9;
-    } else if (hit.normal.y < 0) target.y -= 2;
-    this.zipPoint.copy(hit.point);
-    this.beginZip(target);
-    this.zipFollow = hit.follow;
+    // what the mark shows is what he takes
+    const spot = this.perchAim ?? this.findSpot();
+    if (!spot) return false;
+    // the spot he is already bound for, or standing on, is no new one
+    if (this.mode === 'zip' && this.run && spot.stand.distanceToSquared(this.run.path.p1) < 9) return false;
+    if (this.hold && spot.stand.distanceToSquared(this.pos) < 4) return false;
+    const grounded = this.mode === 'ground';
+    const path = plan(this.physics, this.pos, this.vel, spot, grounded);
+    if (!path) return false;
+    const d = path.p1.clone().sub(path.p0);
+    const far = d.length();
+    const style = far < 13 ? 'zip_hop' : d.y > far * 0.45 ? 'zip_rise' : d.y < -far * 0.35 ? 'zip_stoop' : 'zip_dart';
+    this.beginZip(spot.stand);
+    this.zipKind = 'perch';
+    this.run = { spot, path, u: 0, jumped: -1, far, style, stuck: 0 };
+    this.zipPoint.copy(spot.bite);
+    this.zipNormal.copy(spot.normal);
+    this.startAction('zip_throw', 0.18, false);
     return true;
   }
 
   private beginZip(target: Vector3) {
-    this.zipFollow = undefined;
     this.zipTarget.copy(target);
     this.zipTime = 0;
+    this.run = this.hold = null;
+    this.ease = null;
     this.anchor = null;
     this.mode = 'zip';
+    this.perched = false;
     this.action = null;
     this.diving = false;
+    this.trickDue = this.trickSpent = false;
     this.swingArm = 'R';
     this.model.mirror = false;
     this.events.zip(target);
   }
 
+  /** the lines of a pull are let go once he is well on his way */
+  get zipLines() { return !this.run || this.zipTime < Math.min(0.34, this.run.path.time * 0.45); }
+
   /** used by combat: fly to an enemy and call back on contact */
   strike(target: Vector3, done: () => void) {
-    this.zipKind = 'strike';
-    this.zipPoint.copy(target).y += 1;
     this.strikeDone = done;
     this.beginZip(target);
+    this.zipKind = 'strike';
+    this.zipPoint.copy(target).y += 1;
   }
 
   update(dt: number) {
@@ -656,6 +776,7 @@ export class PlayerController {
     // a press counts even in the middle of a landing or a trick
     if (input.hit('tether')) { this.hookBuffer = 0.35; this.fresh = true; this.retry = 0; }
     this.tetherWanted = input.held('tether') || this.hookBuffer > 0;
+    this.sinceHook = this.tetherWanted ? 0 : this.sinceHook + dt;
     if (!this.tetherWanted) {
       this.noHook = false;
       if (this.mode === 'swing') this.release(true);
@@ -683,7 +804,15 @@ export class PlayerController {
       }
     }
     if (input.hit('zip') && !locked) this.zip();
+    this.spotClock -= dt;
+    if (this.spotClock <= 0) {
+      this.spotClock = 0.05;
+      this.perchAim = this.findSpot();
+    }
+    this.springTime -= dt;
+    if (this.springTime > 0 && this.springFrom && this.mode !== 'zip' && !locked && input.hit('jump')) this.spring(this.springFrom.spot, this.springTime > 0.1, this.springFrom.far);
     if (input.hit('trick')) this.trick();
+    this.stunt(locked);
 
     const aim = this.aimed();
     this.aimState = !aim ? 'far' : this.swingable(aim) ? 'ready' : 'zip';
@@ -694,6 +823,7 @@ export class PlayerController {
       this.canTether = this.mode === 'swing' || this.aimState === 'ready' || !!this.search(true);
     }
 
+    if (this.mode !== 'ground') this.hold = null;
     if (this.mode === 'swing' || this.mode === 'air') this.push(dt);
     else this.ease = null;
     if (this.mode !== 'swing') this.load *= 1 - damp(6, dt);
@@ -730,6 +860,27 @@ export class PlayerController {
   private updateGround(dt: number, locked: boolean) {
     const wish = locked ? new Vector3() : this.wish();
     const sprint = this.input.held('sprint');
+    if (this.hold) { if (this.crouched(dt, locked, wish, sprint)) return; }
+    else {
+      const still = !wish.lengthSq() && Math.hypot(this.vel.x, this.vel.z) < 1.5 && !this.charging;
+      if (this.input.hit('stunt') && !locked && Math.hypot(this.vel.x, this.vel.z) < 9) {
+        // down into a crouch: on the edge or fitting at his feet, else where he stands
+        const spot = perchNear(this.physics, this.grapple, this.pos)
+          ?? { stand: this.pos.clone(), bite: this.pos.clone(), normal: this.heading(), kind: 'ground' as const };
+        this.perch(spot, spot.kind === 'ledge' ? Math.atan2(spot.normal.x, spot.normal.z) : this.yaw);
+        return;
+      }
+      if (this.settling > 0 && still && !locked) {
+        this.settling -= dt;
+        // having come down near an edge and stayed there, he crouches on it
+        if (this.settling < 0.6) {
+          this.settling = 0;
+          const spot = perchNear(this.physics, this.grapple, this.pos);
+          if (spot && spot.stand.distanceTo(this.pos) < 1.3) { this.perch(spot, this.yaw); return; }
+        }
+      }
+      if (wish.lengthSq()) this.settling = 0;
+    }
     const target = wish.clone().multiplyScalar(sprint ? 15.5 : 7);
     if (this.action?.drift.lengthSq()) target.copy(this.action.drift);
     // speed carried in from a swing or a roll bleeds off gradually instead of stopping dead
@@ -782,6 +933,65 @@ export class PlayerController {
     if (wish.lengthSq() && !locked) this.parkour(wish, res.normals, flatSpeed, sprint);
   }
 
+  private perch(spot: Spot, yaw: number) {
+    this.webbed = false;
+    const poses = crouches(this.physics, this.grapple, spot);
+    this.sit = { pose: poses[0], poses, shift: 5 + Math.random() * 3, yaw, ease: 0, from: this.pos.clone().sub(spot.stand) };
+    this.hold = spot;
+    this.perched = true;
+    this.action = null;
+    this.clipNow = '';
+    this.settling = 0;
+    this.vel.set(0, 0, 0);
+  }
+
+  /** sat on a spot: true while he stays there */
+  private crouched(dt: number, locked: boolean, wish: Vector3, sprint: boolean): boolean {
+    const spot = this.hold!, sit = this.sit;
+    if (spot.follow) {
+      const now = new Vector3();
+      if (!spot.follow(now) || now.distanceToSquared(spot.bite) >= 36) { this.hold = null; this.perched = false; return false; }
+      const moved = now.sub(spot.bite);
+      spot.stand.add(moved); spot.bite.add(moved);
+    }
+    const jump = this.input.hit('jump'), drop = this.input.hit('dive');
+    if (!locked && (jump || drop)) {
+      // off it: a leap the way he means to go, or over the edge and down
+      const way = wish.lengthSq() ? wish.clone() : drop && spot.kind === 'ledge' ? spot.normal.clone() : new Vector3(Math.sin(this.camYaw), 0, Math.cos(this.camYaw));
+      this.hold = null;
+      this.perched = false;
+      // (a rail or a parapet in the way of the leap is stepped up onto first, or it would stop him dead)
+      const knee = this.pos.clone().setY(this.pos.y + 0.4);
+      if (!drop && this.physics.raycast(knee, way.clone().normalize(), 0.9) && !this.physics.raycast(knee.setY(this.pos.y + 1.6), way.clone().normalize(), 1.2)) this.pos.y += 1.1;
+      this.jump(drop ? 5 : sprint ? 17 : 13);
+      this.vel.x = way.x * (drop ? 9 : sprint ? 18 : 9);
+      this.vel.z = way.z * (drop ? 9 : sprint ? 18 : 9);
+      this.yaw = Math.atan2(way.x, way.z);
+      this.trickDue = !drop;
+      if (!drop) this.startAction('zip_launch', 0.42, false);
+      return true;
+    }
+    if (!locked && (wish.lengthSq() || this.input.hit('stunt'))) {
+      this.hold = null;
+      this.perched = false;
+      this.startAction('perch_rise', 0.34, false);
+      return false;
+    }
+    sit.shift -= dt;
+    if (sit.shift <= 0 && sit.poses.length > 1) {
+      sit.pose = sit.poses[(sit.poses.indexOf(sit.pose) + 1) % sit.poses.length];
+      sit.shift = 5 + Math.random() * 4;
+    }
+    sit.ease = Math.min(1, sit.ease + dt / 0.22);
+    this.pos.copy(spot.stand).addScaledVector(sit.from, 1 - sit.ease * sit.ease * (3 - 2 * sit.ease));
+    this.yaw += angleDiff(sit.yaw, this.yaw) * damp(9, dt);
+    this.vel.set(0, 0, 0);
+    this.coyote = 0.12;
+    // (held exactly: the capsule's own collision would shoulder him off a narrow spot)
+    this.collider.setTranslation({ x: this.pos.x, y: this.pos.y + CENTRE, z: this.pos.z });
+    return true;
+  }
+
   /** vault low obstacles automatically and run up walls when sprinting */
   private parkour(wish: Vector3, normals: Vector3[], speed: number, sprint: boolean) {
     const ahead = this.pos.clone().addScaledVector(wish, 1.1);
@@ -791,11 +1001,12 @@ export class PlayerController {
       const h = top.point.y - this.pos.y;
       if (h > 0.45 && h < 1.7 && speed > 4) {
         this.jump(Math.sqrt(2 * GRAVITY * (h + 0.6)));
-        this.startAction('flip', 0.55, false);
+        // a hand down and over something low, a full turn over something tall
+        this.startAction(h < 1.15 ? 'vault' : 'flip', 0.55, false);
         return;
       }
     }
-    if (!sprint) return;
+    if (!sprint || this.tetherWanted) return;
     const wall = normals.find((n) => Math.abs(n.y) < 0.3 && n.dot(wish) < -0.6);
     if (wall && this.confirmWall(wall)) {
       this.enterWall(wall, 'wallrun');
@@ -855,13 +1066,13 @@ export class PlayerController {
   }
 
   /** hitting a wall in flight without taking hold: kick off it, keeping the run of the flight */
-  private bounce(n: Vector3, velocity: Vector3) {
+  private bounce(n: Vector3, velocity: Vector3, lift = true) {
     const flat = new Vector3(n.x, 0, n.z).normalize();
     const approach = -velocity.dot(flat);
     const out = clamp(approach * 0.55, 9, 18);
     this.ease = null;
     this.vel.copy(velocity).addScaledVector(flat, approach + out).multiplyScalar(0.96);
-    this.vel.y = Math.max(velocity.y * 0.35, approach > 8 ? 9 : 4);
+    this.vel.y = lift ? Math.max(velocity.y * 0.35, approach > 8 ? 9 : 4) : Math.min(velocity.y * 0.5, 1.5);
     // met square on, the kick goes off to the side the wish or the open air is on
     const side = new Vector3().crossVectors(UP, flat);
     const along = velocity.dot(side);
@@ -918,11 +1129,18 @@ export class PlayerController {
     if (wish.lengthSq()) {
       const flat = new Vector3(this.vel.x, 0, this.vel.z);
       const before = flat.length();
-      flat.addScaledVector(wish, 18 * dt);
+      const push = wish.clone().multiplyScalar(18);
+      // (never into a face close ahead: nothing draws him on to a building)
+      const free = room(this.physics, this.pos, wish, clamp(before * 0.6, 4, 22)).normal;
+      if (free) push.addScaledVector(free, -Math.min(0, push.dot(free)));
+      flat.addScaledVector(push, dt);
       const cap = Math.max(before, 15);
       if (flat.length() > cap) flat.setLength(cap);
       this.vel.x = flat.x;
       this.vel.z = flat.z;
+      // and at speed the course itself comes round after the wish
+      const d = angleDiff(Math.atan2(wish.x, wish.z), Math.atan2(flat.x, flat.z));
+      if (before > 14 && Math.abs(d) < 2.4) this.turnCourse(d, 0.9 * dt, grip);
     }
     // momentum along the ground plane survives much longer than the fall itself
     const air = this.vel.length() * dt;
@@ -932,7 +1150,7 @@ export class PlayerController {
     this.vel.y *= 1 - (diving ? 0.0011 : 0.0042) * air;
     if (this.vel.y < -75) this.vel.y = -75;
     if (this.action?.drift.lengthSq()) this.vel.lerp(this.action.drift, damp(20, dt));
-    else if (!grip && !diving && !locked && Math.hypot(this.vel.x, this.vel.z) > 11) steerClear(this.physics, this.pos, this.vel, dt, this.tetherWanted ? 1.2 : 0.8, !this.tetherWanted);
+    else if ((this.tetherWanted || (!grip && !diving)) && !locked && Math.hypot(this.vel.x, this.vel.z) > 11) steerClear(this.physics, this.pos, this.vel, dt, this.tetherWanted ? 1.2 : 0.8, !this.tetherWanted, false);
     this.face(this.vel.x * this.vel.x + this.vel.z * this.vel.z > 4 ? this.vel : wish, dt, 7);
 
     if (this.input.hit('jump') && !locked) {
@@ -945,14 +1163,13 @@ export class PlayerController {
     }
     // the trick turns by itself, and gives way before the ground or a wall
     const a = this.action;
-    if (a && this.selfTrick && isTrick(a.name) && a.t / a.dur < 0.8 && !this.room(0.22)) this.action = null;
-    else if (!a && this.trickWait <= 0 && !locked) this.autoTrick();
+    if (a && (this.selfTrick || this.called) && isTrick(a.name) && a.t / a.dur < 0.8 && !this.room(0.22)) this.action = null;
+    else if (!a && this.trickWait <= 0 && !locked && !this.input.held('stunt')) this.autoTrick();
     this.fallIntoDive();
     const fall = -this.vel.y;
     const hspeed = Math.hypot(this.vel.x, this.vel.z);
     const vy = this.vel.y;
     const before = this.vel.clone();
-    const heading = new Vector3(this.vel.x, 0, this.vel.z).normalize();
     const res = this.integrate(dt);
     if (res.grounded && vy <= 0.5) { this.touchDown(fall, hspeed); return; }
     // wedged on a ledge or corner: shrug free
@@ -964,19 +1181,24 @@ export class PlayerController {
       this.pos.y += 0.25;
     }
     if (this.wallCooldown <= 0 && !locked) {
+      // On the hook he only ever kicks off a wall and flies on. He takes hold of
+      // one when he is off the line and steering square into it, and only then.
+      const hooked = this.tetherWanted || this.sinceHook < 0.35;
       for (const n of res.normals) {
-        if (n.y < -0.8 && grip && vy > 1) { this.mode = 'ceiling'; this.vel.set(0, 0, 0); return; }
+        if (n.y < -0.8 && grip && !hooked && vy > 1) { this.mode = 'ceiling'; this.vel.set(0, 0, 0); return; }
         if (Math.abs(n.y) > 0.3) continue;
         const flat = new Vector3(n.x, 0, n.z).normalize();
         const approach = -before.dot(flat);
-        const pushing = wish.dot(n) < -0.35 || heading.dot(n) < -0.5;
-        // on the line, or coming in very fast: kick off and fly on (a graze just slides past)
-        if (!(grip && pushing) && (this.tetherWanted || approach > 24)) {
-          if (approach > 3.5) { this.bounce(flat, before); return; }
+        // (a jump or a fall flown square at a wall still takes hold of it by itself)
+        const square = !this.webbed && approach > 0.8 * Math.hypot(before.x, before.z) && approach > 2 && approach <= 24;
+        const going = !hooked && !this.input.held('stunt') && (wish.dot(flat) < -0.6 || square);
+        if (!going) {
+          if (approach > (hooked ? 2 : 24)) { this.bounce(flat, before, !hooked); return; }
+          // a graze on the hook: pushed clear, so that he never rides along the face
+          if (hooked) this.vel.addScaledVector(flat, 4);
           continue;
         }
-        // otherwise the hero takes hold of the wall by himself
-        if (!diving && this.airTime > 0.12 && (approach > 0.8 || pushing) && this.confirmWall(n)) {
+        if (!diving && this.airTime > 0.12 && this.confirmWall(n)) {
           const run = grip && vy > -20;
           this.enterWall(n, run ? 'wallrun' : 'wall');
           // a run keeps whatever speed was carried along the face; a cling slides to rest
@@ -1015,6 +1237,7 @@ export class PlayerController {
   }
 
   private touchDown(fall: number, hspeed: number) {
+    this.webbed = false;
     const a = this.action;
     const botched = !!a && isTrick(a.name) && a.t / a.dur < 0.72;
     this.mode = 'ground';
@@ -1025,6 +1248,8 @@ export class PlayerController {
     this.diving = false;
     this.autoWing = false;
     this.events.land(fall);
+    this.stunts = 0;
+    this.settling = !botched && fall <= 16 && hspeed < 9 ? 0.9 : 0;
     if (botched) {
       this.vel.multiplyScalar(0.4);
       this.startAction('stumble', 0.7, true, new Vector3(this.vel.x, 0, this.vel.z).clampLength(0, 6));
@@ -1043,12 +1268,9 @@ export class PlayerController {
       a.pivot.add(now.clone().sub(a.point));
       a.point.copy(now);
     }
-    if (a.haul) { this.updateHaul(dt, a); return; }
-    if (!this.ease) a.give = 0;
     const wish = this.wish();
     const forward = this.input.held('forward') || this.input.held('sprint');
     const diving = this.input.held('dive');
-    const grip = this.input.held('sprint');
     if (diving) this.vel.y -= 14 * dt;
     this.swingAge += dt;
     if (this.input.hit('jump')) { this.release(false); const up = this.settled(); up.y += 6; this.swerve(up, 0.16); this.trick(); return; }
@@ -1060,17 +1282,15 @@ export class PlayerController {
       const d = angleDiff(Math.atan2(wish.x, wish.z), Math.atan2(this.vel.x, this.vel.z));
       if (Math.abs(d) > 2.7) { this.vel.x *= 1 - 1.3 * dt; this.vel.z *= 1 - 1.3 * dt; }
       else {
-        const free = grip || !this.physics.raycast(mass, wish, clamp(flat * 0.5, 6, 18));
-        if (free) swingTurn(mass, this.vel, a, clamp(d, -1.9 * dt, 1.9 * dt));
+        const step = clamp(d, -1.9 * dt, 1.9 * dt);
+        // (not toward a face close by)
+        if (this.open(step)) swingTurn(mass, this.vel, a, step);
       }
     }
     const unsteered = this.vel.clone();
-    // look down the coming arc and bend it early, unless a wall is being gone for
-    if (!grip) {
-      this.avoid(dt, a, mass, wish);
-      const turned = steerClear(this.physics, this.pos, this.vel, dt, 1);
-      if (turned) a.pivot.sub(mass).applyAxisAngle(UP, turned).add(mass);
-    }
+    // look down the coming arc and bend it early
+    this.avoid(dt, a, mass, wish);
+    steerClear(this.physics, this.pos, this.vel, dt, 1);
     if (!diving) this.floorGuard(dt, a);
     // all of that together is a firm push at most, never a jolt (harder only when
     // a roof is coming up fast and the alternative is hitting it)
@@ -1087,28 +1307,29 @@ export class PlayerController {
       if (into < 0) this.vel.addScaledVector(n, -into);
       if (Math.abs(n.y) < 0.4) wall = n;
     }
+    this.knockClock -= dt;
+    if (this.knockClock <= 0) this.knocks = 0;
     if (wall) {
-      // gripping turns the swing into a run along the wall
-      if (grip && this.wallCooldown <= 0 && Math.hypot(this.vel.x, this.vel.z) > 8 && this.confirmWall(wall)) {
-        this.enterWall(wall, 'wallrun');
-        this.vel.y = Math.max(this.vel.y, 9);
-        this.retry = 0.6;
-        this.events.release(this.speed);
-        return;
-      }
       const flatN = new Vector3(wall.x, 0, wall.z).normalize();
       const approach = -before.dot(flatN);
-      if (approach > 7 && this.wallCooldown <= 0 && this.swingAge > 0.15) {
-        this.anchor = null;
-        this.mode = 'air';
-        this.airTime = 0.3;
-        this.events.release(this.speed);
-        this.bounce(flatN, before);
-        return;
-      }
-      // a graze: keep most of the pace and push off instead of stopping dead
+      // a graze: keep most of the pace
       if (this.vel.length() > 4 && this.vel.length() < pace * 0.9) this.vel.setLength(pace * 0.9);
-      this.vel.addScaledVector(flatN, 3);
+      // he kicks off it and swings on; the line is not given up for a touch
+      this.vel.addScaledVector(flatN, approach > 2 ? Math.min(14, Math.max(5, approach * 0.8)) : 3);
+      if (approach > 2 && this.wallCooldown <= 0) {
+        this.wallCooldown = 0.25;
+        this.knockClock = 1.2;
+        // only a line that keeps throwing him at the wall is let go
+        if (++this.knocks >= 3) {
+          this.anchor = null;
+          this.mode = 'air';
+          this.airTime = 0.3;
+          this.events.release(this.speed);
+          this.bounce(flatN, before);
+          return;
+        }
+        if (approach > 7 && !this.action) this.startAction('wallbounce', 0.5, false);
+      }
     }
     // pinned against something: let go and hop clear
     const pinned = delta.lengthSq() > 0.002 && this.pos.distanceToSquared(from) < delta.lengthSq() * 0.09;
@@ -1129,9 +1350,9 @@ export class PlayerController {
       // fast enough and hooked high: skim the surface and swing on up; just
       // caught, he hops off it rather than losing the line he has this moment taken
       if ((this.swingAge < 0.3 || Math.hypot(this.vel.x, this.vel.z) > 9) && a.pivot.y - this.pos.y > 8 && !diving) {
-        this.vel.y = 9;
+        this.vel.y = 6;
         this.pos.y += 0.2;
-        a.target = Math.max(5, Math.min(a.target, this.chest.distanceTo(a.pivot) - 6));
+        a.target = Math.max(MIN_SWING, Math.min(a.target, this.chest.distanceTo(a.pivot) - 2));
       } else {
         this.anchor = null;
         this.mode = 'ground';
@@ -1142,57 +1363,44 @@ export class PlayerController {
     }
     // while the catch is still being taken up the hand draws in any loose silk, so
     // the line stays taut from the moment it bites
-    if (this.swingAge < 0.6) a.length = Math.min(a.length, this.chest.distanceTo(a.pivot) + 0.05);
+    if (this.swingAge < 0.6) a.length = Math.max(MIN_SWING, Math.min(a.length, this.chest.distanceTo(a.pivot) + 0.05));
     // let go at the best moment of the rise, and turn it into a trick
     const rope = a.pivot.clone().sub(this.chest);
     const len = rope.length() || 1;
     const upness = rope.y / len;
     const across = this.vel.lengthSq() - (this.vel.dot(rope) / len) ** 2;
     this.load += (clamp((across / len + 32 * upness - 30) / 60, 0, 1) - this.load) * damp(10, dt);
+    // Let go when the arc is used up: well past the bite and climbing high on it,
+    // or topped out on the far side. Never in the first moments after the catch.
     const past = rope.x * this.vel.x + rope.z * this.vel.z < 0;
-    const lift = rope.y / len;
+    const hang = -(rope.x * a.down.x + rope.y * a.down.y + rope.z * a.down.z) / len;
     const low = this.clearance() < 12;
-    const spent = past && this.swingAge > 0.25 && ((this.vel.y > 1.5 && lift < (low ? 0.52 : 0.7)) || (this.vel.y <= 1.5 && lift < 0.9 && this.swingAge > 0.7));
+    const spent = (past && this.swingAge > 0.9 && (hang < (low ? 0.62 : 0.5) || (this.vel.y < 0.5 && hang < 0.86)))
+      || (this.swingAge > 0.6 && hang < 0.2) || this.swingAge > 3.4
+      || (this.swingAge > 1.4 && this.vel.lengthSq() < 64);
     if (spent || rope.y < -3) { this.release(true, true); this.retry = 0.2; }
   }
 
-  /** reeled in to something low: a quick, taut pull, and over the top of it */
-  private updateHaul(dt: number, a: Anchor) {
-    this.swingAge += dt;
-    if (this.input.hit('jump')) { this.release(false); this.popUp(6, 10); return; }
-    const to = a.point.clone().sub(this.chest);
-    const far = to.length();
-    to.divideScalar(far || 1);
-    this.vel.addScaledVector(to, Math.min(1, this.swingAge * 6) * 64 * dt);
-    // drifting aside is taken off, so he goes where the line leads
-    const side = this.vel.clone().addScaledVector(to, -this.vel.dot(to));
-    this.vel.addScaledVector(side, -Math.min(1, 2.6 * dt));
-    this.vel.y -= 14 * dt;
-    if (this.vel.length() > 34) this.vel.setLength(34);
-    const res = this.integrate(dt);
-    a.length = a.target = this.chest.distanceTo(a.pivot);
-    a.stretch = 0;
-    this.load = 1;
-    this.face(this.vel, dt, 9);
-    if (res.grounded && this.swingAge > 0.35) {
-      this.anchor = null;
-      this.mode = 'ground';
-      this.retry = 0.25;
-      this.action = null;
-      return;
-    }
-    if (far < 4.5 || this.swingAge > 1.2 || (this.swingAge > 0.2 && this.vel.dot(to) < 0)) {
-      this.release(false);
-      this.popUp(0, 8);
-      this.retry = 0.25;
-    }
+  /**
+   * May the course be turned by `angle`? Not when that swings it onto something
+   * near enough to be met: steering must never argue with the flight's own sense
+   * of the walls.
+   */
+  private open(angle: number) {
+    const flat = Math.hypot(this.vel.x, this.vel.z);
+    if (flat < 3) return true;
+    const dir = new Vector3(this.vel.x / flat, 0, this.vel.z / flat);
+    // (look a little further round than the turn goes, the way it is heading)
+    const next = dir.clone().applyAxisAngle(UP, angle + Math.sign(angle) * 0.18);
+    const look = clamp(flat * 0.8, 10, 34);
+    const after = room(this.physics, this.pos, next, look).free;
+    return after >= look || after > room(this.physics, this.pos, dir, look).free + 1;
   }
 
-  /** a hop up off the end of a line, eased in like the release itself */
-  private popUp(add: number, least: number) {
-    const v = this.settled();
-    v.y = Math.max(v.y + add, least);
-    this.swerve(v, 0.16);
+  /** bring the course round by up to `most` toward an angle `d` away, speed kept */
+  private turnCourse(d: number, most: number, grip: boolean) {
+    const turn = clamp(d, -most, most);
+    if (grip || this.open(turn)) this.vel.applyAxisAngle(UP, turn);
   }
 
   /** bend the swing around what the arc ahead would meet, and keep to the middle of the street */
@@ -1223,7 +1431,7 @@ export class PlayerController {
         // with room to spare the line swings round in a curve
         if (clear > 0.4) this.dodgeRate = Math.min(this.dodgeRate, 150 / Math.max(30, flat));
         // no way round: take in line and ride over it
-        if (!this.dodge) { a.target = Math.max(5, Math.min(a.target, a.length - 7)); a.reel = 44; }
+        if (!this.dodge) a.target = Math.max(MIN_SWING, Math.min(a.target, a.length - 6));
       }
       const wandering = !wish.lengthSq() || wish.x * this.vel.x + wish.z * this.vel.z > flat * 0.8;
       if (wandering && flat > 10) this.drift = clamp(corridorOffset(this.physics, mass, right) ?? 0, -7, 7);
@@ -1245,8 +1453,7 @@ export class PlayerController {
   private floorGuard(dt: number, a: Anchor) {
     const clear = this.clearance(0.55);
     if (clear < CLEARANCE && this.vel.y < 6) {
-      a.target = Math.max(5, Math.min(a.target, a.length - (CLEARANCE - clear) * 2));
-      a.reel = 44;
+      a.target = Math.max(MIN_SWING, Math.min(a.target, a.length - (CLEARANCE - clear)));
     }
     // the faster the drop, the sooner the cushion starts
     const margin = 4.5 + Math.min(6, (this.vel.y * this.vel.y) / 220);
@@ -1263,59 +1470,119 @@ export class PlayerController {
 
   private updateZip(dt: number) {
     this.zipTime += dt;
-    if (this.zipFollow) {
+    if (!this.run) { this.updateStrike(dt); return; }
+    const run = this.run, { path, spot } = run;
+    if (spot.follow) {
+      // the spot rides along with what it belongs to
       const now = new Vector3();
-      if (this.zipFollow(now) && now.distanceToSquared(this.zipPoint) < 36) {
-        this.zipTarget.add(now.clone().sub(this.zipPoint));
-        this.zipPoint.copy(now);
-      } else this.zipFollow = undefined;
+      if (spot.follow(now) && now.distanceToSquared(spot.bite) < 36) {
+        const moved = now.sub(spot.bite);
+        path.p1.add(moved); spot.stand.add(moved); spot.bite.add(moved);
+        this.zipPoint.copy(spot.bite);
+        this.zipTarget.copy(spot.stand);
+      } else spot.follow = undefined;
     }
-    const goal = this.zipTarget;
-    // a rooftop edge is taken from outside and above, so the body never drags up the wall
-    const aim = goal.clone();
-    if (this.zipKind === 'perch' && this.pos.y < goal.y + 0.3) aim.addScaledVector(this.zipNormal, 1.2).y += 1.4;
-    const d = aim.sub(this.pos);
-    const dist = goal.distanceTo(this.pos);
-    const want = d.normalize().multiplyScalar(Math.min(58, 22 + this.zipTime * 130));
-    this.vel.lerp(want, damp(16, dt));
-    this.face(want, dt, 14);
-    // point launch: jump just before arrival to keep flying
-    if (this.input.hit('jump') && this.zipKind !== 'strike' && dist < 9) {
-      const f = new Vector3(Math.sin(this.camYaw), 0, Math.cos(this.camYaw));
-      this.launch(f.multiplyScalar(30).setY(17));
-      this.events.boost();
-      this.trickDue = true;
+    // jump, timed to the arrival, springs him on from the spot
+    const left = path.time - this.zipTime;
+    if (this.input.hit('jump') && left < 0.3) run.jumped = this.zipTime;
+    const u = Math.min(1, this.zipTime / path.time);
+    // follow the path's own pace; whatever he has fallen behind it by is made
+    // up gently, so that brushing past something never turns into a lunge
+    const goal = pathAt(path, u);
+    const want = goal.clone().sub(pathAt(path, run.u));
+    const lag = goal.sub(this.pos).sub(want);
+    want.add(lag.clampLength(0, (u < 1 ? 5 : 9) * dt));
+    run.u = u;
+    // never a kick in one step: coming free of something that held him, the lines take him up again
+    const carried = this.vel.clone().multiplyScalar(dt);
+    want.sub(carried).clampLength(0, 5.5 * dt).add(carried);
+    const before = this.pos.clone();
+    // the last of the way goes straight on to the spot: there is room there, and
+    // catching a toe on its lip would only jar
+    const closing = u > 0.86 && this.pos.distanceTo(path.p1) < 4;
+    let grounded = false;
+    if (closing) {
+      this.pos.add(want);
+      this.collider.setTranslation({ x: this.pos.x, y: this.pos.y + CENTRE, z: this.pos.z });
+    } else grounded = this.physics.move(this.collider, this.pos, want, CENTRE, true).grounded;
+    this.vel.copy(this.pos).sub(before).divideScalar(Math.max(dt, 1e-4));
+    this.face(u < 0.85 || spot.kind !== 'wall' ? this.vel : spot.normal.clone().negate(), dt, 14);
+    // something got in the way after all: let go and fly on
+    const off = pathAt(path, u).distanceTo(this.pos);
+    run.stuck = off > 1.2 ? run.stuck + dt : 0;
+    const late = this.zipTime - path.time;
+    if ((run.stuck > 0.15 && u < 0.9) || (late > 0.25 && off > 0.7)) {
+      this.run = null;
+      this.mode = 'air';
+      this.airTime = 0.3;
+      this.vel.y = Math.max(this.vel.y, 4);
       return;
     }
+    if (u < 1 || (off > 0.35 && late < 0.25)) return;
+    this.run = null;
+    if (run.jumped >= 0) { this.spring(spot, path.time - run.jumped < 0.14, run.far); return; }
+    this.mode = 'air';
+    this.airTime = 0.3;
+    if (spot.kind === 'wall') {
+      this.enterWall(spot.normal.clone(), 'wall');
+      this.vel.set(0, 0, 0);
+      this.startAction('wall_land', 0.4, false);
+      this.events.land(4);
+    } else if (spot.kind === 'ground') {
+      this.mode = 'ground';
+      this.vel.set(this.vel.x, 0, this.vel.z).multiplyScalar(0.3).clampLength(0, 7);
+      this.events.land(8);
+      this.startAction('land', 0.3, false);
+    } else {
+      this.pos.copy(spot.stand).y += 0.03;
+      this.vel.set(0, 0, 0);
+      this.mode = 'ground';
+      this.perch(spot, this.camYaw);
+      this.startAction('zip_perch', 0.34, false);
+      this.events.land(4);
+    }
+    this.springTime = 0.25;
+    this.springFrom = { spot, far: run.far };
+    if (grounded) this.coyote = 0.12;
+  }
+
+  /** the combat pull: straight at the enemy */
+  private updateStrike(dt: number) {
+    const goal = this.zipTarget;
+    const want = goal.clone().sub(this.pos).normalize().multiplyScalar(Math.min(58, 22 + this.zipTime * 130));
+    this.vel.lerp(want, damp(16, dt));
+    this.face(want, dt, 14);
     const arrive = Math.max(1.6, this.vel.length() * dt * 1.3);
     const before = this.pos.distanceTo(goal);
-    const res = this.integrate(dt);
+    this.integrate(dt);
     const after = this.pos.distanceTo(goal);
     const blocked = before - after < this.vel.length() * dt * 0.15;
     if (after > arrive && !(blocked && this.zipTime > 0.12) && this.zipTime < 3) return;
-    const kind = this.zipKind;
     this.mode = 'air';
     this.airTime = 0.3;
-    if (kind === 'strike') {
-      this.vel.multiplyScalar(0.1);
-      const cb = this.strikeDone;
-      this.strikeDone = null;
-      cb?.();
-      return;
-    }
-    if (kind === 'perch' && after < 7) {
-      this.pos.copy(goal).y += 0.05;
-      this.vel.set(0, 0, 0);
-      this.mode = 'ground';
-      this.perched = true;
-      this.events.land(4);
-    } else if (kind === 'wall' && after < 5) {
-      this.enterWall(this.zipNormal.clone(), 'wall');
-      this.vel.set(0, 0, 0);
-    } else if (res.grounded) {
-      this.vel.multiplyScalar(0.25);
-      this.mode = 'ground';
-    } else this.vel.multiplyScalar(0.45);
+    this.vel.multiplyScalar(0.1);
+    const cb = this.strikeDone;
+    this.strikeDone = null;
+    cb?.();
+  }
+
+  /** the launch off a point: on the way the view looks, higher and faster for good timing */
+  private spring(spot: Spot, sharp: boolean, far: number) {
+    this.hold = null;
+    this.perched = false;
+    this.springTime = 0;
+    const f = new Vector3(Math.sin(this.camYaw), 0, Math.cos(this.camYaw));
+    const speed = clamp(27 + far * 0.13, 28, 37) * (sharp ? 1.12 : 1);
+    // off a wall with the view still on it: out and straight up past it
+    if (spot.kind === 'wall' && f.dot(spot.normal) < -0.2) this.launch(spot.normal.clone().multiplyScalar(7).setY(sharp ? 27 : 24));
+    else this.launch(f.multiplyScalar(speed).setY(sharp ? 19 : 16));
+    this.wallCooldown = 0.3;
+    this.yaw = Math.atan2(this.vel.x, this.vel.z) || this.yaw;
+    this.trickDue = true;
+    this.trickSpent = false;
+    this.action = null;
+    this.startAction('zip_launch', 0.42, false);
+    this.events.boost();
   }
 
   /** wing flight: dive to gain speed, pull up to trade it for height */
@@ -1332,6 +1599,8 @@ export class PlayerController {
     const flat0 = Math.hypot(this.vel.x, this.vel.z);
     let v = Math.hypot(flat0, this.vel.y + sink);
     let gamma = v > 0.01 ? Math.asin(clamp((this.vel.y + sink) / v, -1, 1)) : 0;
+    // (all but still in the air, there is no climb to carry on with)
+    if (flat0 < 6) gamma = Math.min(gamma, 0);
     let heading = flat0 > 1 ? Math.atan2(this.vel.x, this.vel.z) : this.camYaw;
     const turn = (input.held('left') ? 1 : 0) - (input.held('right') ? 1 : 0);
     // the view steers the wing, except back out over the edge of the city
@@ -1356,13 +1625,15 @@ export class PlayerController {
 
     const flat = v * Math.cos(gamma);
     this.vel.set(Math.sin(heading) * flat, v * Math.sin(gamma) - sink, Math.cos(heading) * flat);
-    if (!input.held('sprint') && !input.held('dive')) steerClear(this.physics, this.pos, this.vel, dt, 0.9);
+    if (this.tetherWanted || (!input.held('sprint') && !input.held('dive'))) steerClear(this.physics, this.pos, this.vel, dt, 0.9);
+    if (auto) this.vel.y = Math.min(this.vel.y, 1.5);
     this.face(this.vel, dt, 6);
     const res = this.integrate(dt);
     if (res.grounded) this.touchDown(Math.max(7, -this.vel.y), flat);
   }
 
   private enterWall(n: Vector3, mode: 'wall' | 'wallrun') {
+    this.webbed = false;
     this.wallNormal.set(n.x, 0, n.z).normalize();
     this.mode = mode;
     this.action = null;
@@ -1616,7 +1887,7 @@ export class PlayerController {
     if (!wishing && was > 9.5 && hs <= 9.5) { this.startAction('stop', 0.45, false); return; }
     if (wishing && hs > 6 && this.wish().dot(this.vel) < -0.5 * hs) { this.startAction('turn_back', 0.34, false); return; }
     if (hs < 0.8) {
-      if (this.perched) { this.play('perch', 0.3); return; }
+      if (this.perched) { this.play(this.sit.pose, 0.45); return; }
       // now and then a look around or a stretch
       this.idleClock += dt;
       if (this.idleClock > 7) {
@@ -1651,7 +1922,7 @@ export class PlayerController {
     if (this.clipNow.startsWith('jump') && vy > -5) return;
     if (vy < -9 && this.airTime > 0.5 && this.clearance() < 9) { this.play('brace', 0.25); return; }
     this.clipClock -= dt;
-    const carried = vy > -9 && this.speed > 14;
+    const carried = vy > -9 && this.speed > 14 && !this.input.held('dive');
     const family = carried ? 'air' : 'fall';
     const playing = this.clipNow.startsWith(family);
     if (playing && (carried || this.clipClock > 0)) return;
@@ -1682,7 +1953,12 @@ export class PlayerController {
         case 'ground': this.groundClip(dt, hs); break;
         case 'air': this.airClip(dt); break;
         case 'swing': this.hang(dt); break;
-        case 'zip': this.play('zip', 0.1); break;
+        case 'zip': {
+          const run = this.run;
+          if (!run) this.play('zip', 0.1);
+          else this.play(run.path.time - this.zipTime < 0.2 && run.spot.kind !== 'wall' ? 'zip_reach' : run.style, 0.14);
+          break;
+        }
         case 'glide': this.play('glide', 0.25); break;
         case 'wallrun': this.play('wallrun', 0.15, clamp(this.speed / gaitSpeed(GAITS.run), 0.8, 1.9)); break;
         case 'wall': case 'ceiling': {
@@ -1696,10 +1972,6 @@ export class PlayerController {
       }
     } else if (this.action) this.clipNow = this.action.name;
     this.lastSpeed = this.mode === 'ground' ? hs : this.mode === 'air' ? 5 : 0;
-    // speed lines drag behind the fastest flight and the hardest turns of the body
-    const pace = this.speed;
-    const smear = this.mode === 'ground' ? 0 : Math.max(clamp((pace - 30) / 28, 0, 1), this.action && isTrick(this.action.name) ? 0.45 : 0);
-    m.uniforms.uSmear.value.copy(this.vel).multiplyScalar(pace > 1 ? smear / pace : 0);
     this.orient(dt);
     m.update(dt);
 
@@ -1707,6 +1979,8 @@ export class PlayerController {
     // no joint jumps as one pose gives way to the next (tricks and strikes are meant to snap)
     m.easePose(dt, this.action && (this.action.lock || isTrick(this.action.name)) ? Infinity : this.mode === 'ground' ? 40 : 27);
     this.keepOut(dt);
+    // and the bends follow whatever the limbs have just been asked to do
+    m.joints();
   }
 
   /**
@@ -1808,13 +2082,33 @@ export class PlayerController {
       m.nudge(`upperArm${other}`, x * 0.6 * (1 - this.grip2), 0, z * 0.6 * (1 - this.grip2));
     }
 
+    // and drive the arc as a gymnast's do on a high bar: trailing on the way
+    // down, swung through ahead as he rises past the bottom
+    let ahead = 0;
+    if (onLine) {
+      const rope = this.anchor!.pivot.clone().sub(this.chest);
+      const flat = Math.hypot(this.vel.x, this.vel.z);
+      if (flat > 4) ahead = clamp(((rope.x * this.vel.x + rope.z * this.vel.z) / (flat * (rope.length() || 1))) * 1.7, -1, 1) * clamp((this.speed - 10) / 18, 0, 1);
+    }
+    this.tap += (ahead - this.tap) * damp(7, dt);
+    if (Math.abs(this.tap) > 0.01 && !(this.action && isTrick(this.action.name))) {
+      const drive = this.tap > 0 ? this.tap * 0.28 : this.tap * 0.5;
+      m.nudge('thighL', drive);
+      m.nudge('thighR', drive * 0.75);
+      m.nudge('shinL', Math.max(0, this.tap) * 0.3);
+      m.nudge('shinR', Math.max(0, this.tap) * 0.2);
+      // under the line's full pull the back bows and the chest is drawn open
+      m.nudge('spine', -0.1 * this.load);
+      m.nudge('chest', -0.14 * this.load);
+    }
+
     // the second hand takes hold below the first as soon as the line has bitten
     const gripping = onLine && !(this.action && (this.action.lock || isTrick(this.action.name)));
     const flourish = this.oneHanded * ramp(this.arc, 0.35, 0.8);
     this.grip2 += ((gripping ? ramp(this.swingAge, 0.14, 0.3) * (1 - flourish) : 0) - this.grip2) * damp(gripping ? 14 : 18, dt);
 
-    // the next hand comes up, ready for the shot
-    const ready = this.mode === 'air' && this.tetherWanted && this.vel.y < 9 && this.sinceRelease > 0.18 && !(this.action && (this.action.lock || isTrick(this.action.name)));
+    // the next hand comes up, ready for the shot (not in a dive: there the arms stay back until it goes)
+    const ready = this.mode === 'air' && this.tetherWanted && !this.diving && !this.input.held('dive') && this.vel.y > -12 && this.vel.y < 9 && this.sinceRelease > 0.18 && !(this.action && (this.action.lock || isTrick(this.action.name)));
     this.ready += ((ready ? 1 : 0) - this.ready) * damp(7, dt);
     if (this.ready > 0.02) {
       m.nudge(`upperArm${other}`, -0.75 * this.ready, 0, 0);
@@ -1826,13 +2120,14 @@ export class PlayerController {
       const arm = this.arms[side];
       let w = 0, extend = arm.extend, curl = arm.curl, rate = 9;
       let at: Vector3 | null = null;
-      if (target && side === lead) {
+      if (target && side === lead && !(zipping && t > 0.18)) {
         // drawn back an instant, then straight out; the fist closes as the line bites
         w = 1; at = target; rate = 34;
         extend = 0.3 + 0.7 * step(0.025, 0.11);
         curl = 0.12 + 0.88 * step(0.09, 0.18);
       } else if (target && zipping) {
-        w = 0.85; at = target; rate = 12;
+        // both hands on the lines for the haul, then the arms sweep back with it
+        w = 0.85 * (1 - step(0.18, 0.34)); at = target; rate = 12;
         extend = 0.35 + 0.65 * step(0.08, 0.24);
         curl = step(0.14, 0.26);
       } else if (this.mode === 'air' && this.sinceRelease < 0.22 && side === this.swingArm) {
@@ -1913,14 +2208,24 @@ export class PlayerController {
         climb.applyAxisAngle(this.wallNormal, clamp(off, -5.5 * dt, 5.5 * dt));
       }
       q.copy(basis(this.wallNormal, climb));
-      offset.set(0, 0.9, 0).addScaledVector(this.wallNormal, -0.3);
+      offset.set(0, 0.9, 0).addScaledVector(this.wallNormal, -0.36);
     } else if (this.mode === 'wallrun') {
       const climb = this.vel.lengthSq() > 1 ? this.vel.clone().normalize() : UP.clone();
       q.copy(basis(this.wallNormal, climb));
-      offset.set(0, 0.9, 0).addScaledVector(this.wallNormal, -0.3);
+      offset.set(0, 0.9, 0).addScaledVector(this.wallNormal, -0.36);
     } else if (this.mode === 'ceiling') {
       q.copy(basis(new Vector3(0, -1, 0), new Vector3(Math.sin(this.yaw), 0, Math.cos(this.yaw))));
       offset.set(0, 2 * CENTRE - 0.02, 0);
+    } else if (this.mode === 'zip' && this.run) {
+      // the body lies along the way it is being hauled, and swings upright to land
+      const flat = Math.hypot(this.vel.x, this.vel.z);
+      const climb = Math.atan2(this.vel.y, Math.max(flat, 1));
+      const k = (this.run.style === 'zip_hop' ? 0.25 : this.run.style === 'zip_rise' ? 0.3 : 0.75)
+        * clamp((this.run.path.time - this.zipTime - 0.05) / 0.22, 0, 1) * clamp(this.zipTime / 0.18, 0, 1);
+      const pitch = this.run.style === 'zip_rise' ? (Math.PI / 2 - climb) * k : -climb * k;
+      q.multiply(new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), clamp(pitch, -1.2, 1.2)));
+      offset.set(0, CENTRE, 0).sub(new Vector3(0, CENTRE, 0).applyQuaternion(q));
+      rate = 14;
     } else if (this.mode === 'ground' || this.mode === 'air') {
       // lean into turns
       const hs = Math.hypot(this.vel.x, this.vel.z);

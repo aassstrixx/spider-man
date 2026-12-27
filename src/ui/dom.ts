@@ -2,7 +2,7 @@
 
 export const ACTION_NAMES: Record<string, string> = {
   forward: 'Вперёд', back: 'Назад', left: 'Влево', right: 'Вправо', sprint: 'Бег / вверх по стене', jump: 'Прыжок / отскок / крыло', tether: 'Трос (держать)',
-  zip: 'Рывок к точке', dive: 'Пикирование', interact: 'Действие / добивание', power: 'Разряд', camo: 'Маскировка', attack: 'Удар', dodge: 'Уклонение', trick: 'Трюк', restart: 'Трасса заново', map: 'Карта города', pause: 'Пауза',
+  zip: 'Рывок к точке', dive: 'Пикирование', interact: 'Действие / добивание', power: 'Разряд', camo: 'Маскировка', attack: 'Удар', dodge: 'Уклонение', trick: 'Трюк', stunt: 'Свои трюки (держать + WASD) / присесть', restart: 'Трасса заново', map: 'Карта города', pause: 'Пауза',
 };
 
 const KEY_NAMES: Record<string, string> = {

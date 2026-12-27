@@ -25,6 +25,8 @@ export class CameraController {
   private reach = 6;
   private time = 0;
   private side = 0.8;
+  /** how far the framing has gone over from the close one on foot to the wide one in flight */
+  private fly = 0;
   private height = 0;
   private shots: Shot[] = [];
   private onShotsDone: (() => void) | null = null;
@@ -37,7 +39,7 @@ export class CameraController {
 
   snap(player: PlayerController) {
     this.yaw = player.yaw;
-    this.fall = this.punch = 0;
+    this.fall = this.punch = this.fly = 0;
     this.focus.copy(player.pos).y += 1.5;
   }
 
@@ -105,7 +107,10 @@ export class CameraController {
     if (this.idle > (mode === 'swing' ? 0.35 : 1.1) && speed > 14 && mode !== 'wall' && mode !== 'wallrun' && mode !== 'glide' && !this.combat) {
       const v = player.vel;
       if (Math.hypot(v.x, v.z) > 8) this.yaw += angleDiff(Math.atan2(v.x, v.z), this.yaw) * damp(mode === 'swing' ? 2 : 1.3, dt);
-      this.pitch += (clamp(-v.y * 0.011, -0.3, 0.75) + 0.08 - this.pitch) * damp(0.8, dt);
+      // on the arcs the eye follows late: down the street through the bottom,
+      // and still tipped up at the sky as he hangs at the top
+      const arc = mode === 'swing' || mode === 'air';
+      this.pitch += (clamp(-v.y * (arc ? 0.015 : 0.011), arc ? -0.34 : -0.3, 0.75) + (arc ? 0.14 : 0.08) - this.pitch) * damp(arc ? 1.5 : 0.8, dt);
     }
     if (this.idle > 0.9 && (mode === 'wall' || mode === 'wallrun')) {
       const n = player.wallNormal;
@@ -120,30 +125,37 @@ export class CameraController {
     const head = player.pos.clone().add(new Vector3(0, mode === 'ceiling' ? 0.6 : 1.55, 0));
     if (this.focus.distanceTo(head) > 12) this.focus.copy(head);
     // along the ground the view follows closely; up and down the arcs of a swing, more softly
-    const k = damp(14, dt), kv = damp(mode === 'swing' || mode === 'air' ? 11 : 14, dt);
+    // close on foot; in flight it stands well back, so the whole arc and his shape in it read
+    const flying = this.combat ? 0 : mode === 'swing' ? 1 : mode === 'glide' ? 0.75 : mode === 'zip' ? 0.6
+      : mode === 'air' ? smoothstep(9, 24, speed) : mode === 'wallrun' && speed > 14 ? 0.6 : 0;
+    this.fly += (flying - this.fly) * damp(flying > this.fly ? 1.8 : mode === 'ground' ? 4 : 2.2, dt);
+    const fly = this.fly;
+    const k = damp(14 - fly * 6, dt), kv = damp(mode === 'swing' || mode === 'air' ? 11 - fly * 4 : 14, dt);
     this.focus.x += (head.x - this.focus.x) * k;
     this.focus.z += (head.z - this.focus.z) * k;
     this.focus.y += (head.y - this.focus.y) * kv;
-    this.focus.x += player.vel.x * dt * 0.6;
-    this.focus.z += player.vel.z * dt * 0.6;
+    // (it lags him by a metre or so at speed, and catches up as he slows)
+    this.focus.x += player.vel.x * dt * (0.6 + fly * 0.2);
+    this.focus.z += player.vel.z * dt * (0.6 + fly * 0.2);
     // (in a long fall it keeps up with him, or he would shrink away down the frame)
-    this.focus.y += player.vel.y * dt * (0.45 + this.fall * 0.4);
+    this.focus.y += player.vel.y * dt * (0.45 + fly * 0.2 + this.fall * 0.25);
 
-    // close over the shoulder; speed widens the lens far more than it pulls the camera back
+    // close over the shoulder on foot; behind and above in flight
     let want = 2.7 + clamp((speed - 9) * 0.015, 0, 0.4);
     if (mode === 'swing') want -= 0.1;
     if (mode === 'ground') want = Math.min(want, 2.85);
     if (mode === 'glide') want += 0.5;
     if (mode === 'wall' || mode === 'wallrun' || mode === 'ceiling') want = 3.1;
-    want -= this.fall * 0.45;
+    want += (7.2 + clamp((speed - 22) * 0.05, 0, 1.7) - want) * fly;
+    want -= this.fall * 0.8;
     if (this.combat) want = 4.6;
     this.dist += (want - this.dist) * damp(3, dt);
     // which shoulder: standing, the right one; in a turn he drifts to the far side of the frame
     const spin = speed > 12 && mode !== 'ground' ? angleDiff(Math.atan2(player.vel.x, player.vel.z), this.heading) / Math.max(dt, 1e-3) : 0;
-    const side = this.combat ? 0.35 : mode === 'ground' ? 0.8 : clamp(0.55 - spin * 0.5, -0.9, 0.9);
+    const side = this.combat ? 0.35 : mode === 'ground' ? 0.8 : clamp(0.55 - 0.3 * fly - spin * (0.5 + 0.4 * fly), -0.9 - 0.6 * fly, 0.9 + 0.6 * fly);
     this.side += (side - this.side) * damp(mode === 'ground' ? 6 : 2.2, dt);
     // at the foot of an arc, bearing hard, the view sinks and opens
-    const up = mode === 'swing' ? -0.35 * player.load : mode === 'ground' ? 0.22 : 0.3;
+    const up = (mode === 'ground' ? 0.22 : 0.3) + 0.85 * fly - (mode === 'swing' ? 0.8 * player.load : 0);
     this.height += (up - this.height) * damp(4, dt);
 
     const direction = (pitch: number) => new Vector3(Math.sin(this.yaw) * Math.cos(pitch), -Math.sin(pitch), Math.cos(this.yaw) * Math.cos(pitch));
@@ -189,9 +201,9 @@ export class CameraController {
     const heading = Math.atan2(player.vel.x, player.vel.z);
     const turning = speed > 16 && mode !== 'ground' ? angleDiff(heading, this.heading) / Math.max(dt, 1e-3) : 0;
     this.heading = heading;
-    this.roll += (clamp(turning * 0.09, -0.14, 0.14) - this.roll) * damp(3, dt);
+    this.roll += (clamp(turning * (0.09 + 0.05 * fly), -0.14 - 0.09 * fly, 0.14 + 0.09 * fly) - this.roll) * damp(3, dt);
     cam.rotateZ(this.roll);
-    const fov = 62 + clamp((speed - 12) * 0.28, 0, 13) + this.fall * 5 + player.load * 3 + this.punch;
+    const fov = 62 + clamp((speed - 12) * 0.28, 0, 13) + fly * clamp((speed - 20) * 0.3, 0, 8) + this.fall * 5 + player.load * 4 + this.punch;
     cam.fov += (fov - cam.fov) * damp(6, dt);
     cam.updateProjectionMatrix();
   }

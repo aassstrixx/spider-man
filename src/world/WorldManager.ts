@@ -10,10 +10,12 @@ import type { Physics } from '../physics/Physics';
 import { Grapple } from '../traversal/Grapple';
 import type { MapSource } from '../ui/mapData';
 import { buildBridge } from './bridge';
-import { Quads, shellGeometry, trim } from './city/buildings';
+import { Harbour } from './boats';
+import { parkFill, parkGround, parkSolids, parkSquares, parkWall, parkWater } from './city/park';
+import { Quads, roofAt, shellGeometry, trim } from './city/buildings';
 import { buildingsNear, CHUNK, chunksNear, data, inRing, onLand, ringArea, type CityChunk } from './city/data';
 import { dressChunk, roofSpot, kerbs } from './city/dress';
-import { landSheet, parkSheet, quaySheet, Sheet, streetSheets, surveySheets, WATER_Y } from './city/ground';
+import { landSheet, parkSheet, pierWorks, quaySheet, Sheet, streetSheets, surveySheets, WATER_Y } from './city/ground';
 import { landmarks } from './city/landmarks';
 import { cityMap } from './city/map';
 import { Solids } from './city/solid';
@@ -93,6 +95,8 @@ export class WorldManager {
   /** the lit lens of each signal head nearby */
   private lenses = new InstancedMesh(new CircleGeometry(0.108, 10).rotateY(Math.PI / 2), new MeshBasicMaterial(), 640);
 
+  readonly harbour: Harbour;
+
   constructor(private scene: Scene, private physics: Physics) {
     this.signMat = new MeshBasicMaterial({ map: signAtlas(), color: new Color(1.08, 1.08, 1.08), side: DoubleSide, alphaTest: 0.35 });
     this.signMat.onBeforeCompile = (s) => {
@@ -129,6 +133,7 @@ export class WorldManager {
     this.buildScreens();
     this.buildTimesSquare();
     this.buildLandmarks();
+    this.harbour = new Harbour(scene, this.propMat, physics, this.grapple);
     this.city.map = cityMap();
     this.rain = new Rain(scene, physics);
     bakeSunShade(this.city.start.x, this.city.start.z);
@@ -173,7 +178,7 @@ export class WorldManager {
     for (const b of buildingsNear(0, 0, 1400)) {
       const w = b.x1 - b.x0, d = b.z1 - b.z0;
       if (b.h < 20 || Math.min(w, d) < 16 || !inRing(b.x, b.z, b.ring)) continue;
-      this.city.roofs.push({ x: b.x, y: b.h, z: b.z, w, d, district: districtAt(b.x, b.z) });
+      this.city.roofs.push({ x: b.x, y: roofAt(b, b.x, b.z), z: b.z, w, d, district: districtAt(b.x, b.z) });
     }
   }
 
@@ -190,7 +195,7 @@ export class WorldManager {
       const at = inRing(b.x, b.z, b.ring) ? [b.x, b.z] : roofSpot(b, 2, r);
       if (!at) continue;
       score = s;
-      best = new Vector3(at[0], b.h, at[1]);
+      best = new Vector3(at[0], roofAt(b, at[0], at[1]), at[1]);
     }
     return best ?? (radius < 600 ? this.roofNear(x, z, radius * 2) : new Vector3(x, 0, z));
   }
@@ -214,8 +219,10 @@ export class WorldManager {
       const material = cityGroundMaterial(0);
       material.side = DoubleSide;
       this.scene.add(new Mesh(quays.geometry(), material));
+      for (const sheet of pierWorks()) this.scene.add(new Mesh(sheet.geometry(), material));
     }
     this.add(parkSheet(), 1);
+    this.buildCentralPark();
     const water = new Mesh(new PlaneGeometry(40000, 60000, 8, 12).rotateX(-Math.PI / 2), waterMaterial(-1, 1, 80));
     water.position.set(0, WATER_Y, -2000);
     this.scene.add(water);
@@ -246,17 +253,38 @@ export class WorldManager {
     this.buildFarTrees();
   }
 
+  /** the big park: its land, water, wall and the solid ground under them */
+  private buildCentralPark() {
+    for (const { sheet, layer } of parkGround()) this.add(sheet, layer);
+    const lakes = parkWater();
+    if (lakes) {
+      // (pulled forward past everything laid on the ground, which is pulled forward too)
+      const water = waterMaterial(-1, 1, 80);
+      water.polygonOffset = true;
+      water.polygonOffsetFactor = -6;
+      water.polygonOffsetUnits = -24;
+      this.scene.add(new Mesh(lakes, water));
+    }
+    const stone = cityGroundMaterial(0);
+    stone.side = DoubleSide;
+    this.scene.add(new Mesh(parkWall().geometry(), stone));
+    for (const { vertices, indices } of parkSolids()) this.physics.addTrimesh(vertices, indices);
+    for (const [i, j] of parkSquares()) data.ensure(i, j);
+  }
+
   /** street trees seen from afar: a crown of a few faces each */
   private buildFarTrees() {
     const geometry = paint([[new OctahedronGeometry(2, 0).scale(1, 1.25, 1).translate(0, 4.4, 0), '#ffffff']]);
     const m = new Matrix4(), c = new Color();
     for (const chunk of data.chunks) {
-      const trees = chunk.trees.filter((t) => !inPark(t.x, t.z));
+      const trees = [
+        ...chunk.trees.filter((t) => !inPark(t.x, t.z)).map((t) => ({ x: t.x, y: 0, z: t.z, k: 0.62 + Math.min(t.trunk, 36) / 44 })),
+        ...(parkFill(chunk.i, chunk.j)?.props.filter((p) => p.kind === 'tree').map((p) => ({ x: p.x, y: p.y, z: p.z, k: p.sy })) ?? []),
+      ];
       if (!trees.length) continue;
       const mesh = new InstancedMesh(geometry, this.propMat, trees.length);
       trees.forEach((t, i) => {
-        const k = 0.62 + Math.min(t.trunk, 36) / 44;
-        mesh.setMatrixAt(i, m.makeScale(k, k, k).setPosition(t.x, 0, t.z));
+        mesh.setMatrixAt(i, m.makeScale(t.k, t.k, t.k).setPosition(t.x, t.y, t.z));
         mesh.setColorAt(i, c.set(['#2c5a3c', '#3f6a34', '#4a5a2c', '#2a5c4c'][i % 4]));
       });
       mesh.computeBoundingSphere();
@@ -343,8 +371,9 @@ export class WorldManager {
     const g = new Group();
     const groups = new Map<string, Prop[]>();
     for (const p of props) {
+      // (trees are gathered in hundred-metre squares too, so that only those close by are drawn in full leaf)
       const key = p.kind === 'sign' || p.kind === 'vsign' || p.kind === 'clock' ? 'signs:' + p.kind
-        : p.kind === 'tree' && p.variant ? `tree${p.variant}` : p.kind === 'cafe' && p.variant ? 'cafe1' : p.kind;
+        : p.kind === 'tree' ? `tree${p.variant || ''}@${Math.floor(p.x / 100)},${Math.floor(p.z / 100)}` : p.kind === 'cafe' && p.variant ? 'cafe1' : p.kind;
       let list = groups.get(key);
       if (!list) groups.set(key, (list = []));
       list.push(p);
@@ -373,7 +402,7 @@ export class WorldManager {
         mesh.userData = { kind, own: true };
         continue;
       }
-      const style = this.styles[key as PropKind];
+      const style = this.styles[key.split('@')[0] as PropKind];
       if (!style) continue;
       const mesh = inst(style.geometry, kind === 'tree' ? this.treeMat : this.propMat, list);
       mesh.castShadow = !!style.shadow;
@@ -447,6 +476,11 @@ export class WorldManager {
 
   private dress(chunk: CityChunk) {
     const { props, spots, signals } = dressChunk(chunk, inSquare);
+    const green = parkFill(chunk.i, chunk.j);
+    if (green) {
+      props.push(...green.props);
+      spots.push(...green.spots);
+    }
 
     const q = new Quads();
     for (const b of chunk.buildings) trim(q, b);
@@ -522,6 +556,7 @@ export class WorldManager {
   update(dt: number, focus: Vector3) {
     worldUniforms.uTime.value += dt;
     this.rain.update(dt, focus, this.detailRadius);
+    this.harbour.update(dt, focus);
     bakeSunShade(focus.x, focus.z);
     this.stream(focus, 1);
     const k = this.detailRadius / 260;
@@ -540,7 +575,11 @@ export class WorldManager {
         // trees in full leaf only close by
         const which = (mesh.userData.model ??= mesh.geometry) as BufferGeometry;
         const plain = this.treeFar.get(which);
-        if (plain) mesh.geometry = d < 70 ? which : plain;
+        if (plain) {
+          const s = mesh.boundingSphere!, far = Math.hypot(s.center.x - focus.x, s.center.z - focus.z) - s.radius;
+          mesh.geometry = far < 45 ? which : plain;
+          mesh.castShadow = far < 45;
+        }
       }
       if (n.trim) { n.trim.visible = d < 450 * k; n.trim.castShadow = d < 60; }
       if (n.lamps) n.lamps.visible = d < 120;

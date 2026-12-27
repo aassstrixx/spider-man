@@ -31,7 +31,7 @@ export class Sheet {
   face(a: number, b: number, c: number) { this.index.push(a, b, c); }
 
   /** a filled outline; long edges are cut so that no triangle spans kilometres */
-  fill(ring: P[], y: number | ((x: number, z: number) => number), kind: Surface, longest = 500, holes: P[][] = []) {
+  fill(ring: P[], y: number | ((x: number, z: number) => number), kind: Surface, longest = 500, holes: P[][] = [], keep?: (x: number, z: number) => boolean) {
     if (ring.length < 3) return;
     const flat = [ring, ...holes].flat();
     const faces = ShapeUtils.triangulateShape(ring.map(([x, z]) => new Vector2(x, z)), holes.map((h) => h.map(([x, z]) => new Vector2(x, z))));
@@ -40,7 +40,14 @@ export class Sheet {
     const emit = (a: P, b: P, c: P, depth: number) => {
       const ab = Math.hypot(a[0] - b[0], a[1] - b[1]), bc = Math.hypot(b[0] - c[0], b[1] - c[1]), ca = Math.hypot(c[0] - a[0], c[1] - a[1]);
       const most = Math.max(ab, bc, ca);
-      if (most <= longest || depth > 9) {
+      let split = most > longest && depth <= 9;
+      // (trimmed to what `keep` allows: halved along its edge until the pieces are a few metres)
+      if (keep && !split) {
+        const held = [a, b, c].filter((p) => keep(p[0], p[1])).length + (keep((a[0] + b[0] + c[0]) / 3, (a[1] + b[1] + c[1]) / 3) ? 1 : 0);
+        if (most > 7 && depth <= 16 && (most > 40 || (held > 0 && held < 4))) split = true;
+        else if (!keep((a[0] + b[0] + c[0]) / 3, (a[1] + b[1] + c[1]) / 3)) return;
+      }
+      if (!split) {
         this.tri(this.vertex(a[0], at(a[0], a[1]), a[1], s), this.vertex(b[0], at(b[0], b[1]), b[1], s), this.vertex(c[0], at(c[0], c[1]), c[1], s));
         return;
       }
@@ -118,6 +125,50 @@ export function landSheet(): Sheet {
   return sheet;
 }
 
+/**
+ * The timber along the water's edge: piles standing out from the quays and piers
+ * and a baulk to walk along on top, in patches so that only what is in view is drawn.
+ */
+export function pierWorks(): Sheet[] {
+  const PATCH = 600, STEP = 3.6;
+  const patches = new Map<string, Sheet>();
+  const wood: [number, number, number, number] = [Surface.Boards, 0, 0, 0];
+  for (const { ring } of data.index.land) {
+    for (let i = 0; i < ring.length; i++) {
+      const [ax, az] = ring[i], [bx, bz] = ring[(i + 1) % ring.length];
+      const L = Math.hypot(bx - ax, bz - az);
+      if (L < 2) continue;
+      const tx = (bx - ax) / L, tz = (bz - az) / L;
+      let nx = -tz, nz = tx;
+      const mx = (ax + bx) / 2, mz = (az + bz) / 2;
+      const one = onLand(mx + nx * 9, mz + nz * 9), other = onLand(mx - nx * 9, mz - nz * 9);
+      if (one === other) continue;
+      if (one) { nx = -nx; nz = -nz; }
+      const key = `${Math.floor(mx / PATCH)},${Math.floor(mz / PATCH)}`;
+      let sheet = patches.get(key);
+      if (!sheet) patches.set(key, (sheet = new Sheet()));
+      const quad = (p: number[][]) => {
+        const [a, b, c, d] = p.map(([x, y, z]) => sheet!.vertex(x, y, z, wood));
+        sheet!.face(a, b, c);
+        sheet!.face(a, c, d);
+      };
+      const at = (u: number, out: number, y: number) => [ax + tx * u + nx * out, y, az + tz * u + nz * out];
+      // the baulk
+      quad([at(0, 0.3, -0.35), at(L, 0.3, -0.35), at(L, 0.3, 0.3), at(0, 0.3, 0.3)]);
+      quad([at(0, 0.3, 0.3), at(L, 0.3, 0.3), at(L, -0.1, 0.3), at(0, -0.1, 0.3)]);
+      // the piles: a face to the water and two sides
+      for (let u = STEP / 2; u < L; u += STEP) {
+        const y0 = WATER_Y - 0.8, y1 = 0.55;
+        quad([at(u - 0.2, 0.62, y0), at(u + 0.2, 0.62, y0), at(u + 0.2, 0.62, y1), at(u - 0.2, 0.62, y1)]);
+        quad([at(u - 0.27, 0.05, y0), at(u - 0.2, 0.62, y0), at(u - 0.2, 0.62, y1), at(u - 0.27, 0.05, y1)]);
+        quad([at(u + 0.2, 0.62, y0), at(u + 0.27, 0.05, y0), at(u + 0.27, 0.05, y1), at(u + 0.2, 0.62, y1)]);
+        quad([at(u - 0.27, 0.05, y1), at(u - 0.2, 0.62, y1), at(u + 0.2, 0.62, y1), at(u + 0.27, 0.05, y1)]);
+      }
+    }
+  }
+  return [...patches.values()];
+}
+
 /** stone walls from the street down into the water, wherever land ends */
 export function quaySheet(): Sheet {
   const sheet = new Sheet();
@@ -145,7 +196,8 @@ export function parkSheet(): Sheet {
   for (const park of data.index.parks) {
     if (park.name === 'Central Park') continue;
     const paved = /Plaza|Playground|Courts|Institutions|Waterfront/.test(park.kind);
-    for (const ring of park.rings) sheet.fill(ring, 0, paved ? Surface.Plaza : Surface.Lawn, 200);
+    // (some park outlines take in their water: the grass stops at the shore)
+    for (const ring of park.rings) sheet.fill(ring, 0, paved ? Surface.Plaza : Surface.Lawn, 200, [], onLand);
   }
   return sheet;
 }
