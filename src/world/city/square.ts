@@ -62,8 +62,8 @@ export function buildSquare(physics: Physics): Square {
       parts.push([box(w - 0.3, 0.05, deep * 0.86, cx, top + 0.02, cz, yaw), '#e8303a', 0.85]);
       physics.addTurned(cx, top / 2, cz, w, top, deep, yaw);
       // people rest on them, looking down the square
-      if (i % 4 === 2) for (let v = -w / 2 + 1; v < w / 2 - 0.5; v += 1.3) {
-        if (r() > 0.3) continue;
+      if (i % 3 === 2) for (let v = -w / 2 + 0.7; v < w / 2 - 0.4; v += 0.85) {
+        if (r() > 0.55) continue;
         const [px, pz] = at((i + 0.5) * deep, v);
         spots.push({ x: px, y: top, z: pz, yaw: yaw + Math.PI, act: 'sit' });
       }

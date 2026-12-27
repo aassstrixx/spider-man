@@ -4,18 +4,22 @@ import { BufferAttribute, BufferGeometry, Color, Mesh, type Object3D } from 'thr
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import url from '../assets/models/street.glb?url';
+import peopleUrl from '../assets/models/people.glb?url';
+import { loadSurfaces } from './surfaces';
 
 /** filled by loadStreetModels(): one geometry to a prop name */
 export const streetModels = new Map<string, BufferGeometry>();
+/** and one to each part of a townsperson */
+export const peopleModels = new Map<string, BufferGeometry>();
 
 let loading: Promise<void> | null = null;
 
 export function loadStreetModels(): Promise<void> {
-  return (loading ??= build());
+  return (loading ??= Promise.all([build(url, streetModels), build(peopleUrl, peopleModels), loadSurfaces()]).then(() => undefined));
 }
 
-async function build() {
-  const gltf = await new GLTFLoader().loadAsync(url);
+async function build(from: string, into: Map<string, BufferGeometry>) {
+  const gltf = await new GLTFLoader().loadAsync(from);
   gltf.scene.updateMatrixWorld(true);
   const parts = new Map<string, { geometry: BufferGeometry; leaf: boolean }[]>();
   gltf.scene.traverse((o: Object3D) => {
@@ -28,13 +32,16 @@ async function build() {
     const [look, hex] = material.name.split('_');
     const source = (o.geometry as BufferGeometry).clone().applyMatrix4(o.matrixWorld);
     const g = source.index ? source.toNonIndexed() : source;
-    for (const key of Object.keys(g.attributes)) if (key !== 'position' && key !== 'normal') g.deleteAttribute(key);
     const count = g.attributes.position.count;
+    // a crown ('l') carries the corners of its leaf picture, as does all that is merged with it
+    const uv = look === 'l' ? g.getAttribute('uv') : undefined;
+    for (const key of Object.keys(g.attributes)) if (key !== 'position' && key !== 'normal') g.deleteAttribute(key);
+    if (base.startsWith('tree') && base !== 'treepit') g.setAttribute('aLeaf', uv ?? new BufferAttribute(new Float32Array(count * 2), 2));
     const c = new Color(`#${hex.slice(0, 6)}`);
     const color = new Float32Array(count * 3);
     for (let i = 0; i < color.length; i += 3) color.set([c.r, c.g, c.b], i);
     g.setAttribute('color', new BufferAttribute(color, 3));
-    g.setAttribute('aGlow', new BufferAttribute(new Float32Array(count).fill(look[0] === 'g' ? Number(look.slice(1)) / 10 : look === 'k' ? -1 : 0), 1));
+    g.setAttribute('aGlow', new BufferAttribute(new Float32Array(count).fill(look[0] === 'g' ? Number(look.slice(1)) / 10 : look === 'k' ? -1 : look === 'u' ? -2 : look === 'l' ? -0.4 : 0), 1));
     (parts.get(name) ?? parts.set(name, []).get(name)!).push({ geometry: g, leaf: kind === 'leaf' || (kind === 'far' && look !== 'k') });
   });
   for (const [name, list] of parts) {
@@ -53,6 +60,6 @@ async function build() {
         m.setXYZ(i, dx / l, dy / l, dz / l);
       }
     }
-    streetModels.set(name, mergeGeometries(list.map((p) => p.geometry))!);
+    into.set(name, mergeGeometries(list.map((p) => p.geometry))!);
   }
 }

@@ -73,6 +73,8 @@ export class WorldManager {
   private styles = propStyles();
   private facade = facadeMaterial(true);
   private propMat = partMaterial();
+  /** the same for trees near at hand, whose leaves are cut out of their cards */
+  private treeMat = partMaterial(true);
   private signMat: MeshBasicMaterial;
   private plane = signPlane();
   private ground = [0, 1, 2, 3, 4].map((layer) => cityGroundMaterial(layer));
@@ -373,7 +375,7 @@ export class WorldManager {
       }
       const style = this.styles[key as PropKind];
       if (!style) continue;
-      const mesh = inst(style.geometry, this.propMat, list);
+      const mesh = inst(style.geometry, kind === 'tree' ? this.treeMat : this.propMat, list);
       mesh.castShadow = !!style.shadow;
       mesh.receiveShadow = true;
       mesh.userData = { kind };

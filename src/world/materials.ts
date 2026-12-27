@@ -1,8 +1,9 @@
-import { Color, DataTexture, LinearFilter, MeshToonMaterial, RGBAFormat, ShaderChunk } from 'three';
+import { Color, DataTexture, DoubleSide, FrontSide, LinearFilter, MeshToonMaterial, RGBAFormat, ShaderChunk } from 'three';
 import './atmosphere';
 import { GLSL_SKY } from './sky';
 import { GLSL_PALETTE } from './palette';
 import { GLSL_SHADE, shadeUniforms } from './sunShade';
+import { GLSL_SURFACES, surfaceUniforms } from './surfaces';
 
 /** uRain is how wet the surfaces are, uNight how far the lamps carry the picture, uFlash a flash of lightning */
 export const worldUniforms = { uNight: { value: 0 }, uTime: { value: 0 }, uRain: { value: 0 }, uFlash: { value: 0 } };
@@ -111,7 +112,7 @@ vec3 roomColor(vec3 p, vec3 d, vec3 box, vec3 lamp, float r){
 export function facadeMaterial(merged = false): MeshToonMaterial {
   const m = new MeshToonMaterial({ gradientMap: worldGradient(), vertexColors: merged });
   m.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, worldUniforms);
+    Object.assign(s.uniforms, worldUniforms, surfaceUniforms);
     s.vertexShader = (merged ? 'attribute vec4 aWall; attribute vec4 aInfo;' : 'attribute vec3 aSize; attribute vec3 aInfo;')
       + ' varying vec3 vLocal; varying vec3 vSize; varying vec3 vN; varying vec3 vInfo; varying vec3 vWorld; varying float vBase;\n' +
       s.vertexShader.replace('#include <begin_vertex>', merged ? `#include <begin_vertex>
@@ -127,7 +128,7 @@ export function facadeMaterial(merged = false): MeshToonMaterial {
       vWorld = (modelMatrix * vec4(position, 1.0)).xyz;` : `#include <begin_vertex>
       vLocal = position * aSize; vSize = aSize; vN = normal; vInfo = aInfo; vBase = instanceMatrix[3][1] - aSize.y * 0.5;
       vWorld = (modelMatrix * instanceMatrix * vec4(position, 1.0)).xyz;`);
-    s.fragmentShader = 'uniform float uNight; uniform float uTime; uniform float uRain; varying vec3 vLocal; varying vec3 vSize; varying vec3 vN; varying vec3 vInfo; varying vec3 vWorld; varying float vBase;\n' + GLSL_PALETTE + NOISE + RIPPLES + PULSE + ROOM +
+    s.fragmentShader = 'uniform float uNight; uniform float uTime; uniform float uRain; varying vec3 vLocal; varying vec3 vSize; varying vec3 vN; varying vec3 vInfo; varying vec3 vWorld; varying float vBase;\n' + GLSL_PALETTE + GLSL_SURFACES + NOISE + RIPPLES + PULSE + ROOM +
       s.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
       {
         int style = int(vInfo.x + 0.5);
@@ -137,7 +138,8 @@ export function facadeMaterial(merged = false): MeshToonMaterial {
         bool floodlit = (form & 4) != 0;
         bool homeFront = (form & 8) != 0;      // windows down to the ground, no shops
         bool bare = (form & 16) != 0;          // a party wall without windows
-        vec3 base = diffuseColor.rgb;
+        // (pulled a little towards grey: masonry and paint are never pure)
+        vec3 base = mix(vec3(dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722))), diffuseColor.rgb, 0.82);
         vec4 dw = districtW(vWorld.xz);
         vec3 V = normalize(vWorld - cameraPosition);
         vec3 glow = vec3(0.0);
@@ -146,10 +148,14 @@ export function facadeMaterial(merged = false): MeshToonMaterial {
           // puddles that hold the sky, and a plain stone coping
           vec2 q = vLocal.xz;
           vec3 roof = base * 0.22 + mix(vec3(0.085, 0.07, 0.075), vec3(0.07, 0.08, 0.1), h21(vec2(seed, 61.0)));
-          roof *= 0.75 + 0.5 * vnoise(q * 0.22 + seed * 31.0);
+          roof *= 0.82 + 0.36 * vnoise(q * 0.22 + seed * 31.0);
+          int deck = h21(vec2(seed, 67.0)) < 0.6 ? 13 : 4;
+          float deckSpan = deck == 13 ? 2.4 : 5.0;
+          roof *= surfColour(deck, q, deckSpan);
+          vec3 lie = surfRelief(deck, q, deckSpan);
+          normal = normalize(normal + (viewMatrix * vec4(lie.x, 0.0, lie.y, 0.0)).xyz * 0.8);
           float seen = 1.0 - smoothstep(0.25, 0.9, max(fwidth(q.x), fwidth(q.y)) * 0.6);
           roof *= 1.0 - 0.3 * max(band(fract(q.x / 3.0), 0.0, 0.025), band(fract(q.y / 5.0), 0.0, 0.018)) * seen;
-          roof += (h21(floor(q * 5.0)) - 0.5) * 0.035 * (1.0 - smoothstep(0.2, 0.6, fwidth(q.x * 5.0)));
           float edge = shape > 0 ? vSize.x * 0.46 - length(q) : min(vSize.x * 0.5 - abs(q.x), vSize.z * 0.5 - abs(q.y));
           if (edge > 1.6) {
             vec2 cid = floor(q / 3.6), cf = fract(q / 3.6) - 0.5;
@@ -219,6 +225,7 @@ export function facadeMaterial(merged = false): MeshToonMaterial {
           if (vBase > 0.5) first = 0.4;
           cell.x *= 0.9 + 0.22 * h21(vec2(seed, 7.0));
           bool curtainWall = style == 0 || style == 9 || style == 12 || style == 14;
+          bool curtainLike = style == 0 || style == 9 || style == 14;
           bool homes = style == 1 || style == 2 || style == 3 || style == 7 || style == 15;
 
           // centre the window columns on each wall
@@ -231,25 +238,29 @@ export function facadeMaterial(merged = false): MeshToonMaterial {
           if (style == 11 || bare || width < cell.x * 0.85) inside = 0.0;
           if (style == 15) inside *= step(mod(id.x, 4.0), 2.5);   // a blind pier after every third window
 
-          // painted wall: broad washes of colour and long upright brush strokes
-          vec3 wall = base * (0.8 + 0.36 * vnoise(vec2(u, h) * 0.17 + seed * 53.0));
-          wall = mix(wall, wall * vec3(1.12, 0.96, 0.92), vnoise(vec2(u, h) * 0.055 + seed * 17.0));
-          wall *= 0.9 + 0.2 * vnoise(vec2(u * 1.9, h * 0.16) + seed * 29.0);
-          vec3 trim = mix(vec3(0.4, 0.32, 0.24), vec3(0.4, 0.39, 0.37), h21(vec2(seed, 3.0)));
+          // what the wall is built of, and how big one repeat of it is
+          bool other = h21(vec2(seed, 23.0)) < 0.5;
+          int stuff = 5; float span = 3.2;
+          if (style == 1 || style == 12) { stuff = 2; span = 2.1; }
+          else if (style == 2 || style == 15 || style == 10) { stuff = other ? 0 : 1; span = other ? 1.35 : 1.8; }
+          else if (style == 3 || style == 8) { stuff = 1; span = 1.8; }
+          else if (style == 4 || style == 13) { stuff = 3; span = 2.3; }
+          else if (style == 6 || style == 11 || curtainLike) { stuff = 4; span = 4.0; }
+          if (style == 8 && other) { stuff = 12; span = 2.4; }
+          vec2 st = vec2(u, h);
+          vec3 wall = base * surfColour(stuff, st, span);
+          // weathering: broad stains, and soot washed down in streaks from the cornice
+          wall *= 0.9 + 0.2 * vnoise(st * 0.17 + seed * 53.0);
+          wall *= 1.0 - 0.2 * smoothstep(0.55, 0.85, vnoise(vec2(u * 2.1, h * 0.12) + seed * 29.0)) * smoothstep(vSize.y - 16.0, vSize.y, h);
+          vec3 grain = surfColour(4, st, 2.0);
+          vec3 trim = mix(vec3(0.36, 0.3, 0.24), vec3(0.36, 0.35, 0.33), h21(vec2(seed, 3.0))) * grain;
           vec3 frameCol = h21(vec2(seed, 11.0)) < 0.5 ? vec3(0.34, 0.3, 0.26) : h21(vec2(seed, 12.0)) < 0.5 ? vec3(0.035, 0.028, 0.035) : vec3(0.03, 0.07, 0.065);
+          vec3 relief = surfRelief(stuff, st, span);
 
           float fine = 1.0 - smoothstep(0.22, 0.6, max(fwidth(g.x), fwidth(g.y)));
-          if (style == 2 || style == 3 || style == 10 || style == 15) {
-            float row = floor(h / 0.3);
-            float mortar = max(band(fract(h / 0.3), 0.0, 0.14), band(fract(u / 0.62 + row * 0.5), 0.0, 0.06));
-            float near = 1.0 - smoothstep(0.2, 0.6, fwidth(h / 0.3));
-            wall *= 1.0 + (h21(vec2(floor(u / 0.62 + row * 0.5), row)) - 0.5) * 0.36 * near;
-            wall = mix(wall, wall * 1.55 + 0.02, mortar * near * 0.6);
-          }
           if (style == 1) wall *= 1.0 - 0.14 * band(fract(h / 3.3), 0.0, 0.03) * fine;
           if ((style == 1 || style == 3) && h < first + 3.2) wall *= 1.0 - 0.3 * band(fract(h / 0.55), 0.0, 0.1) * fine;
           if (style == 7) wall *= 1.0 - 0.1 * band(fract(h / 0.24), 0.0, 0.18) * (1.0 - smoothstep(0.2, 0.6, fwidth(h / 0.24)));
-          if (style == 8) wall *= 0.84 + 0.16 * step(0.5, fract(u * 1.6)) * (1.0 - smoothstep(0.2, 0.6, fwidth(u * 1.6)));
           if (style == 11) wall *= (1.0 - 0.35 * band(fract(h / 2.0), 0.0, 0.08)) * (0.9 + 0.2 * step(0.5, fract(u / 1.2)));
           if (style == 6) wall *= 1.0 - 0.16 * band(fract(u / 1.6), 0.0, 0.03) * fine;
           if (style == 13) wall = mix(wall, wall * 1.5 + 0.04, max(band(f.x, 0.0, 0.07), band(f.y, 0.0, 0.07)) * inside);
@@ -263,10 +274,6 @@ export function facadeMaterial(merged = false): MeshToonMaterial {
             wall = mix(wall, trim * 0.8, quoin * fine * step(0.5, h21(vec2(seed, 19.0))));
           }
 
-          // graphic light: one broad slanting shape of shade across each wall
-          float cut = vSize.y * (0.12 + 0.55 * h21(vec2(seed, face + 1.0))) + (u - width * 0.5) * (h21(vec2(seed, face + 2.0)) - 0.5) * 3.2;
-          float above = shape == 1 ? smoothstep(-25.0, 25.0, h - cut) : smoothstep(-1.2, 1.2, h - cut);
-          wall *= mix(0.8, 1.06, above);
           // rain: the stone darkens and thin runs of water catch the sky as they slide down
           wall *= 1.0 - 0.14 * uRain;
           float nearWall = uRain * (1.0 - smoothstep(20.0, 55.0, distance(cameraPosition, vWorld)));
@@ -391,6 +398,8 @@ export function facadeMaterial(merged = false): MeshToonMaterial {
 
           vec3 col = mix(wall, pane, glass);
           glow += paneGlow * glass;
+          float bump = (1.0 - glass) * (1.0 - smoothstep(30.0, 90.0, distance(cameraPosition, vWorld)));
+          normal = normalize(normal + (viewMatrix * vec4(T * relief.x + vec3(0.0, relief.y, 0.0), 0.0)).xyz * bump);
           // light spilling onto the stone around a lit window
           if (lit > 0.5 && inside > 0.5 && !curtainWall) {
             vec2 out2 = max(max(win.xz - f, f - win.yw), vec2(0.0)) * cell;
@@ -515,10 +524,10 @@ export const enum Surface { Pavement, Road, Highway, Lawn, Path, Plaza, Stone, B
 export function cityGroundMaterial(layer: number): MeshToonMaterial {
   const m = new MeshToonMaterial({ gradientMap: worldGradient(), polygonOffset: layer > 0, polygonOffsetFactor: -layer, polygonOffsetUnits: -layer * 4 });
   m.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, worldUniforms);
+    Object.assign(s.uniforms, worldUniforms, surfaceUniforms);
     s.vertexShader = 'attribute vec4 aSurf; attribute vec4 aRoad; attribute vec2 aEnds; varying vec3 vW; varying vec4 vSurf; varying vec4 vRoad; varying vec2 vEnds;\n' + s.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
       vW = (modelMatrix * vec4(position, 1.0)).xyz; vSurf = aSurf; vRoad = aRoad; vEnds = aEnds;`);
-    s.fragmentShader = 'uniform float uNight; uniform float uTime; uniform float uRain; varying vec3 vW; varying vec4 vSurf; varying vec4 vRoad; varying vec2 vEnds;\n' + GLSL_PALETTE + NOISE + RIPPLES + s.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+    s.fragmentShader = 'uniform float uNight; uniform float uTime; uniform float uRain; varying vec3 vW; varying vec4 vSurf; varying vec4 vRoad; varying vec2 vEnds;\n' + GLSL_PALETTE + GLSL_SURFACES + NOISE + RIPPLES + s.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
       {
         int kind = int(vSurf.x + 0.5);
         vec2 p = vW.xz;
@@ -527,19 +536,27 @@ export function cityGroundMaterial(layer: number): MeshToonMaterial {
         float mottle = vnoise(p * 0.33) * 0.65 + vnoise(p * 2.3) * 0.35 * detail;
         vec3 col;
         float lampPool = 0.0, wet = 0.0;
+        // the scanned material underfoot: which, how far one repeat reaches, where on it
+        int stuff = -1;
+        float span = 3.0;
+        vec2 st = p;
         if (kind == 0) {
-          // pavement slabs with tight dark joints and the odd patched one
-          vec2 g = p / 1.6;
-          float joint = max(band(fract(g.x), 0.0, 0.025), band(fract(g.y), 0.0, 0.025)) * detail;
-          col = vec3(0.3, 0.285, 0.265) * (0.82 + 0.32 * mottle) * (1.0 + (h21(floor(g)) - 0.5) * 0.22 * detail) * (1.0 - 0.45 * joint);
-          col *= 1.0 - 0.35 * step(0.965, h21(floor(p * 2.7))) * detail;
+          // poured flags, some of them relaid, with old gum trodden into them
+          stuff = 6; span = 3.2;
+          col = vec3(0.27, 0.262, 0.25) * surfColour(stuff, st, span) * (0.86 + 0.26 * mottle);
+          col *= 1.0 + (h21(floor(p / 1.6)) - 0.5) * 0.16 * detail;
+          vec2 gum = fract(p * 1.7) - vec2(h21(floor(p * 1.7)), h21(floor(p * 1.7) + 5.0));
+          col *= 1.0 - 0.35 * (1.0 - smoothstep(0.03, 0.05, length(gum))) * step(0.8, h21(floor(p * 1.7) + 9.0)) * detail;
           wet = 0.55;
         } else if (kind == 1 || kind == 2 || kind == 12) {
           float along = vRoad.x, across = vRoad.y, len = vRoad.z, halfW = vRoad.w, a = abs(across);
           int lanes = int(vSurf.y + 0.5), flags = int(vSurf.z + 0.5);
           float park = vSurf.w;
-          col = vec3(0.032, 0.032, 0.042) * (0.75 + 0.55 * mottle);
-          col *= 1.0 + (h21(floor(p * 9.0)) - 0.5) * 0.22 * detail;
+          // old asphalt, cracked in places
+          float old_ = smoothstep(0.55, 0.72, vnoise(p * 0.06 + 3.0));
+          stuff = old_ > 0.5 ? 8 : 7; span = old_ > 0.5 ? 5.0 : 2.6;
+          vec3 tar = mix(surfColour(7, st, 2.6), surfColour(8, st, 5.0), old_);
+          col = vec3(0.045, 0.044, 0.045) * tar * (0.8 + 0.42 * mottle);
           // worn wheel tracks and tar repairs
           if (kind != 12) col *= 1.0 - 0.16 * band(abs(fract((across + halfW) / 3.3) - 0.5), 0.17, 0.3);
           col *= 1.0 - 0.3 * step(0.93, h21(kind == 12 ? floor(p / vec2(3.0, 1.7)) + 31.0 : floor(vec2(along / 3.0, across / 1.7) + 31.0))) * detail;
@@ -589,8 +606,10 @@ export function cityGroundMaterial(layer: number): MeshToonMaterial {
             open = step(0.0, end);
           }
           float worn = 0.55 + 0.45 * smoothstep(0.2, 0.6, vnoise(p * 0.9));
-          col = mix(col, vec3(0.55, 0.55, 0.56), line * worn * thin);
-          col = mix(col, vec3(0.62, 0.42, 0.06), yellow * worn * thin);
+          // (paint follows the grain of the stones under it)
+          vec3 chip = mix(vec3(1.0), tar, 0.45);
+          col = mix(col, vec3(0.5, 0.5, 0.49) * chip, line * worn * thin);
+          col = mix(col, vec3(0.55, 0.37, 0.055) * chip, yellow * worn * thin);
           // the gutter and the pale granite kerb
           if (!surveyed && kind != 12) {
             col *= 1.0 - 0.3 * band(a, halfW - 0.65, halfW - 0.25) * open;
@@ -606,42 +625,51 @@ export function cityGroundMaterial(layer: number): MeshToonMaterial {
           // grass: mown stripes on lawns and fields, rough tufts under trees
           col = vec3(0.07, 0.14, 0.045) * (0.7 + 0.65 * vnoise(p * 0.12) + 0.2 * vnoise(p * 1.7) * detail);
           col = mix(col, vec3(0.12, 0.13, 0.035), smoothstep(0.55, 0.8, vnoise(p * 0.035 + 7.0)));
+          stuff = 10; span = 2.8;
+          col *= surfColour(stuff, st, span);
           if (kind == 3) col *= 1.0 + 0.1 * step(0.5, fract((p.x + p.y * 0.3) / 7.0));
           if (kind == 8) col *= vec3(0.66, 0.7, 0.62) + 0.5 * step(0.6, h21(floor(p * 1.3))) * detail * vec3(0.5, 0.35, 0.2);
           if (kind == 10) col *= 1.15 + 0.12 * step(0.5, fract(p.x / 4.0));
-          col *= 1.0 + (h21(floor(p * 7.0)) - 0.5) * 0.35 * detail;
           wet = 0.15;
         } else if (kind == 4) {
-          col = vec3(0.2, 0.17, 0.13) * (0.8 + 0.35 * mottle) * (1.0 + (h21(floor(p * 5.0)) - 0.5) * 0.25 * detail);
+          stuff = 15; span = 2.5;
+          col = vec3(0.2, 0.17, 0.13) * surfColour(stuff, st, span) * (0.82 + 0.32 * mottle);
           wet = 0.5;
         } else if (kind == 5) {
-          // granite setts in staggered courses
-          vec2 g = p / vec2(1.2, 0.6);
-          g.x += 0.5 * mod(floor(g.y), 2.0);
-          vec2 f = abs(fract(g) - 0.5);
-          float joint = max(step(0.47, f.x), step(0.45, f.y)) * detail;
-          col = vec3(0.21, 0.2, 0.215) * (0.85 + 0.28 * mottle) * (1.0 + (h21(floor(g)) - 0.5) * 0.35 * detail) * (1.0 - 0.45 * joint);
+          // granite pavers
+          stuff = 9; span = 3.6;
+          col = vec3(0.2, 0.192, 0.195) * surfColour(stuff, st, span) * (0.84 + 0.3 * mottle);
           wet = 0.85;
         } else if (kind == 6) {
-          vec2 g = vec2((p.x + p.y) / 1.8, vW.y / 0.55);
-          g.x += 0.5 * mod(floor(g.y), 2.0);
-          col = vec3(0.19, 0.165, 0.15) * (0.75 + 0.5 * h21(floor(g))) * (1.0 - 0.35 * max(band(fract(g.x), 0.0, 0.03), band(fract(g.y), 0.0, 0.08)));
+          stuff = 2; span = 2.6;
+          st = vec2(p.x + p.y, vW.y);
+          col = vec3(0.19, 0.165, 0.15) * surfColour(stuff, st, span) * (0.85 + 0.3 * mottle);
           col *= mix(0.45, 1.0, smoothstep(-3.2, -1.6, vW.y));
         } else if (kind == 7) {
-          vec2 g = vec2(p.x / 0.3, p.y / 3.0 + h21(vec2(floor(p.x / 0.3), 3.0)));
-          col = vec3(0.21, 0.14, 0.09) * (0.75 + 0.5 * h21(floor(g))) * (1.0 - 0.6 * max(step(0.43, abs(fract(g.x) - 0.5)), band(fract(g.y), 0.0, 0.012)) * detail);
+          stuff = 14; span = 2.4;
+          st = p.yx;
+          col = vec3(0.21, 0.145, 0.095) * surfColour(stuff, st, span) * (0.85 + 0.3 * mottle);
           wet = 0.5;
         } else if (kind == 9) {
-          col = vec3(0.36, 0.29, 0.18) * (0.82 + 0.3 * mottle);
+          stuff = 15; span = 1.6;
+          col = vec3(0.36, 0.29, 0.18) * mix(vec3(1.0), surfColour(stuff, st, span), 0.6) * (0.82 + 0.3 * mottle);
         } else {
+          stuff = 4; span = 4.0;
           // bedrock with its glacial grooves
-          col = vec3(0.14, 0.135, 0.14) * (0.65 + 0.7 * vnoise(p * vec2(0.5, 0.17))) * (1.0 - 0.3 * band(fract(p.x * 0.8 + vnoise(p * 0.2) * 3.0), 0.0, 0.08) * detail);
+          col = vec3(0.14, 0.135, 0.14) * surfColour(stuff, st, span) * (0.65 + 0.7 * vnoise(p * vec2(0.5, 0.17))) * (1.0 - 0.3 * band(fract(p.x * 0.8 + vnoise(p * 0.2) * 3.0), 0.0, 0.08) * detail);
         }
 
         // rain: a film of water and puddles that hold the sky and the windows
         float pool = vnoise(p * 0.11) * 0.7 + vnoise(p * 0.47 + 9.0) * 0.3;
         float puddle = smoothstep(0.54 - 0.12 * uRain, 0.68 - 0.1 * uRain, pool) * wet * (0.06 + 0.94 * uRain) * (1.0 - SNOW);
         col *= (1.0 - 0.55 * puddle) * (1.0 - 0.16 * uRain);
+        // relief under the light (standing water lies flat over it)
+        if (stuff >= 0) {
+          vec3 lie = surfRelief(stuff, st, span);
+          if (kind == 7) lie.xy = lie.yx;
+          vec3 lean = kind == 6 ? vec3(0.0) : vec3(lie.x, 0.0, lie.y);
+          normal = normalize(normal + (viewMatrix * vec4(lean, 0.0)).xyz * (1.0 - puddle) * (1.0 - smoothstep(20.0, 60.0, reach)));
+        }
         if (SNOW > 0.01) col = mix(col, ${SNOW_COL} * (0.8 + 0.3 * mottle), SNOW * (kind == 1 ? 0.55 : 0.9) * step(-0.5, vW.y));
         diffuseColor.rgb = col;
         vec3 V = normalize(vW - cameraPosition);
@@ -748,12 +776,18 @@ export function waterMaterial(riverHalf: number, halfZ: number, pitch: number): 
  * with `aGlow` shine on their own; things near the ground are lit by the street
  * lamps, and a thin moonlit edge keeps silhouettes apart.
  */
-export function partMaterial(): MeshToonMaterial {
-  const m = new MeshToonMaterial({ vertexColors: true, gradientMap: worldGradient() });
+export function partMaterial(foliage = false): MeshToonMaterial {
+  const m = new MeshToonMaterial({ vertexColors: true, gradientMap: worldGradient(), side: foliage ? DoubleSide : FrontSide });
   m.onBeforeCompile = (s) => {
-    s.vertexShader = 'attribute float aGlow; varying float vBark; varying vec3 vGlow; varying vec3 vPart; varying vec3 vOwn; varying vec3 vOwnN;\n' + s.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+    s.vertexShader = 'attribute float aGlow; attribute vec2 aLeaf; varying vec2 vLeaf; varying float vCrown; varying vec3 vAcross; varying vec3 vUp; varying float vGloss; varying float vBark; varying vec3 vGlow; varying vec3 vPart; varying vec3 vOwn; varying vec3 vOwnN;\n' + s.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
       vGlow = color * max(aGlow, 0.0);
-      vBark = step(aGlow, -0.5);
+      // (-0.4: leaves; aLeaf is their place on the leaf picture, x < 0 the solid heart of a crown)
+      vCrown = step(abs(aGlow + 0.4), 0.05);
+      vLeaf = aLeaf;
+      // (-1: bark, its own colour and a little light of its own; -2: just its own colour)
+      vBark = step(abs(aGlow + 1.0), 0.1);
+      // (-0.1: vehicle paint; -0.25: glass and polished metal)
+      vGloss = aGlow < -0.2 && aGlow > -0.3 ? 2.0 : aGlow < -0.05 && aGlow > -0.2 ? 1.0 : 0.0;
       // the surface is painted in the thing's own space, so it travels with it
       vOwn = position;
       vOwnN = normal;
@@ -761,37 +795,54 @@ export function partMaterial(): MeshToonMaterial {
       #ifdef USE_INSTANCING
         partW = instanceMatrix * partW;
       #endif
-      vPart = (modelMatrix * partW).xyz;`).replace('#include <color_vertex>', `#include <color_vertex>
+      vPart = (modelMatrix * partW).xyz;
+      // the way the grain runs, in view space
+      vec3 across = abs(normal.x) > abs(normal.z) ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0);
+      vec3 upright = vec3(0.0, 1.0, 0.0);
+      #ifdef USE_INSTANCING
+        across = mat3(instanceMatrix) * across;
+        upright = mat3(instanceMatrix) * upright;
+      #endif
+      vAcross = normalize(mat3(viewMatrix) * mat3(modelMatrix) * across);
+      vUp = normalize(mat3(viewMatrix) * mat3(modelMatrix) * upright);`).replace('#include <color_vertex>', `#include <color_vertex>
       // (a bough keeps its own colour on a tinted tree)
       #if defined(USE_INSTANCING_COLOR) && defined(USE_COLOR)
         if (aGlow < -0.5) vColor.rgb = color.rgb;
       #endif`);
-    Object.assign(s.uniforms, worldUniforms);
-    s.fragmentShader = GLSL_SKY + `uniform float uRain; varying float vBark; varying vec3 vGlow; varying vec3 vPart; varying vec3 vOwn; varying vec3 vOwnN;
-    float pHash(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
-    float pNoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
-      return mix(mix(pHash(i), pHash(i + vec2(1.0, 0.0)), f.x), mix(pHash(i + vec2(0.0, 1.0)), pHash(i + vec2(1.0, 1.0)), f.x), f.y); }
+    Object.assign(s.uniforms, worldUniforms, surfaceUniforms);
+    s.fragmentShader = GLSL_SKY + GLSL_SURFACES + `uniform float uRain; varying vec2 vLeaf; varying float vCrown; varying vec3 vAcross; varying vec3 vUp; varying float vGloss; varying float vBark; varying vec3 vGlow; varying vec3 vPart; varying vec3 vOwn; varying vec3 vOwnN;
     ` + s.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
       totalEmissiveRadiance += diffuseColor.rgb * 0.2 * vBark;
       {
         if (dot(vGlow, vGlow) < 0.0001) {
-          // brushed-on texture: mottled paint, speckle, weathering towards the foot, and
-          // printed hatching on the faces turned from the sky
+          // the grain of what it is made of, and grime towards the foot
           vec3 an = abs(vOwnN);
           vec2 st = an.y > max(an.x, an.z) ? vOwn.xz : an.x > an.z ? vOwn.zy : vOwn.xy;
-          float near = 1.0 - smoothstep(0.02, 0.09, fwidth(st.x) + fwidth(st.y));
-          float mottle = pNoise(st * 2.3) * 0.6 + pNoise(st * 6.0 + 7.0) * 0.4;
-          diffuseColor.rgb *= 0.86 + 0.28 * mottle;
-          diffuseColor.rgb *= 1.0 + (step(0.9, pHash(floor(st * 26.0))) - step(0.92, pHash(floor(st * 26.0) + 3.0))) * 0.16 * near;
-          diffuseColor.rgb *= 1.0 - 0.14 * smoothstep(0.55, 0.0, vOwn.y) * step(an.y, 0.5) * step(0.0, vOwn.y);
-          float away = 1.0 - smoothstep(-0.1, 0.35, dot(normalize(vOwnN), normalize(vec3(0.5, 0.75, 0.3))));
-          float line = step(0.62, fract((st.x + st.y) * 11.0));
-          diffuseColor.rgb *= 1.0 - 0.2 * away * line * near;
+          if (vCrown > 0.5) {
+            vec2 at = vLeaf.x < -0.5 ? st / 0.8 : vLeaf;
+            diffuseColor.rgb *= surfColour(16, at, 1.0);
+            #ifdef FOLIAGE
+              // (a leaf seen from behind is lit like its face)
+              if (!gl_FrontFacing) normal = -normal;
+              // (the picture thins as it shrinks, so ask less of it from far off)
+              float shrink = clamp(length(fwidth(at)) * 40.0, 0.0, 1.0);
+              if (vLeaf.x > -0.5 && texture(uRelief, vec3(at, 16.0)).b < mix(0.5, 0.22, shrink)) discard;
+              // light comes through a leaf
+              totalEmissiveRadiance += diffuseColor.rgb * vec3(0.5, 0.62, 0.2) * 0.16 * (1.0 - NIGHT) * gSun;
+            #endif
+          } else if (vBark > 0.5) {
+            diffuseColor.rgb *= surfColour(11, st, 1.1);
+            vec3 lie = surfRelief(11, st, 1.1);
+            normal = normalize(normal + vAcross * lie.x + vUp * lie.y);
+          } else if (vGloss < 0.5) {
+            diffuseColor.rgb *= mix(vec3(1.0), surfColour(4, st, 1.7), 0.4);
+            diffuseColor.rgb *= 1.0 - 0.14 * smoothstep(0.55, 0.0, vOwn.y) * step(an.y, 0.5) * step(0.0, vOwn.y);
+          }
         }
         // lamps and lit panes are dim by day; snow settles on whatever faces the sky
         totalEmissiveRadiance += vGlow * mix(0.22, 1.0, NIGHT);
         float upward = dot(normal, normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz));
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.62, 0.68, 0.8), SNOW * smoothstep(0.55, 0.85, upward) * step(length(vGlow), 0.01));
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.62, 0.68, 0.8), SNOW * smoothstep(0.55, 0.85, upward) * step(length(vGlow), 0.01) * (1.0 - 0.55 * vCrown));
         #ifdef USE_FOG
           float rim = pow(1.0 - clamp(abs(dot(normal, normalize(vViewPosition))), 0.0, 1.0), 3.0);
           totalEmissiveRadiance += diffuseColor.rgb * streetColor(districtW(vFogWorld.xz)) * 0.55 * exp(-max(vPart.y, 0.0) / 5.0) * NIGHT;
@@ -799,10 +850,22 @@ export function partMaterial(): MeshToonMaterial {
           float sky = max(dot(normal, normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz)), 0.0);
           totalEmissiveRadiance += vec3(0.028, 0.042, 0.085) * rim * (1.0 + 1.6 * uRain) * NIGHT;
           totalEmissiveRadiance += vec3(0.02, 0.028, 0.05) * pow(sky, 3.0) * uRain;
+          // paint and glass hold the sky and the city in them, and flash where they throw the sun
+          if (vGloss > 0.5) {
+            vec3 Vw = normalize(vPart - cameraPosition);
+            vec3 Nw = inverseTransformDirection(normal, viewMatrix);
+            vec3 Rw = reflect(Vw, Nw);
+            float fres = 0.04 + 0.96 * pow(1.0 - clamp(dot(-Vw, Nw), 0.0, 1.0), 5.0);
+            vec3 mirrored = envCity(Rw, vPart.xz);
+            mirrored = mix(vec3(dot(mirrored, vec3(0.2126, 0.7152, 0.0722))), mirrored, 0.6);
+            totalEmissiveRadiance += mirrored * (vGloss > 1.5 ? 0.07 + 0.6 * fres : 0.03 + 0.4 * fres);
+            totalEmissiveRadiance += SUNCOL * pow(max(dot(Rw, SUNDIR), 0.0), 160.0) * 0.9 * gSun * (1.0 - OVERCAST);
+          }
         #endif
       }`);
     shaded(s, 'vPart + vec3(0.0, 0.6, 0.0)');
   };
-  m.customProgramCacheKey = () => 'parts';
+  if (foliage) m.defines = { ...m.defines, FOLIAGE: '' };
+  m.customProgramCacheKey = () => (foliage ? 'parts-foliage' : 'parts');
   return m;
 }

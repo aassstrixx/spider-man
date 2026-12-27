@@ -16,7 +16,8 @@ from common import export, mesh, reset, rounded, smooth, tag  # noqa: E402
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
 
-BODY, GLASS, TYRE, HUB, TRIM, CHROME = 'b_ffffff', 'p_1a2450', 'p_14121c', 'p_c2cade', 'p_1c1a2a', 'p_d4dcec'
+# b: the car's own paint; s: glass and polished metal; p: matte; g<n>: lamps
+BODY, GLASS, TYRE, HUB, TRIM, CHROME = 'b_ffffff', 's_10161c', 'p_121214', 's_b4b8be', 'p_1a1a1c', 's_c8ccd2'
 HEAD, TAIL = 'g6_fff2c8', 'g5_ff2038'
 
 

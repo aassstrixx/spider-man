@@ -197,7 +197,7 @@ def smooth(ob, angle=38.0):
     return ob
 
 
-def export(path, normals=False):
+def export(path, normals=False, uvs=False):
     join_all = [ob for ob in bpy.context.scene.collection.objects if 'smooth' in ob]
     for ob in join_all:
         bpy.context.view_layer.objects.active = ob
@@ -207,5 +207,5 @@ def export(path, normals=False):
     join()
     bpy.ops.export_scene.gltf(
         filepath=path, export_format='GLB', export_apply=True, export_yup=True,
-        export_texcoords=False, export_normals=normals, export_materials='EXPORT',
+        export_texcoords=uvs, export_normals=normals, export_materials='EXPORT',
         export_cameras=False, export_lights=False)

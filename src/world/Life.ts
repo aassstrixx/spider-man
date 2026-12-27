@@ -1,10 +1,11 @@
-// The living city round the player: people at their spots. (Walkers, traffic
-// and boats follow the real streets and water; see city/street life.)
+// The living city round the player: people at their spots (cafés, carts, the
+// red steps), people on foot (walkers.ts) and the traffic (traffic.ts).
 import type { Grapple } from '../traversal/Grapple';
 import type { Scene, Vector3 } from 'three';
 import type { City, Spot } from './layout';
 import { Crowd, lookFor, newPose, pose, type Look, type Mood } from './people';
 import { Traffic } from './traffic';
+import { Walkers } from './walkers';
 import { clamp } from '../core/math';
 
 export type CitySound = 'honk' | 'bus' | 'siren' | 'horn' | 'bighorn' | 'pigeons' | 'gasp';
@@ -15,7 +16,7 @@ export interface Soundscape {
   events: { type: CitySound; level: number; x: number; z: number }[];
 }
 
-const CAPACITY = 320;
+const CAPACITY = 420;
 
 export class Life {
   private crowd: Crowd;
@@ -30,6 +31,7 @@ export class Life {
   panic: Vector3 | null = null;
   readonly sound: Soundscape = { traffic: 0, crowd: 0, water: 0, park: 0, music: 0, instrument: 'guitar', events: [] };
   readonly traffic = new Traffic();
+  readonly walkers = new Walkers(CAPACITY - 90);
 
   hook(grapple: Grapple) { this.traffic.hook(grapple); }
 
@@ -39,6 +41,7 @@ export class Life {
 
   setDensity(k: number) {
     this.count = Math.round(CAPACITY * k);
+    this.walkers.capacity = Math.round((CAPACITY - 90) * k);
     this.traffic.setDensity(k);
   }
 
@@ -55,17 +58,26 @@ export class Life {
       this.scan = 0.5;
       this.near = this.city.spots.filter((s) => Math.abs(s.x - focus.x) < 110 && Math.abs(s.z - focus.z) < 110);
     }
+    this.walkers.update(dt, focus, this.panic);
+    this.traffic.walkers = this.walkers.onRoad;
     this.crowd.begin();
-    for (const s of this.near.slice(0, this.count)) {
+    for (const w of this.walkers.list) this.crowd.draw(w.x, 0, w.z, w.yaw, w.look, pose(this.pose, w.mood, w.t, w.up));
+    for (const s of this.near.slice(0, Math.max(0, this.count - this.walkers.list.length))) {
       let look = this.looks.get(s);
       if (!look) this.looks.set(s, (look = lookFor(1000 + this.made++)));
       const mood: Mood = s.act === 'stroll' ? 'walk' : s.act;
+      pose(this.pose, mood, this.clock + Math.abs(s.x * 3.1 + s.z * 7.3) % 40);
+      // heads turn after whoever swings past
       const d = Math.hypot(s.x - focus.x, s.z - focus.z);
-      pose(this.pose, mood, this.clock + (this.made % 97) * 1.37, clamp(Math.atan2(focus.y - 1.5, Math.max(d, 2)), -0.2, 1.3) * 0);
+      if (focus.y > 4 && d < 34) {
+        const to = Math.atan2(focus.x - s.x, focus.z - s.z) - s.yaw;
+        this.pose.headYaw = clamp(Math.atan2(Math.sin(to), Math.cos(to)), -1.2, 1.2);
+        this.pose.headPitch = -clamp(Math.atan2(focus.y - 1.3, Math.max(d, 2)), 0, 0.9);
+      }
       this.crowd.draw(s.x, s.y, s.z, s.yaw, look, this.pose);
     }
     this.crowd.end();
     this.sound.traffic = Math.max(0, 1 - focus.y / 90);
-    this.sound.crowd = Math.min(1, this.near.length / 40) * Math.max(0, 1 - focus.y / 90);
+    this.sound.crowd = Math.min(1, (this.near.length + this.walkers.list.length) / 90) * Math.max(0, 1 - focus.y / 90);
   }
 }
