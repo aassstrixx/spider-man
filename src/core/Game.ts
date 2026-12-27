@@ -163,10 +163,9 @@ export class Game {
     this.applyQuality(s.quality);
     const print = s.comic === 'off' ? 0 : s.comic === 'light' ? 0.55 : 1;
     this.post.uniforms.uComic.value = print;
-    // characters draw their own lines and dots; the screen-wide pass adds a hairline
-    // around them, so their own line is drawn thinner to match
-    comic.ink.value = print * 0.62;
-    comic.dots.value = print * 0.6;
+    // no drawn outlines or printed dots on characters either
+    comic.ink.value = 0;
+    comic.dots.value = 0;
     comic.film.value = print;
   }
 

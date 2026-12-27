@@ -116,6 +116,8 @@ export class PostPipeline {
           vec3 p = pow(col, vec3(1.0 / 2.2));
           p = mix(p, p * p * (3.0 - 2.0 * p), 0.28);
           if (uComic > 0.0) {
+            // ink lines and dot screens are switched off: they read as outlines and pixels
+            const float INK = 0.0, DOTS = 0.0;
             // one screen pixel of the drawing, whatever the resolution
             float unit = max(1.0, uRes.y / 760.0);
             vec2 px = unit / uRes;
@@ -138,15 +140,15 @@ export class PostPipeline {
             if (sky) {
               float amount = 1.0 - smoothstep(0.34, 0.72, l);
               float r = 0.3 * sqrt(amount);
-              p += vec3(0.042, 0.03, 0.055) * (1.0 - smoothstep(r - 0.1, r + 0.1, spot)) * amount * uComic;
+              p += vec3(0.042, 0.03, 0.055) * (1.0 - smoothstep(r - 0.1, r + 0.1, spot)) * amount * uComic * DOTS;
             } else {
               float shade = (1.0 - smoothstep(0.1, 0.34, l)) * fine;
               float r = 0.36 * sqrt(shade);
-              p *= 1.0 - 0.12 * (1.0 - smoothstep(r - 0.13, r + 0.13, spot)) * step(0.01, shade) * uComic;
+              p *= 1.0 - 0.12 * (1.0 - smoothstep(r - 0.13, r + 0.13, spot)) * step(0.01, shade) * uComic * DOTS;
               // hatching where the shade is deepest and close enough to draw
               float deep = (1.0 - smoothstep(0.05, 0.14, l)) * (1.0 - smoothstep(25.0, 70.0, dist));
               float stroke = abs(fract(dot(gl_FragCoord.xy, vec2(0.766, 0.643)) / (6.2 * unit)) - 0.5);
-              p *= 1.0 - 0.12 * smoothstep(0.32, 0.44, stroke) * deep * uComic;
+              p *= 1.0 - 0.12 * smoothstep(0.32, 0.44, stroke) * deep * uComic * DOTS;
             }
 
             // ink: silhouettes everywhere within reach, drawn just outside the shape so that
@@ -154,7 +156,7 @@ export class PostPipeline {
             float lx = (wl + wr - 2.0 * w0) / max(closest, 1e-7), ly = (wu + wd - 2.0 * w0) / max(closest, 1e-7);
             float ink = smoothstep(0.035, 0.11, max(lx, ly)) * (1.0 - smoothstep(170.0, 620.0, dist));
             ink = max(ink, smoothstep(0.0035, 0.011, max(abs(lx), abs(ly))) * step(max(abs(lx), abs(ly)), 0.03) * (1.0 - smoothstep(30.0, 110.0, dist)) * 0.7);
-            p = mix(p, vec3(0.11, 0.045, 0.14), ink * 0.9 * uComic);
+            p = mix(p, vec3(0.11, 0.045, 0.14), ink * 0.9 * uComic * INK);
           }
           col = pow(max(p, 0.0), vec3(2.2));
           float vig = smoothstep(1.02, 0.34, length(centre));
