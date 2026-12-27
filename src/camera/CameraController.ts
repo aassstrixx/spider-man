@@ -125,7 +125,7 @@ export class CameraController {
     const head = player.pos.clone().add(new Vector3(0, mode === 'ceiling' ? 0.6 : 1.55, 0));
     if (this.focus.distanceTo(head) > 12) this.focus.copy(head);
     // along the ground the view follows closely; up and down the arcs of a swing, more softly
-    // close on foot; in flight it stands well back, so the whole arc and his shape in it read
+    // close on foot; in flight it stands back far enough for the arc to read, and no farther
     const flying = this.combat ? 0 : mode === 'swing' ? 1 : mode === 'glide' ? 0.75 : mode === 'zip' ? 0.6
       : mode === 'air' ? smoothstep(9, 24, speed) : mode === 'wallrun' && speed > 14 ? 0.6 : 0;
     this.fly += (flying - this.fly) * damp(flying > this.fly ? 1.8 : mode === 'ground' ? 4 : 2.2, dt);
@@ -146,8 +146,8 @@ export class CameraController {
     if (mode === 'ground') want = Math.min(want, 2.85);
     if (mode === 'glide') want += 0.5;
     if (mode === 'wall' || mode === 'wallrun' || mode === 'ceiling') want = 3.1;
-    want += (7.2 + clamp((speed - 22) * 0.05, 0, 1.7) - want) * fly;
-    want -= this.fall * 0.8;
+    want += (5.1 + clamp((speed - 22) * 0.025, 0, 0.8) - want) * fly;
+    want -= this.fall * 0.5;
     if (this.combat) want = 4.6;
     this.dist += (want - this.dist) * damp(3, dt);
     // which shoulder: standing, the right one; in a turn he drifts to the far side of the frame
@@ -155,7 +155,7 @@ export class CameraController {
     const side = this.combat ? 0.35 : mode === 'ground' ? 0.8 : clamp(0.55 - 0.3 * fly - spin * (0.5 + 0.4 * fly), -0.9 - 0.6 * fly, 0.9 + 0.6 * fly);
     this.side += (side - this.side) * damp(mode === 'ground' ? 6 : 2.2, dt);
     // at the foot of an arc, bearing hard, the view sinks and opens
-    const up = (mode === 'ground' ? 0.22 : 0.3) + 0.85 * fly - (mode === 'swing' ? 0.8 * player.load : 0);
+    const up = (mode === 'ground' ? 0.22 : 0.3) + 0.55 * fly - (mode === 'swing' ? 0.6 * player.load : 0);
     this.height += (up - this.height) * damp(4, dt);
 
     const direction = (pitch: number) => new Vector3(Math.sin(this.yaw) * Math.cos(pitch), -Math.sin(pitch), Math.cos(this.yaw) * Math.cos(pitch));
