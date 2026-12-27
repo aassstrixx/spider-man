@@ -20,7 +20,7 @@ export type PropKind =
   | 'cafe' | 'stall' | 'kiosk' | 'marquee' | 'portico' | 'bollard' | 'bikerack' | 'grate' | 'fountain' | 'bandstand' | 'copse' | 'tent'
   | 'lantern' | 'globe' | 'excavator' | 'railing' | 'dumpster' | 'barrier' | 'cone' | 'meter' | 'alleyfloor' | 'bleachers' | 'crates' | 'barrels' | 'bunting'
   | 'newsbox' | 'booth' | 'clockpost' | 'orb' | 'signpost' | 'scaffold' | 'bags' | 'phone' | 'ivy' | 'dome' | 'mansard' | 'bush'
-  | 'column' | 'owl' | 'arch' | 'pediment' | 'vine';
+  | 'column' | 'owl' | 'arch' | 'pediment' | 'vine' | 'signal' | 'treepit' | 'flag';
 export interface Prop {
   kind: PropKind;
   x: number; y: number; z: number; rot: number; sx: number; sy: number; sz: number; variant: number; color?: string;

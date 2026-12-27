@@ -3,7 +3,7 @@
 // culled by distance; round the hero each chunk is dressed with its parapets,
 // furniture, cars and trees, and made solid.
 import {
-  BufferGeometry, Color, DoubleSide, Group, InstancedBufferAttribute, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial,
+  BufferGeometry, CircleGeometry, Color, DoubleSide, Group, InstancedBufferAttribute, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial,
   OctahedronGeometry, PlaneGeometry, Quaternion, Vector3, type Material, type Scene,
 } from 'three';
 import type { Physics } from '../physics/Physics';
@@ -21,6 +21,9 @@ import { composeSquare, glowMesh } from './city/boards';
 import { signage, standLegs } from './city/signage';
 import { buildSquare, inSquare } from './city/square';
 import { Detail } from './detail';
+import { streetModels } from './streetModels';
+import { signal, signalClock } from './traffic';
+import type { Signal } from './city/dress';
 import { BOUNDARY, districtAt, inPark, playEdge, type Box, type City, type Prop, type PropKind, type Spot } from './layout';
 import { cityGroundMaterial, facadeMaterial, partMaterial, waterMaterial, worldUniforms } from './materials';
 import { propStyles, signPlane } from './props';
@@ -39,6 +42,7 @@ const RANGE: Partial<Record<PropKind, number>> = {
   hydrant: 90, trash: 110, mailbox: 110, bollard: 90, grate: 80, bikerack: 100, bench: 130, cart: 160, subway: 160, busstop: 180,
   meter: 80, newsbox: 90, bags: 80, phone: 130, lamp: 260, car: 300, van: 300, tree: 420, ac: 240, vent: 200, chimney: 200,
   skylight: 200, duct: 220, bulkhead: 420, water: 800, antenna: 900, sign: 210, vsign: 230, awning: 190, stoop: 140, escape: 260,
+  signal: 230, treepit: 80, flag: 220, clockpost: 220, planter: 130, cafe: 140, barrier: 110, cone: 80, kiosk: 170,
 };
 /** roughly how far the city is drawn, by quality */
 const VIEW = { low: 1700, medium: 2800, high: 3900 };
@@ -52,6 +56,7 @@ interface Near {
   lamps: Mesh | null;
   unhook: () => void;
   cars: Parked[];
+  signals: Signal[];
 }
 interface Parked { model: VehicleName; matrix: Matrix4; color: Color; x: number; z: number }
 
@@ -81,6 +86,10 @@ export class WorldManager {
   /** whoever drives on the streets adds their cars to each frame */
   traffic: ((fleet: Fleet) => void) | null = null;
   detailRadius = 260;
+  /** what stands in for each kind of tree further off */
+  private treeFar = new Map<BufferGeometry, BufferGeometry>();
+  /** the lit lens of each signal head nearby */
+  private lenses = new InstancedMesh(new CircleGeometry(0.108, 10).rotateY(Math.PI / 2), new MeshBasicMaterial(), 640);
 
   constructor(private scene: Scene, private physics: Physics) {
     this.signMat = new MeshBasicMaterial({ map: signAtlas(), color: new Color(1.08, 1.08, 1.08), side: DoubleSide, alphaTest: 0.35 });
@@ -92,6 +101,15 @@ export class WorldManager {
     // (what a line takes hold of, on a parked car)
     this.styles.car = { geometry: vehicles.sedan.near.body, shadow: true };
     this.styles.van = { geometry: vehicles.van.near.body, shadow: true };
+    // the Blender-built trees and furniture take the place of the plain ones
+    const table = this.styles as Partial<Record<string, { geometry: BufferGeometry; shadow?: boolean; solid?: number[] }>>;
+    const shaded = new Set(['tree', 'tree1', 'tree2', 'lamp', 'signal', 'cart', 'busstop', 'kiosk', 'cafe', 'planter', 'subway', 'clockpost', 'flag', 'mailbox']);
+    for (const [name, geometry] of streetModels) table[name] = { ...table[name], geometry, shadow: shaded.has(name) };
+    table.cafe1 = table.cafe;
+    for (const name of ['tree', 'tree1', 'tree2']) this.treeFar.set(table[name]!.geometry, streetModels.get(`${name}_far`)!);
+    table.kiosk!.solid = [3.1, 2.6, 1.7, 1.3];
+    scene.add(this.lenses);
+    this.lenses.frustumCulled = false;
     this.detail = new Detail(physics, this.styles);
     this.city = {
       roofs: [], spots: [], screens: [], stops: [], doors: [],
@@ -392,6 +410,29 @@ export class WorldManager {
     }
   }
 
+  private lightSignals(focus: Vector3) {
+    const m = new Matrix4(), q = new Quaternion(), one = new Vector3(1, 1, 1), at = new Vector3(), up = new Vector3(0, 1, 0);
+    const colours = [new Color(3.2, 0.25, 0.18), new Color(3, 1.9, 0.2), new Color(0.3, 2.8, 1.3)];
+    let n = 0;
+    for (const chunk of this.near.values()) {
+      for (const s of chunk.signals) {
+        if (n + 2 > 640 || Math.abs(s.px - focus.x) > 180 || Math.abs(s.pz - focus.z) > 180) continue;
+        const state = signal(signalClock.t, s.x, s.z, s.avenue);
+        const c = Math.cos(s.yaw), sn = Math.sin(s.yaw);
+        q.setFromAxisAngle(up, s.yaw);
+        for (const [y, z] of [[4.97, 3.45], [3.39, 0.24]]) {
+          // (red on top, amber, green below)
+          m.compose(at.set(s.px + 0.165 * c + z * sn, y + (2 - state) * 0.3, s.pz - 0.165 * sn + z * c), q, one);
+          this.lenses.setMatrixAt(n, m);
+          this.lenses.setColorAt(n++, colours[state]);
+        }
+      }
+    }
+    this.lenses.count = n;
+    this.lenses.instanceMatrix.needsUpdate = true;
+    if (this.lenses.instanceColor) this.lenses.instanceColor.needsUpdate = true;
+  }
+
   /** cars are not built into their chunk: the fleet draws them all */
   private park(props: Prop[]): Parked[] {
     const up = new Vector3(0, 1, 0), q = new Quaternion(), one = new Vector3(1, 1, 1);
@@ -403,7 +444,7 @@ export class WorldManager {
   }
 
   private dress(chunk: CityChunk) {
-    const { props, spots } = dressChunk(chunk, inSquare);
+    const { props, spots, signals } = dressChunk(chunk, inSquare);
 
     const q = new Quads();
     for (const b of chunk.buildings) trim(q, b);
@@ -428,7 +469,7 @@ export class WorldManager {
     if (lamps) this.scene.add(lamps);
     const items = this.detail.add(props, street.screens.filter((s) => s.mode !== 'paint'));
     const unhook = this.grapple.scope(() => this.hook(props));
-    this.near.set(chunk, { group, trim: edges, items, spots, lamps, unhook, cars: this.park(props) });
+    this.near.set(chunk, { group, trim: edges, items, spots, lamps, unhook, cars: this.park(props), signals });
     this.city.spots.push(...spots);
   }
 
@@ -494,6 +535,10 @@ export class WorldManager {
         const mesh = o as InstancedMesh, kind = mesh.userData.kind as PropKind;
         mesh.visible = d < (RANGE[kind] ?? 300) * k;
         mesh.castShadow = d < 60 && !!this.styles[kind]?.shadow;
+        // trees in full leaf only close by
+        const which = (mesh.userData.model ??= mesh.geometry) as BufferGeometry;
+        const plain = this.treeFar.get(which);
+        if (plain) mesh.geometry = d < 70 ? which : plain;
       }
       if (n.trim) { n.trim.visible = d < 450 * k; n.trim.castShadow = d < 60; }
       if (n.lamps) n.lamps.visible = d < 120;
@@ -508,6 +553,7 @@ export class WorldManager {
     }
     this.traffic?.(this.fleet);
     this.fleet.end();
+    this.lightSignals(focus);
     for (const f of this.farTrees) {
       f.mesh.visible = !this.near.has(f.chunk) && away(focus.x, focus.z, f.x, f.z, CHUNK / 2) < 900 * k;
     }

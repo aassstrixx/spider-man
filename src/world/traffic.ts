@@ -78,6 +78,8 @@ export function along(way: Way, s: number): { x: number; z: number; dx: number; 
 // ---------------------------------------------------------------- the lights
 
 export const CYCLE = 30;
+/** the clock the lights run by */
+export const signalClock = { t: 0 };
 /**
  * The light at a junction for whoever travels mostly along the avenues (z) or
  * mostly along the cross streets (x): 0 red, 1 amber, 2 green. Offsets follow
@@ -251,6 +253,7 @@ export class Traffic {
 
   update(dt: number, focus: Vector3, hero: { pos: Vector3; grounded: boolean }) {
     this.clock += dt;
+    signalClock.t = this.clock;
     this.fresh += dt;
     // (put somewhere new: fill the streets all round at once)
     if (Math.hypot(focus.x - this.focus.x, focus.z - this.focus.z) > 150) this.fresh = 0;

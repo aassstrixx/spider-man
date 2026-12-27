@@ -751,8 +751,9 @@ export function waterMaterial(riverHalf: number, halfZ: number, pitch: number): 
 export function partMaterial(): MeshToonMaterial {
   const m = new MeshToonMaterial({ vertexColors: true, gradientMap: worldGradient() });
   m.onBeforeCompile = (s) => {
-    s.vertexShader = 'attribute float aGlow; varying vec3 vGlow; varying vec3 vPart; varying vec3 vOwn; varying vec3 vOwnN;\n' + s.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
-      vGlow = color * aGlow;
+    s.vertexShader = 'attribute float aGlow; varying float vBark; varying vec3 vGlow; varying vec3 vPart; varying vec3 vOwn; varying vec3 vOwnN;\n' + s.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+      vGlow = color * max(aGlow, 0.0);
+      vBark = step(aGlow, -0.5);
       // the surface is painted in the thing's own space, so it travels with it
       vOwn = position;
       vOwnN = normal;
@@ -760,13 +761,18 @@ export function partMaterial(): MeshToonMaterial {
       #ifdef USE_INSTANCING
         partW = instanceMatrix * partW;
       #endif
-      vPart = (modelMatrix * partW).xyz;`);
+      vPart = (modelMatrix * partW).xyz;`).replace('#include <color_vertex>', `#include <color_vertex>
+      // (a bough keeps its own colour on a tinted tree)
+      #if defined(USE_INSTANCING_COLOR) && defined(USE_COLOR)
+        if (aGlow < -0.5) vColor.rgb = color.rgb;
+      #endif`);
     Object.assign(s.uniforms, worldUniforms);
-    s.fragmentShader = GLSL_SKY + `uniform float uRain; varying vec3 vGlow; varying vec3 vPart; varying vec3 vOwn; varying vec3 vOwnN;
+    s.fragmentShader = GLSL_SKY + `uniform float uRain; varying float vBark; varying vec3 vGlow; varying vec3 vPart; varying vec3 vOwn; varying vec3 vOwnN;
     float pHash(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
     float pNoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
       return mix(mix(pHash(i), pHash(i + vec2(1.0, 0.0)), f.x), mix(pHash(i + vec2(0.0, 1.0)), pHash(i + vec2(1.0, 1.0)), f.x), f.y); }
     ` + s.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+      totalEmissiveRadiance += diffuseColor.rgb * 0.2 * vBark;
       {
         if (dot(vGlow, vGlow) < 0.0001) {
           // brushed-on texture: mottled paint, speckle, weathering towards the foot, and
