@@ -106,13 +106,13 @@ for (const file of files) {
   const { rest, clips } = load(file);
   const worst = new Map();
   let frames = 0, blends = 0, broken = 0;
-  const note = (where, list) => {
+  const note = (where, list, what = '') => {
     if (list.length) broken++;
     for (const [joint, value] of list) {
       const key = `${where}: ${joint}`;
-      const w = worst.get(key) ?? { n: 0, value };
+      const w = worst.get(key) ?? { n: 0, value, what };
       w.n++;
-      if (Math.abs(value) > Math.abs(w.value)) w.value = value;
+      if (Math.abs(value) > Math.abs(w.value)) { w.value = value; w.what = what; }
       worst.set(key, w);
     }
   };
@@ -122,8 +122,8 @@ for (const file of files) {
     for (let i = 0; i < n; i++) {
       const q = poseAt(clip, (i / Math.max(1, n - 1)) * clip.duration);
       frames++;
-      note(clip.name, check(rest, q));
-      if (i % Math.max(1, Math.floor(n / 5)) === 0) stills.push({ name: clip.name, q });
+      note(clip.name, check(rest, q), `at ${(i / Math.max(1, n - 1)).toFixed(2)}`);
+      if (i % Math.max(1, Math.floor(n / 5)) === 0) stills.push({ name: clip.name, q, t: (i / Math.max(1, n - 1)).toFixed(2) });
     }
   }
   // cross-fades: half-way and quarter mixes of poses from different clips
@@ -133,13 +133,13 @@ for (const file of files) {
       for (const u of [0.25, 0.5, 0.75]) {
         const q = Object.fromEntries(BONES.map((n) => [n, stills[a].q[n].clone().slerp(stills[b].q[n], u)]));
         blends++;
-        note('blend', check(rest, q));
+        note('blend', check(rest, q), `${stills[a].name}@${stills[a].t} → ${stills[b].name}@${stills[b].t} at ${u}`);
       }
     }
   }
   total += broken;
   console.log(`${file.split('/').pop()}: ${clips.length} clips, ${frames} frames and ${blends} blended poses checked, ${broken} break a limit`);
-  for (const [key, w] of [...worst].sort((a, b) => b[1].n - a[1].n).slice(0, 25)) console.log(`   ${key} ×${w.n} (worst ${w.value}°)`);
+  for (const [key, w] of [...worst].sort((a, b) => b[1].n - a[1].n).slice(0, 25)) console.log(`   ${key} ×${w.n} (worst ${w.value}°, ${w.what})`);
 }
 console.log(total ? 'JOINT LIMITS BROKEN' : 'all joints within limits');
 process.exit(total ? 1 : 0);
