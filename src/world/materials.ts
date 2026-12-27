@@ -2,6 +2,7 @@ import { Color, DataTexture, LinearFilter, MeshToonMaterial, RGBAFormat, ShaderC
 import './atmosphere';
 import { GLSL_SKY } from './sky';
 import { GLSL_PALETTE } from './palette';
+import { useReflections } from '../render/reflections';
 import { GLSL_SHADE, shadeUniforms } from './sunShade';
 
 /** uRain is how wet the surfaces are, uNight how far the lamps carry the picture, uFlash a flash of lightning */
@@ -333,7 +334,7 @@ export function facadeMaterial(merged = false): MeshToonMaterial {
           float fres = pow(1.0 - clamp(abs(dot(V, N)), 0.0, 1.0), 3.0);
           float mirror = curtainWall ? 0.32 + 0.68 * fres : 0.12 + 0.68 * fres;   // faint head on, bright at a glance
           vec3 tint = curtainWall ? mix(vec3(0.75), base * 2.0 + 0.2, 0.5) : vec3(0.85, 0.9, 1.0);
-          vec3 reflection = envCity(normalize(R), vWorld.xz) * tint * mirror;
+          vec3 reflection = glassMirror(envCity(normalize(R), vWorld.xz), vWorld, normalize(R)) * tint * mirror;
           vec3 pane = curtainWall ? base * 0.1 : vec3(0.012, 0.015, 0.03);
           // whole bays of glass catch the moon where they throw it towards the eye
           float gleam = pow(max(dot(normalize(R), SUNDIR), 0.0), 40.0) * gSun * (1.0 - OVERCAST);
@@ -361,7 +362,7 @@ export function facadeMaterial(merged = false): MeshToonMaterial {
           }
           float power = 0.6 + 0.55 * h21(id + 9.0);
           // by daylight a lit room hardly shows behind the sky in the glass
-          float dayLit = mix(0.14, 1.0, NIGHT);
+          float dayLit = mix(0.035, 1.0, NIGHT);
           vec3 paneGlow = mix(reflection, room * power * dayLit + reflection * mix(0.9, 0.15, NIGHT), lit);
           if (lit < 0.5) {
             // a few televisions flicker in the dark
@@ -499,6 +500,7 @@ export function facadeMaterial(merged = false): MeshToonMaterial {
     build.call(m, s, r);
     // test just outside the wall so a building does not shade its own sunny face
     shaded(s, 'vWorld + vec3(vN.x, 0.0, vN.z) * 3.0 + vec3(0.0, vN.y * 1.8, 0.0)');
+    useReflections(s);
   };
   m.customProgramCacheKey = () => (merged ? 'facade-merged' : 'facade');
   return m;
@@ -656,7 +658,7 @@ export function cityGroundMaterial(layer: number): MeshToonMaterial {
           n = normalize(n + vec3(ring.x, 0.0, ring.y) * 0.3);
           vec3 R = reflect(V, n);
           float fres = 0.04 + 0.96 * pow(1.0 - clamp(-V.y, 0.0, 1.0), 4.0);
-          glow += envCity(R, p) * fres * wet * (0.02 + 0.5 * puddle + 0.14 * uRain) * (1.0 - SNOW * 0.9);
+          glow += groundMirror(envCity(R, p), vW, V, R, fres, puddle, wet, wet * (0.02 + 0.5 * puddle + 0.14 * uRain)) * (1.0 - SNOW * 0.9);
           glow += vec3(0.05, 0.065, 0.11) * ring.z * puddle;
         }
         vec3 lampTint = mix(vec3(1.0, 0.74, 0.46), streetColor(dw), 0.2);
@@ -666,6 +668,7 @@ export function cityGroundMaterial(layer: number): MeshToonMaterial {
         totalEmissiveRadiance += glow;
       }`);
     shaded(s, 'vW + vec3(0.0, 0.4, 0.0)');
+    useReflections(s);
   };
   m.customProgramCacheKey = () => 'cityground';
   return m;
@@ -692,7 +695,7 @@ export function waterMaterial(riverHalf: number, halfZ: number, pitch: number): 
         totalEmissiveRadiance += vec3(0.04, 0.055, 0.1) * ring.z;
         R.y = abs(R.y);
         vec4 dw = districtW(vW.xz);
-        vec3 refl = envCity(R, vW.xz);
+        vec3 refl = waterMirror(envCity(R, vW.xz), vW, V, R);
         // trace to the towers lining the banks so their windows run down the water
         float side = sign(R.x);
         float t = (side * ${(riverHalf + 10.4).toFixed(1)} - vW.x) / (abs(R.x) < 0.02 ? 0.02 * side : R.x);
@@ -738,6 +741,7 @@ export function waterMaterial(riverHalf: number, halfZ: number, pitch: number): 
   m.onBeforeCompile = (s, r) => {
     build.call(m, s, r);
     shaded(s, 'vW + vec3(0.0, 0.3, 0.0)');
+    useReflections(s);
   };
   m.customProgramCacheKey = () => 'water';
   return m;

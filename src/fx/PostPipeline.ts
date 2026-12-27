@@ -1,66 +1,65 @@
-// Composite pass: layered bloom, the night grade, our comic print treatment
-// (ink lines, banded light, dots and hatching in the shade, a slight plate offset)
-// and the few gameplay overlays.
+// The drawing of one frame: the mirrors, then the scene, then what is worked out
+// from its depth (occlusion, light in the air), bloom of the lit things, and the
+// composite: the grade for the hour and the weather, our comic print treatment
+// (ink lines, banded light, dots and hatching in the shade, a slight plate
+// offset) and the few gameplay overlays.
 import {
-  Color, DepthTexture, HalfFloatType, LinearFilter, Mesh, OrthographicCamera, PlaneGeometry, Scene,
-  ShaderMaterial, Vector2, WebGLRenderTarget, type PerspectiveCamera, type WebGLRenderer,
+  Color, DataTexture, DepthTexture, HalfFloatType, RGBAFormat, Vector2, Vector3, WebGLRenderTarget,
+  type PerspectiveCamera, type Scene, type ShaderMaterial, type Texture, type WebGLRenderer,
 } from 'three';
 import type { Quality } from '../core/Settings';
+import '../render/glowMask';
+import { Air } from '../render/air';
+import { Occlusion } from '../render/ao';
+import { Bloom } from '../render/bloom';
+import { grade } from '../render/grade';
+import { Lights } from '../render/lights';
+import { draw, material } from '../render/pass';
+import { LEVELS, type RenderLevel } from '../render/quality';
+import { Reflections } from '../render/reflections';
 
-const VERT = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
-
-/** bloom at 1/4, 1/8 and 1/16 of the screen: a tight halo inside a wide glow */
-const LEVELS = [4, 8, 16];
+const flat = (r: number, g: number, b: number) => {
+  const t = new DataTexture(new Uint8Array([r, g, b, 255]), 1, 1, RGBAFormat);
+  t.needsUpdate = true;
+  return t;
+};
+/** stand-ins for passes a level leaves out: nothing occluded, nothing in the air */
+const OPEN = flat(255, 255, 255), NONE = flat(0, 0, 0);
 
 export class PostPipeline {
   private target: WebGLRenderTarget;
-  private mips: [WebGLRenderTarget, WebGLRenderTarget][];
-  private quad: Mesh;
-  private quadScene = new Scene();
-  private quadCam = new OrthographicCamera(-1, 1, 1, -1, 0, 1);
-  private bloom = true;
-  private levels = LEVELS.length;
+  private bloom = new Bloom();
+  private occlusion = new Occlusion();
+  private air = new Air();
+  private lights = new Lights();
+  private mirrors = new Reflections();
+  private level: RenderLevel = LEVELS.medium;
+  private size = new Vector2(2, 2);
   readonly uniforms = {
-    tColor: { value: null as unknown }, tBloomA: { value: null as unknown }, tBloomB: { value: null as unknown }, tBloomC: { value: null as unknown },
+    tColor: { value: null as unknown }, tDepth: { value: null as unknown }, tBloom: { value: null as unknown },
+    tAO: { value: OPEN as unknown }, tAir: { value: NONE as unknown },
     uRes: { value: new Vector2(1, 1) }, uTime: { value: 0 }, uFlash: { value: 0 }, uFlashColor: { value: new Color('#ffffff') },
     uBloom: { value: 0.7 }, uCamo: { value: 0 }, uCamoCentre: { value: new Vector2(0.5, 0.45) }, uDanger: { value: 0 },
     /** speed streaks at the edges, 0..1, radiating from the point the hero is heading for */
     uStreak: { value: 0 }, uStreakCentre: { value: new Vector2(0.5, 0.5) }, uSmear: { value: 1 },
     /** strength of the comic treatment (0 off), and the camera planes to read depth with */
-    tDepth: { value: null as unknown }, uComic: { value: 1 }, uPlanes: { value: new Vector2(0.1, 2600) },
+    uComic: { value: 1 }, uPlanes: { value: new Vector2(0.1, 2600) },
     /** a momentary jolt of the printing plates on a hard impact */
     uJolt: { value: 0 },
+    /** the grade for the hour and the weather, see render/grade.ts */
+    uExposure: { value: 1 }, uContrast: { value: 0.2 }, uLift: { value: 0 }, uSat: { value: 1.2 },
+    uShade: { value: new Vector3(1, 1, 1) }, uDeep: { value: new Vector3() }, uLight: { value: new Vector3(1, 1, 1) },
   };
   private composite: ShaderMaterial;
-  private bright: ShaderMaterial;
-  private blur: ShaderMaterial;
 
   constructor(private renderer: WebGLRenderer) {
-    this.target = new WebGLRenderTarget(2, 2, { type: HalfFloatType, samples: 4, depthTexture: new DepthTexture(2, 2) });
-    const small = () => new WebGLRenderTarget(2, 2, { type: HalfFloatType, minFilter: LinearFilter, magFilter: LinearFilter, depthBuffer: false });
-    this.mips = LEVELS.map(() => [small(), small()]);
-    this.bright = new ShaderMaterial({
-      uniforms: { tColor: { value: null }, uTexel: { value: new Vector2() } }, vertexShader: VERT, depthTest: false,
-      // four taps so that single bright pixels do not shimmer; NaN can never enter the chain
-      fragmentShader: `uniform sampler2D tColor; uniform vec2 uTexel; varying vec2 vUv;
-        vec3 pick(vec2 o){ vec3 c = clamp(texture2D(tColor, vUv + o * uTexel).rgb, 0.0, 6.0); float l = max(c.r, max(c.g, c.b)); return c * smoothstep(0.72, 1.35, l); }
-        void main(){ gl_FragColor = vec4((pick(vec2(-1.0, -1.0)) + pick(vec2(1.0, -1.0)) + pick(vec2(-1.0, 1.0)) + pick(vec2(1.0, 1.0))) * 0.25, 1.0); }`,
-    });
-    this.blur = new ShaderMaterial({
-      uniforms: { tColor: { value: null }, uDir: { value: new Vector2() } }, vertexShader: VERT, depthTest: false,
-      fragmentShader: `uniform sampler2D tColor; uniform vec2 uDir; varying vec2 vUv; void main(){
-        vec3 s = texture2D(tColor, vUv).rgb * 0.227;
-        float w[4] = float[4](0.194, 0.121, 0.054, 0.016);
-        for (int i = 0; i < 4; i++) { vec2 o = uDir * float(i + 1); s += (texture2D(tColor, vUv + o).rgb + texture2D(tColor, vUv - o).rgb) * w[i]; }
-        gl_FragColor = vec4(s, 1.0); }`,
-    });
-    this.composite = new ShaderMaterial({
-      uniforms: this.uniforms, vertexShader: VERT, depthTest: false, depthWrite: false,
-      fragmentShader: `
-        uniform sampler2D tColor; uniform sampler2D tBloomA; uniform sampler2D tBloomB; uniform sampler2D tBloomC; uniform vec2 uRes;
+    this.target = new WebGLRenderTarget(2, 2, { type: HalfFloatType, samples: 2, depthTexture: new DepthTexture(2, 2) });
+    this.composite = material(this.uniforms, `
+        uniform sampler2D tColor, tDepth, tBloom, tAO, tAir; uniform vec2 uRes;
         uniform float uTime, uFlash, uBloom, uCamo, uDanger, uStreak, uSmear;
         uniform vec3 uFlashColor; uniform vec2 uCamoCentre, uStreakCentre;
-        uniform sampler2D tDepth; uniform float uComic, uJolt; uniform vec2 uPlanes;
+        uniform float uComic, uJolt; uniform vec2 uPlanes;
+        uniform float uExposure, uContrast, uLift, uSat; uniform vec3 uShade, uDeep, uLight;
         varying vec2 vUv;
         // proportional to 1/distance, which is linear across any flat surface on screen
         float nearness(vec2 uv){ return uPlanes.y / (uPlanes.y - uPlanes.x) - texture2D(tDepth, uv).x; }
@@ -75,7 +74,8 @@ export class PostPipeline {
             float m = smoothstep(0.2, 0.02, length(q * vec2(1.6, 1.0))) * uCamo;
             uv += vec2(sin(uv.y * 130.0 + uTime * 9.0), cos(uv.x * 90.0 + uTime * 7.0)) * 0.006 * m;
           }
-          vec3 col = clamp(texture2D(tColor, uv).rgb, 0.0, 8.0);
+          vec4 scene = texture2D(tColor, uv);
+          vec3 col = clamp(scene.rgb, 0.0, 8.0);
           // the plates sit a hair out of register towards the edges of the page
           vec2 slip = centre * (0.0008 * smoothstep(0.35, 0.75, length(centre)) * uComic + uJolt * 0.012);
           if (dot(slip, slip) > 1e-7) {
@@ -91,7 +91,11 @@ export class PostPipeline {
             for (int i = 1; i <= 5; i++) sum += clamp(texture2D(tColor, uv - (uv - uStreakCentre) * rimM * 0.012 * float(i)).rgb, 0.0, 8.0);
             col = sum / 6.0;
           }
-          if (uBloom > 0.0) col += (texture2D(tBloomA, uv).rgb * 0.55 + texture2D(tBloomB, uv).rgb * 0.45 + texture2D(tBloomC, uv).rgb * 0.5) * uBloom;
+          // occlusion settles into the corners as a violet shade, never over things that shine
+          float open = mix(texture2D(tAO, uv).r, 1.0, clamp(scene.a, 0.0, 1.0));
+          col *= mix(vec3(0.34, 0.3, 0.46), vec3(1.0), open);
+          col += texture2D(tAir, uv).rgb;
+          col += texture2D(tBloom, uv).rgb * uBloom;
           if (rimM > 0.01) {
             // thin lines of light racing outwards, never the same twice in a row
             float spoke = atan(away.y, away.x) * 38.197;           // 240 spokes a turn
@@ -101,20 +105,21 @@ export class PostPipeline {
             float thin = 1.0 - smoothstep(0.08, 0.5, abs(fract(spoke) - 0.5));
             col += vec3(0.82, 0.88, 1.0) * dash * thin * step(0.7, k) * rimM * rimM * 0.2;
           }
+          col *= uExposure;
           // shoulder: bright lights roll off keeping their hue instead of clipping to white
           float peak = max(col.r, max(col.g, col.b));
           if (peak > 0.68) col *= (0.68 + 0.32 * (1.0 - exp(-(peak - 0.68) / 0.45))) / peak;
           col += max(peak - 1.35, 0.0) * 0.07;
-          // split tone: shadows go to a coloured violet-blue, lights to a warm orange
-          float lum = dot(col, vec3(0.299, 0.587, 0.114));
-          float dark = 1.0 - smoothstep(0.0, 0.22, lum);
-          col = mix(col, col * vec3(0.98, 0.97, 1.18) + vec3(0.006, 0.005, 0.018), dark);
-          col *= mix(vec3(1.0), vec3(1.12, 1.0, 0.86), smoothstep(0.2, 0.75, lum));
-          // richness and a gentle S curve
-          lum = dot(col, vec3(0.299, 0.587, 0.114));
-          col = max(mix(vec3(lum), col, 1.32), 0.0);
+          // split tone: the shade takes the colour of the sky of the hour, the lights that of its sun
+          float lum = luma(col);
+          float dark = 1.0 - smoothstep(0.0, 0.24, lum);
+          col = mix(col, col * uShade + uDeep, dark);
+          col *= mix(vec3(1.0), uLight, smoothstep(0.2, 0.75, lum));
+          lum = luma(col);
+          col = max(mix(vec3(lum), col, uSat), 0.0);
           vec3 p = pow(col, vec3(1.0 / 2.2));
-          p = mix(p, p * p * (3.0 - 2.0 * p), 0.28);
+          p = mix(p, p * p * (3.0 - 2.0 * p), uContrast);
+          p += uLift * (1.0 - p) * (1.0 - p);
           if (uComic > 0.0) {
             // one screen pixel of the drawing, whatever the resolution
             float unit = max(1.0, uRes.y / 760.0);
@@ -124,110 +129,119 @@ export class PostPipeline {
             float closest = max(w0, max(max(wl, wr), max(wd, wu)));
             float dist = uPlanes.y * uPlanes.x / (uPlanes.y - uPlanes.x) / max(closest, 1e-7);
             bool sky = texture2D(tDepth, uv).x >= 0.999999;
+            float glows = clamp(scene.a, 0.0, 1.0);
 
             // cel: light settles into bands, with soft steps so gradients still read as paint
             float l = luma(p);
             float t = l * 6.0 - 0.5;
-            float banded = (floor(t) + smoothstep(0.3, 0.7, fract(t)) + 0.5) / 6.0;
-            p *= mix(1.0, clamp(banded / max(l, 0.02), 0.6, 1.5), (sky ? 0.2 : 0.45) * uComic * smoothstep(0.1, 0.24, l));
+            float banded = (floor(t) + smoothstep(0.25, 0.75, fract(t)) + 0.5) / 6.0;
+            p *= mix(1.0, clamp(banded / max(l, 0.02), 0.7, 1.4), (sky ? 0.12 : 0.3) * uComic * smoothstep(0.1, 0.24, l) * (1.0 - glows));
 
-            // halftone: a tilted screen of dots, only in the shade and the darker sky
-            vec2 g = mat2(0.7071, -0.7071, 0.7071, 0.7071) * gl_FragCoord.xy / (4.0 * unit);
+            // halftone: a tilted screen of dots in the shade near at hand and low in a dim sky
+            vec2 g = mat2(0.7071, -0.7071, 0.7071, 0.7071) * gl_FragCoord.xy / (3.6 * unit);
             float spot = length(fract(g) - 0.5);
-            float fine = 1.0 - smoothstep(220.0, 520.0, dist);      // none far away: it would only be noise
             if (sky) {
-              float amount = 1.0 - smoothstep(0.34, 0.72, l);
-              float r = 0.3 * sqrt(amount);
-              p += vec3(0.042, 0.03, 0.055) * (1.0 - smoothstep(r - 0.1, r + 0.1, spot)) * amount * uComic;
+              float amount = (1.0 - smoothstep(0.3, 0.6, l)) * (1.0 - smoothstep(0.55, 0.95, uv.y));
+              float r = 0.26 * sqrt(amount);
+              p += vec3(0.028, 0.02, 0.04) * (1.0 - smoothstep(r - 0.1, r + 0.1, spot)) * amount * uComic;
             } else {
-              float shade = (1.0 - smoothstep(0.1, 0.34, l)) * fine;
-              float r = 0.36 * sqrt(shade);
-              p *= 1.0 - 0.12 * (1.0 - smoothstep(r - 0.13, r + 0.13, spot)) * step(0.01, shade) * uComic;
+              float shade = smoothstep(0.025, 0.09, l) * (1.0 - smoothstep(0.16, 0.36, l)) * (1.0 - smoothstep(60.0, 190.0, dist)) * (1.0 - glows);
+              float r = 0.34 * sqrt(shade);
+              p *= 1.0 - 0.09 * (1.0 - smoothstep(r - 0.13, r + 0.13, spot)) * step(0.02, shade) * uComic;
               // hatching where the shade is deepest and close enough to draw
-              float deep = (1.0 - smoothstep(0.05, 0.14, l)) * (1.0 - smoothstep(25.0, 70.0, dist));
+              float deep = (1.0 - smoothstep(0.05, 0.14, l)) * (1.0 - smoothstep(18.0, 50.0, dist));
               float stroke = abs(fract(dot(gl_FragCoord.xy, vec2(0.766, 0.643)) / (6.2 * unit)) - 0.5);
-              p *= 1.0 - 0.12 * smoothstep(0.32, 0.44, stroke) * deep * uComic;
+              p *= 1.0 - 0.1 * smoothstep(0.32, 0.44, stroke) * deep * uComic;
             }
 
             // ink: silhouettes everywhere within reach, drawn just outside the shape so that
             // thin things such as the silk line keep their own colour; creases only up close
             float lx = (wl + wr - 2.0 * w0) / max(closest, 1e-7), ly = (wu + wd - 2.0 * w0) / max(closest, 1e-7);
-            float ink = smoothstep(0.035, 0.11, max(lx, ly)) * (1.0 - smoothstep(170.0, 620.0, dist));
-            ink = max(ink, smoothstep(0.0035, 0.011, max(abs(lx), abs(ly))) * step(max(abs(lx), abs(ly)), 0.03) * (1.0 - smoothstep(30.0, 110.0, dist)) * 0.7);
-            p = mix(p, vec3(0.11, 0.045, 0.14), ink * 0.9 * uComic);
+            float ink = smoothstep(0.035, 0.11, max(lx, ly)) * (1.0 - smoothstep(150.0, 560.0, dist));
+            ink = max(ink, smoothstep(0.0035, 0.011, max(abs(lx), abs(ly))) * step(max(abs(lx), abs(ly)), 0.03) * (1.0 - smoothstep(30.0, 100.0, dist)) * 0.6);
+            p = mix(p, vec3(0.11, 0.045, 0.14), ink * 0.85 * uComic);
           }
           col = pow(max(p, 0.0), vec3(2.2));
           float vig = smoothstep(1.02, 0.34, length(centre));
-          col *= mix(vec3(0.74, 0.74, 0.86), vec3(1.0), vig);
+          col *= mix(vec3(0.78, 0.78, 0.88), vec3(1.0), vig);
           col = mix(col, vec3(0.75, 0.04, 0.16), uDanger * (1.0 - vig) * 0.8);
           col = mix(col, uFlashColor, uFlash);
           gl_FragColor = vec4(col, 1.0);
           #include <colorspace_fragment>
           // break up banding in the sky gradients
           gl_FragColor.rgb += (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) / 255.0;
-        }`,
-    });
-    this.quad = new Mesh(new PlaneGeometry(2, 2), this.composite);
-    this.quad.frustumCulled = false;
-    this.quadScene.add(this.quad);
+        }`);
+    this.configure(this.level);
+  }
+
+  private configure(level: RenderLevel) {
+    this.level = level;
+    this.uniforms.uSmear.value = level.smear ? 1 : 0;
+    this.target.samples = level.samples;
+    this.target.dispose();
+    this.bloom.configure(level.bloomLevels, level.bloomStart);
+    if (level.aoSamples) this.occlusion.setSamples(level.aoSamples);
+    if (level.air) this.air.configure(level.air.scale, level.air.steps, level.air.lights);
+    this.mirrors.configure(level.mirror, level.probe);
   }
 
   setQuality(q: Quality) {
-    this.bloom = q !== 'low';
-    this.levels = q === 'high' ? 3 : 2;
-    this.uniforms.uSmear.value = q === 'low' ? 0 : 1;
-    this.target.samples = q === 'high' ? 4 : q === 'medium' ? 2 : 0;
-    this.target.dispose();
+    this.configure(LEVELS[q]);
+    this.setSize(this.size.x, this.size.y);
   }
 
   setSize(w: number, h: number) {
+    this.size.set(w, h);
     this.target.setSize(w, h);
-    this.mips.forEach(([a, b], i) => {
-      const mw = Math.max(2, Math.round(w / LEVELS[i])), mh = Math.max(2, Math.round(h / LEVELS[i]));
-      a.setSize(mw, mh);
-      b.setSize(mw, mh);
-    });
+    this.bloom.setSize(w, h);
+    this.occlusion.setSize(w, h);
+    this.air.setSize(w, h);
+    this.mirrors.setSize(w, h);
     this.uniforms.uRes.value.set(w, h);
   }
 
-  private pass(mat: ShaderMaterial, out: WebGLRenderTarget | null) {
-    this.quad.material = mat;
-    this.renderer.setRenderTarget(out);
-    this.renderer.render(this.quadScene, this.quadCam);
-  }
-
   render(scene: Scene, camera: PerspectiveCamera) {
-    const r = this.renderer;
-    this.uniforms.uPlanes.value.set(camera.near, camera.far);
+    const r = this.renderer, level = this.level, u = this.uniforms;
+    const g = grade();
+    u.uPlanes.value.set(camera.near, camera.far);
+    camera.updateMatrixWorld();
+    this.mirrors.update(r, scene, camera);
     r.setRenderTarget(this.target);
     r.render(scene, camera);
-    if (this.bloom) {
-      let source = this.target;
-      for (let i = 0; i < this.levels; i++) {
-        const [a, b] = this.mips[i];
-        if (i === 0) {
-          this.bright.uniforms.tColor.value = source.texture;
-          this.bright.uniforms.uTexel.value.set(1 / source.width, 1 / source.height);
-          this.pass(this.bright, a);
-        }
-        // each level starts from the blurred one above it
-        const from = i === 0 ? a : source;
-        this.blur.uniforms.tColor.value = from.texture;
-        this.blur.uniforms.uDir.value.set(1 / a.width, 0);
-        this.pass(this.blur, b);
-        this.blur.uniforms.tColor.value = b.texture;
-        this.blur.uniforms.uDir.value.set(0, 1 / a.height);
-        this.pass(this.blur, a);
-        source = a;
-      }
+    const depth = this.target.depthTexture!;
+    u.tAO.value = level.aoSamples ? this.occlusion.render(r, depth, camera) : OPEN;
+    let air: Texture = NONE;
+    if (level.air && (g.sunAir > 0.00005 || g.lampAir > 0.001)) {
+      const eye = new Vector3().setFromMatrixPosition(camera.matrixWorld);
+      const forward = new Vector3(0, 0, -1).transformDirection(camera.matrixWorld);
+      const lights = g.lampAir > 0.001 ? this.lights.pick(scene, eye, forward, this.air.maxLights) : [];
+      air = this.air.render(r, depth, camera, g, lights);
     }
-    const u = this.uniforms;
+    u.tAir.value = air;
+    u.tBloom.value = this.bloom.render(r, this.target, g.threshold);
+    u.uBloom.value = g.bloom * this.bloom.norm;
+    u.uExposure.value = g.exposure;
+    u.uContrast.value = g.contrast;
+    u.uLift.value = g.lift;
+    u.uSat.value = g.sat;
+    u.uShade.value.set(...g.shade);
+    u.uDeep.value.set(...g.deep);
+    u.uLight.value.set(...g.light);
     u.tColor.value = this.target.texture;
-    u.tDepth.value = this.target.depthTexture;
-    u.tBloomA.value = this.mips[0][0].texture;
-    u.tBloomB.value = this.mips[1][0].texture;
-    u.tBloomC.value = this.mips[this.levels - 1][0].texture;
-    u.uBloom.value = this.bloom ? 0.78 : 0;
-    this.pass(this.composite, null);
+    u.tDepth.value = depth;
+    draw(r, this.composite, null);
+  }
+
+  /** what this level costs beyond the scene itself, for tests and reports */
+  stats() {
+    const l = this.level;
+    const targets = [this.target, ...this.mirrors.targets()];
+    return {
+      sceneTarget: `${this.target.width}x${this.target.height} x${this.target.samples || 1}`,
+      mirrors: targets.slice(1).map((t) => `${t.width}x${t.height}`),
+      probeFace: l.probe?.face ?? 0,
+      // prefilter, halvings, sums back up; occlusion and its blur; air and its blur; composite
+      fullScreenPasses: l.bloomLevels * 2 - 1 + (l.aoSamples ? 2 : 0) + (l.air ? 2 : 0) + 1,
+    };
   }
 }

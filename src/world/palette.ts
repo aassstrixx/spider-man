@@ -3,6 +3,7 @@
 // floodlit crowns and screens. Colour comes from those sources, not from tinted
 // walls. Districts differ only subtly, in the warmth of their haze and lamps.
 import { Color } from 'three';
+import { GLSL_REFLECT } from '../render/reflectGLSL';
 import { GLSL_SKY } from './sky';
 
 /** colours per mood, sRGB */
@@ -154,5 +155,6 @@ vec3 envCity(vec3 d, vec2 origin){
   col = mix(body, col, smoothstep(top - 0.035, top + 0.035, d.y));
   return mix(col, mix(${vec3('#6a6460')}, ${vec3('#2a1e22')}, NIGHT), smoothstep(0.0, -0.3, d.y));
 }
+${GLSL_REFLECT}
 #endif
 `;

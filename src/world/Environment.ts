@@ -98,7 +98,8 @@ const SKY_FRAGMENT = `
     col = mix(col, glowH * mix(0.8, 0.68, NIGHT), step(d.y, ridge(d, 9.0, 0.012, 0.032, 7.0)) * low);
     col = mix(col, glowH * mix(0.8, 0.55, NIGHT), 1.0 - smoothstep(-0.12, 0.004, d.y));
     col = mix(col, uSky[18], FOGGY * (1.0 - smoothstep(0.02, 0.55, d.y)));
-    gl_FragColor = vec4(col, 1.0);
+    // only the sun or moon itself shines enough to bloom, not the painted clouds
+    gl_FragColor = vec4(col, disc * (1.0 - OVERCAST) * (1.0 - FOGGY));
     #include <colorspace_fragment>
   }`;
 

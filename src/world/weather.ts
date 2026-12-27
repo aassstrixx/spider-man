@@ -213,6 +213,8 @@ export class Rain {
   constructor(scene: Scene, private physics: Physics) {
     this.bolt.frustumCulled = false;
     this.bolt.visible = false;
+    // drops and splashes are not worth a place in the mirrors
+    for (const o of [this.drops.mesh, this.flakes.mesh, this.hits.mesh]) o.userData.noReflect = true;
     scene.add(this.drops.mesh, this.flakes.mesh, this.hits.mesh, this.bolt);
   }
 
