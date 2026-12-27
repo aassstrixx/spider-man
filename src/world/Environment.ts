@@ -142,7 +142,8 @@ export class Environment {
 
   setQuality(q: Quality) {
     this.key.castShadow = q !== 'low';
-    const size = q === 'high' ? 2048 : 1024;
+    // (fine enough that the edge of a shadow never shows its texels)
+    const size = q === 'high' ? 4096 : 2048;
     if (this.key.shadow.mapSize.x !== size) {
       this.key.shadow.mapSize.set(size, size);
       this.key.shadow.map?.dispose();

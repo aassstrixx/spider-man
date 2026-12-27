@@ -20,6 +20,8 @@ vec3 gF0 = vec3(0.04);
 float gMetal = 0.0;
 /** share of the mirrored surroundings; 0 where a material brings its own reflections */
 float gEnv = 1.0;
+/** how far this surface takes light in steps: figures and things do, textured walls and ground never (it blotches them) */
+float gCel = 0.0;
 
 void RE_Direct_Toon( const in IncidentLight directLight, const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in ToonMaterial material, inout ReflectedLight reflectedLight ) {
   if (PHOTO < 0.5) {
@@ -27,9 +29,9 @@ void RE_Direct_Toon( const in IncidentLight directLight, const in vec3 geometryP
     return;
   }
   float nl = saturate(dot(geometryNormal, directLight.direction));
-  // (in steps, if the look asks for it)
+  // (in soft steps, if the look asks for it)
   float steps = smoothstep(0.02, 0.09, nl) * 0.4 + smoothstep(0.46, 0.54, nl) * 0.46;
-  reflectedLight.directDiffuse += mix(nl, steps, CEL) * directLight.color * BRDF_Lambert( material.diffuseColor ) * (1.0 - gMetal);
+  reflectedLight.directDiffuse += mix(nl, steps, CEL * gCel) * directLight.color * BRDF_Lambert( material.diffuseColor ) * (1.0 - gMetal);
   if (nl <= 0.0) return;
   vec3 h = normalize(directLight.direction + geometryViewDir);
   float nh = saturate(dot(geometryNormal, h)), nv = saturate(dot(geometryNormal, geometryViewDir)) + 1e-4;

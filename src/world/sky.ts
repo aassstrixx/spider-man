@@ -138,7 +138,7 @@ function saved(): Saved {
 }
 
 /** the size of the uniform array; the meaning of each slot is in `GLSL_SKY` */
-const SLOTS = 20;
+const SLOTS = 21;
 export const skyData = new Float32Array(SLOTS * 3);
 export const skyUniform = { value: skyData };
 
@@ -157,6 +157,7 @@ uniform vec3 uSky[${SLOTS}];
 #define PHOTO uSky[19].x
 #define CEL uSky[19].y
 #define WETLOOK uSky[19].z
+#define RIMLIGHT uSky[20].x
 #endif
 `;
 // every built-in material gets the array, so that the fog of all of them can read it

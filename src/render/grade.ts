@@ -70,6 +70,14 @@ export function grade(): Grade {
     out.bloom *= 0.8;
     out.lampAir *= 0.75;
     out.sunAir *= 0.4;
+    // the colours of a printed story, over the camera's
+    const c = look.colour;
+    out.sat += 0.17 * c;
+    out.contrast += 0.11 * c;
+    for (let k = 0; k < 3; k++) {
+      out.shade[k] *= 1 + ([0.92, 0.98, 1.14][k] - 1) * c;
+      out.light[k] *= 1 + ([1.06, 1.0, 0.93][k] - 1) * c;
+    }
   }
   if (!look.grading) {
     out.exposure = look.photo ? 1.1 : 1;

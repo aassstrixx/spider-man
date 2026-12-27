@@ -92,10 +92,11 @@ function inkMaterial(uniforms: Record<string, { value: unknown }>, weight: numbe
         inkDir /= max(length(inkDir), 1e-4);
         // about 2.3 px at 1080p, thinning only when the figure is far away
         float inkPx = min(uView.y * 0.0021, 0.022 * projectionMatrix[1][1] * uView.y * 0.5 / max(gl_Position.w, 0.1)) * uWeight * uInk;
-        ${drawn ? `// a pen line: swelling and thinning along the contour, redrawn twelve times a second
-        float pen = sin(position.x * 31.0 + position.y * 17.0 + floor(uTime * 12.0) * 2.4) * sin(position.y * 23.0 - position.z * 29.0 + floor(uTime * 12.0) * 1.7);
+        ${drawn ? `// a pen line: swelling and thinning along the contour (it stays put from frame to frame)
+        float pen = sin(position.x * 31.0 + position.y * 17.0) * sin(position.y * 23.0 - position.z * 29.0);
         inkPx *= 1.0 + uFilm * (0.15 + 1.1 * pen);` : ''}
         gl_Position.xy += inkDir * max(inkPx, 0.0) * 2.0 / uView * gl_Position.w;
+        if (uInk <= 0.0) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
       #endif`);
     s.fragmentShader = 'uniform float uCamo; uniform vec3 uRim;\n' + s.fragmentShader.replace('#include <opaque_fragment>', `
       outgoingLight = mix(outgoingLight, uRim * 0.6, uCamo);
@@ -152,7 +153,7 @@ function fringeMaterial(uniforms: Record<string, { value: unknown }>, color: str
         // smear: what trails the motion is pulled back in uneven strokes
         vec3 way = (viewMatrix * vec4(uSmear, 0.0)).xyz;
         float behind = max(0.0, -dot(-transformedNormal, way));
-        float stroke = step(0.45, fract(sin(dot(floor(position * vec3(22.0, 14.0, 22.0)), vec3(12.99, 78.23, 37.72)) + floor(uTime * 12.0)) * 43758.5));
+        float stroke = step(0.45, fract(sin(dot(floor(position * vec3(22.0, 14.0, 22.0)), vec3(12.99, 78.23, 37.72))) * 43758.5));
         shift -= way.xy * behind * stroke * (19.0 + uSide * 4.0);
         // the strokes lie behind the figure, never across him
         vec4 deeper = projectionMatrix * (mvPosition - vec4(0.0, 0.0, 0.3 + 0.6 * step(0.05, behind * stroke), 0.0));

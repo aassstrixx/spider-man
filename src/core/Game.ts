@@ -13,6 +13,7 @@ import { prepareLandmarks } from '../world/city/landmarks';
 import { loadCity } from '../world/city/data';
 import { Character, loadCharacters, comic } from '../character/CharacterModel';
 import { look, publishLook, setStyle } from '../render/look';
+import { Resolution } from '../render/resolution';
 import { PlayerController } from '../character/PlayerController';
 import { CameraController } from '../camera/CameraController';
 import { CombatSystem } from '../combat/CombatSystem';
@@ -58,6 +59,8 @@ export class Game {
   private hadLock = false;
   /** automated tests drive the simulation themselves */
   manual = false;
+  /** how many pixels the picture is drawn with */
+  private sharpness = new Resolution();
   fps = 60;
 
   constructor(private canvas: HTMLCanvasElement) {
@@ -193,7 +196,7 @@ export class Game {
 
   private resize() {
     const q = this.settings.data.quality;
-    const ratio = Math.min(devicePixelRatio, q === 'high' ? 2 : q === 'medium' ? 1.25 : 1) * (q === 'low' ? 0.75 : 1);
+    const ratio = this.sharpness.ratio(q, devicePixelRatio, innerWidth, innerHeight);
     this.renderer.setPixelRatio(ratio);
     this.renderer.setSize(innerWidth, innerHeight);
     this.camera.camera.aspect = innerWidth / innerHeight;
@@ -436,6 +439,7 @@ export class Game {
     this.last = now;
     this.fps += (1 / Math.max(dt, 1e-3) - this.fps) * 0.05;
     if (this.state === 'playing') {
+      if (this.sharpness.watch(dt)) this.resize();
       this.acc += dt;
       let n = 0;
       while (this.acc >= STEP && n++ < 4) { this.step(STEP); this.acc -= STEP; }

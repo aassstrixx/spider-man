@@ -22,7 +22,7 @@ export const DEFAULT_BINDINGS: Record<string, string> = {
 
 const KEY = 'broken-dimension.settings.v1';
 const DEFAULTS: SettingsData = {
-  quality: 'medium', comic: 'off', rev: 2, sensitivity: 1, invertY: false, music: 0.5, sfx: 0.8,
+  quality: 'medium', comic: 'light', rev: 2, sensitivity: 1, invertY: false, music: 0.5, sfx: 0.8,
   bindings: { ...DEFAULT_BINDINGS },
 };
 
@@ -33,7 +33,7 @@ export class Settings {
   constructor() {
     let saved: Partial<SettingsData> = {};
     try { saved = JSON.parse(localStorage.getItem(KEY) ?? '{}'); } catch { /* storage may be unavailable */ }
-    // (the look became realistic by default: settings saved before that carry the old default)
+    // (the default look changed to comic and realism: settings saved before that carry the old one)
     if (Object.keys(saved).length && (saved.rev ?? 1) < 2) delete saved.comic;
     this.data = { ...DEFAULTS, ...saved, rev: 2, bindings: { ...DEFAULT_BINDINGS, ...(saved.bindings ?? {}) } };
   }

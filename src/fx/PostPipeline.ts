@@ -225,7 +225,8 @@ export class PostPipeline {
     u.tAO.value = level.aoSamples ? this.occlusion.render(r, depth, camera) : OPEN;
     u.uInk.value = look.ink;
     u.uDots.value = look.halftone;
-    u.uBands.value = look.cel * (look.photo ? 0.75 : 1);
+    // (over a photograph, bands drawn across the picture turn textures blotchy: there only the light steps)
+    u.uBands.value = look.photo ? 0 : look.cel;
     u.uOffset.value = look.offset;
     u.uPhoto.value = look.photo ? 1 : 0;
     let air: Texture = NONE;

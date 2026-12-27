@@ -24,24 +24,32 @@ export interface Look {
   wet: boolean;
   /** 8: the colour grade of the hour and the weather */
   grading: boolean;
+  /** 9: the colours of a printed story: richer, cooler shade, warmer light, 0..1 */
+  colour: number;
+  /** 10: a clean edge of light on the figures, warm towards the sun and cool away from it, 0..1 */
+  rim: number;
 }
 
 const effects = { bloom: true, volumetric: true, wet: true, grading: true };
 
 export const STYLES: Record<Comic, Look> = {
   /** the drawn page the game began with */
-  full: { photo: false, ink: 1, halftone: 1, cel: 1, offset: 1, ...effects },
-  /** comic and realism: real light and surfaces with a fine pen line, faint dots in the shade, soft steps and a hair of offset */
-  light: { photo: true, ink: 0.75, halftone: 0.7, cel: 0.3, offset: 0.45, ...effects },
+  full: { photo: false, ink: 1, halftone: 1, cel: 1, offset: 1, colour: 0, rim: 0, ...effects },
+  /**
+   * The game's own look, comic and realism: real light and surfaces, figures lit
+   * in soft steps with a clean edge of light, and printed colour. No lines, dots
+   * or plate offset: on a screen they read as dirt and pixels.
+   */
+  light: { photo: true, ink: 0, halftone: 0, cel: 0.6, offset: 0, colour: 1, rim: 1, ...effects },
   /** realism alone */
-  off: { photo: true, ink: 0, halftone: 0, cel: 0, offset: 0, ...effects },
+  off: { photo: true, ink: 0, halftone: 0, cel: 0, offset: 0, colour: 0, rim: 0, ...effects },
 };
 
-export const look: Look = { ...STYLES.off };
+export const look: Look = { ...STYLES.light };
 
 /** hand the switches the shaders read to them, and let the sky follow */
 export function publishLook() {
-  skyData.set([look.photo ? 1 : 0, look.cel, look.wet ? 1 : 0], 19 * 3);
+  skyData.set([look.photo ? 1 : 0, look.cel, look.wet ? 1 : 0, look.rim, 0, 0], 19 * 3);
   sky.apply();
 }
 

@@ -502,7 +502,7 @@ export function facadeMaterial(merged = false): MeshToonMaterial {
           glow += streetColor(dw) * col * 0.42 * exp(-max(wy - 3.0, 0.0) / 9.0) * (1.0 - glass) * NIGHT;
           diffuseColor.rgb = col;
           // glass takes a sharp glint of the sun, stone and brick do not
-          gRough = mix(0.88, 0.12, glass * (1.0 - frames));
+          gRough = mix(clamp(relief.z + 0.1, 0.4, 0.95), 0.12, glass * (1.0 - frames));
         }
         gEnv = 0.0;   // windows and puddles here bring their own reflections
         totalEmissiveRadiance += glow;
@@ -673,6 +673,7 @@ export function cityGroundMaterial(layer: number): MeshToonMaterial {
         if (stuff >= 0) {
           vec3 lie = surfRelief(stuff, st, span);
           if (kind == 7) lie.xy = lie.yx;
+          gRough = clamp(lie.z + 0.1, 0.45, 0.95);
           vec3 lean = kind == 6 ? vec3(0.0) : vec3(lie.x, 0.0, lie.y);
           normal = normalize(normal + (viewMatrix * vec4(lean, 0.0)).xyz * (1.0 - puddle) * (1.0 - smoothstep(20.0, 60.0, reach)));
         }
@@ -697,7 +698,7 @@ export function cityGroundMaterial(layer: number): MeshToonMaterial {
         glow += lampTint * (col * 1.5 + 0.02 + 0.05 * uRain) * lampPool * uNight;
         // the general spill of the street's light on the ground at night
         glow += streetColor(dw) * col * 0.16 * NIGHT;
-        gRough = mix(0.92, 0.2, max(puddle, uRain * wet * 0.5) * WETLOOK);
+        gRough = mix(gRough, 0.2, max(puddle, uRain * wet * 0.5) * WETLOOK);
         gEnv = 0.0;   // the wet film's reflections are drawn above
         totalEmissiveRadiance += glow;
       }`);
@@ -832,6 +833,7 @@ export function partMaterial(foliage = false): MeshToonMaterial {
       // vehicle paint is glossy, its glass and polished metal nearly a mirror, the rest dull
       gRough = vGloss > 1.5 ? 0.07 : vGloss > 0.5 ? 0.24 : mix(0.82, 0.5, FALL);
       gF0 = vec3(vGloss > 1.5 ? 0.09 : vGloss > 0.5 ? 0.055 : 0.04);
+      gCel = vBark > 0.5 || vCrown > 0.5 ? 0.0 : 1.0;
       {
         if (dot(vGlow, vGlow) < 0.0001) {
           // the grain of what it is made of, and grime towards the foot
