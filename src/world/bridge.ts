@@ -10,8 +10,10 @@ import { box, cyl, type Part } from './vehicles';
 export interface BridgeSpec {
   /** middle of the span */
   x: number; z: number;
-  /** which way it runs */
-  axis: 'x' | 'z';
+  /** which way it runs, as a unit vector on the ground */
+  dir: [number, number];
+  /** a boardwalk for walkers raised above the middle of the roadway */
+  walk?: boolean;
   /** height of the roadway, half the level span, and width of the deck */
   deck: number; half: number; width: number;
   /** distance of each tower from the middle, and the height of the tower tops */
@@ -35,19 +37,20 @@ const GRANITE = '#a8907a', GRANITE_D = '#8a7462', STEEL = '#5a6472', CABLE = '#c
 const BLUE = '#4a7294', BLUE_L = '#8ab0c8';
 
 export function buildBridge(spec: BridgeSpec, out: BridgeBuild) {
-  const { axis, deck, half: D, width: W, tower: T, top, ramp: R, anchor: A } = spec;
-  const alongX = axis === 'x';
+  const { deck, half: D, width: W, tower: T, top, ramp: R, anchor: A } = spec;
+  const [dx, dz] = spec.dir;
+  const yaw = Math.atan2(-dz, dx);
   /** local (along, height, across) to the world */
-  const at = (u: number, y: number, v: number) => (alongX ? new Vector3(spec.x + u, y, spec.z + v) : new Vector3(spec.x + v, y, spec.z + u));
+  const at = (u: number, y: number, v: number) => new Vector3(spec.x + dx * u - dz * v, y, spec.z + dz * u + dx * v);
   const add = (g: BufferGeometry, color: string, z: number, glow = 0) => out.part([g, color, glow], z);
   /** a box given along, up and across */
   const slab = (lu: number, h: number, lv: number, u: number, y: number, v: number, color: string, glow = 0) => {
     const p = at(u, y, v);
-    add(box(alongX ? lu : lv, h, alongX ? lv : lu, p.x, p.y, p.z), color, p.z, glow);
+    add(box(lu, h, lv).rotateY(yaw).translate(p.x, p.y, p.z), color, p.z, glow);
   };
   const solid = (lu: number, h: number, lv: number, u: number, y: number, v: number) => {
     const p = at(u, y, v);
-    out.physics.addBox(p.x, p.y, p.z, alongX ? lu : lv, h, alongX ? lv : lu);
+    out.physics.addTurned(p.x, p.y, p.z, lu, h, lv, yaw);
   };
   const rod = (a: Vector3, b: Vector3, r: number, color: string, seg = 5) => {
     const d = b.clone().sub(a), len = d.length();
@@ -89,19 +92,38 @@ export function buildBridge(spec: BridgeSpec, out: BridgeBuild) {
   const angle = Math.atan2(deck, R), len = Math.hypot(R, deck);
   for (const s of [-1, 1]) {
     const u = s * (D + R / 2), mid = at(u, deck / 2 - 0.5 / Math.cos(angle), 0);
-    const tilt = (g: BufferGeometry) => (alongX ? g.rotateZ(-s * angle) : g.rotateX(s * angle));
+    const tilt = (g: BufferGeometry) => g.rotateZ(-s * angle).rotateY(yaw);
     const piece = (lv: number, h: number, v: number, dy: number, color: string) => {
       const p = at(u, deck / 2 + dy, v);
-      add(tilt(box(alongX ? len + 0.3 : lv, h, alongX ? lv : len + 0.3)).translate(p.x, p.y, p.z), color, p.z);
+      add(tilt(box(len + 0.3, h, lv)).translate(p.x, p.y, p.z), color, p.z);
     };
     piece(W - 1, 1, 0, -0.5 / Math.cos(angle), '#44404a');
     piece(road, 0.05, 0, 0.02, '#26252c');
     for (const k of [-1, 1]) { piece(0.14, 0.06, k * 0.22, 0.04, '#c8901c'); piece(0.12, 0.1, k * (W / 2 - 0.6), 1.05, STEEL); piece(0.35, 0.4, k * (W / 2 - 0.7), 0.2, '#8a7a6a'); }
-    out.physics.addBox(mid.x, mid.y, mid.z, alongX ? len + 0.3 : W - 1, 1, alongX ? W - 1 : len + 0.3, alongX ? -s * angle : 0, alongX ? 0 : s * angle);
+    out.physics.addRamp(mid.x, mid.y, mid.z, len + 0.3, 1, W - 1, yaw, -s * angle);
     // piers under the ramp
-    for (let k = 14; k < R - 12; k += 15) {
+    for (let k = 20; k < R - 24; k += 30) {
       const uu = s * (D + k), h = deckY(uu) - 1.2;
       for (const v of [-W / 2 + 2, W / 2 - 2]) { slab(1.6, h, 1.6, uu, h / 2 - 0.2, v, GRANITE_D); solid(1.6, h, 1.6, uu, h / 2, v); }
+    }
+  }
+
+  // ---- the boardwalk over the roadway, parting round the middle of each tower ----
+  if (spec.walk) {
+    const high = deck + 5;
+    for (let u = -D; u < D - 0.5; u += 12) {
+      const L = Math.min(12, D - u), mid = u + L / 2;
+      const split = Math.abs(Math.abs(mid) - T) < 12;
+      for (const [v, wide] of split ? [[-2.6, 2.6], [2.6, 2.6]] : [[0, 7.8]]) {
+        slab(L, 0.25, wide, mid, high, v, '#8a6444');
+        solid(L, 0.3, wide, mid, high, v);
+      }
+      for (const v of [-3.85, 3.85]) {
+        slab(L, 0.08, 0.1, mid, high + 1.1, v, STEEL);
+        slab(0.1, 1.1, 0.1, u, high + 0.6, v, STEEL);
+      }
+      slab(0.3, high - deck, 0.3, mid, (high + deck) / 2, -1.6, STEEL);
+      slab(0.3, high - deck, 0.3, mid, (high + deck) / 2, 1.6, STEEL);
     }
   }
 
@@ -151,7 +173,7 @@ export function buildBridge(spec: BridgeSpec, out: BridgeBuild) {
     solid(10, deck + 1, Wt * 2 + 2, u, (deck - 1) / 2 - 3, 0);
     for (const k of [-1, 1]) {
       const p = at(u, -1, k * (Wt + 1));
-      add(cyl(5.6, 5.8, 5, p.x, p.y, p.z, 4), GRANITE_D, p.z);
+      add(cyl(5.6, 5.8, 5, 0, 0, 0, 4).rotateY(yaw).translate(p.x, p.y, p.z), GRANITE_D, p.z);
     }
     for (const y of [1.6, deck - 2.6]) slab(10.6, 0.5, Wt * 2 + 2.6, u, y, 0, '#c4ac90');
     // the wall above the deck: one stone face with two pointed openings
@@ -166,9 +188,8 @@ export function buildBridge(spec: BridgeSpec, out: BridgeBuild) {
       face.holes.push(hole);
     }
     const g = new ExtrudeGeometry(face, { depth: 5.4, bevelEnabled: true, bevelThickness: 0.25, bevelSize: 0.2, bevelSegments: 1, curveSegments: 10 }).translate(0, 0, -2.7);
-    if (alongX) g.rotateY(Math.PI / 2);
     const p = at(u, 0, 0);
-    add(g.translate(p.x, 0, p.z), GRANITE, p.z);
+    add(g.rotateY(Math.PI / 2).rotateY(yaw).translate(p.x, 0, p.z), GRANITE, p.z);
     // courses, cornice and cap
     for (const y of [spring, apex + 3]) slab(6.2, 0.45, Wt * 2 + 0.2, u, y, 0, '#c4ac90');
     slab(7.2, 1, Wt * 2 + 1.2, u, top - 3.6, 0, '#c4ac90');
@@ -197,8 +218,9 @@ export function buildBridge(spec: BridgeSpec, out: BridgeBuild) {
     if (a <= T) return low + (saddle - low) * (a / T) ** 2;
     return anchorY + (saddle - anchorY) * Math.max(0, (A - a) / (A - T)) ** 1.5;
   };
-  for (const s of [-1, 1]) {
-    const v = s * (W / 2 + 0.35);
+  // the old stone bridge hangs from four cables, the steel ones from two doubled
+  for (const v of spec.steel ? [-(W / 2 + 0.35), W / 2 + 0.35] : [-(W / 2 + 0.35), -2.2, 2.2, W / 2 + 0.35]) {
+    const s = Math.sign(v), outer = Math.abs(v) > 3;
     // points every few metres, meeting exactly at the saddles and anchorages
     const us: number[] = [];
     for (const [from, to] of [[-A, -T], [-T, T], [T, A]]) {
@@ -211,24 +233,24 @@ export function buildBridge(spec: BridgeSpec, out: BridgeBuild) {
       if (spec.steel) rod(at(us[i], cable(us[i]), v + s * 0.9), at(us[i + 1], cable(us[i + 1]), v + s * 0.9), 0.26, BLUE_L, 6);
       for (let k = 0; k < 2; k++) out.lights.push(a.clone().lerp(b, k / 2).add(new Vector3(0, 0.5, 0)));
     }
-    for (let u = -A + 6; u < A - 3; u += 5.2) {
+    for (let u = -A + 6; u < A - 3; u += outer ? 5.2 : 10.4) {
       if (Math.abs(Math.abs(u) - T) < 4) continue;
       const yTop = cable(u), yBot = deckY(u) + 0.1;
       if (yTop - yBot > 0.8) rod(at(u, yBot, v), at(u, yTop, v), 0.07, CABLE, 4);
     }
-    if (!spec.steel) for (const t of [-T, T]) for (let k = 1; k <= 5; k++) for (const dir of [-1, 1]) {
-      const u = t + dir * k * ((T * 0.8) / 5);
+    if (!spec.steel) for (const t of [-T, T]) for (let k = 1; k <= 11; k++) for (const dir of [-1, 1]) {
+      const u = t + dir * k * ((T * 0.9) / 11);
       if (Math.abs(u) > D) continue;
       rod(at(t + dir * 2.8, saddle - 2 - k * 0.4, v), at(u, deck + 0.1, v), 0.055, CABLE, 4);
     }
     // the masonry that holds the cable's end
-    for (const end of [-A, A]) {
+    if (outer) for (const end of [-A, A]) {
       const y = deckY(end);
       slab(5, y + 2.6, 1.8, end, (y + 2.6) / 2 - 1.4, v, GRANITE_D);
       solid(5, y + 2.6, 1.8, end, (y + 2.6) / 2 - 1.4, v);
     }
     // lamp posts along the pavement
-    for (let u = -D + 8; u < D; u += 18) {
+    if (outer) for (let u = -D + 8; u < D; u += 18) {
       slab(0.14, 4.6, 0.14, u, deck + 2.3, s * (W / 2 - 0.55), '#1c2028');
       slab(0.12, 0.12, 1, u, deck + 4.6, s * (W / 2 - 1), '#1c2028');
       out.lights.push(at(u, deck + 4.45, s * (W / 2 - 1.5)));

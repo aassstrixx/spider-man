@@ -2,9 +2,9 @@
 // parapets, roof clutter, street furniture, signs and screens of the city. There
 // are far too many of these to keep as colliders all at once, so they are made
 // around the hero as they go and let go behind them.
-import { BufferGeometry } from 'three';
 import type { Physics } from '../physics/Physics';
 import type { Prop, PropKind, Screen } from './layout';
+import type { PropStyle } from './props';
 
 /** a box: size, then centre, in the prop's own space */
 type BoxSpec = [number, number, number, number, number, number];
@@ -118,25 +118,66 @@ export class Detail {
   private stale = false;
   private wait = 0;
 
-  constructor(private physics: Physics, props: Prop[], screens: Screen[], geometry: (kind: PropKind) => BufferGeometry | undefined) {
+  constructor(private physics: Physics, private styles: Partial<Record<string, PropStyle>>) {}
+
+  private pinned = new Set<number>();
+
+  /** keep the fittings of a neighbourhood solid from now on (for tests) */
+  pin(x: number, z: number, reach: number) {
+    for (let i = Math.floor((x - reach) / CELL); i <= Math.floor((x + reach) / CELL); i++) {
+      for (let j = Math.floor((z - reach) / CELL); j <= Math.floor((z + reach) / CELL); j++) {
+        const k = key(i, j);
+        this.pinned.add(k);
+        if (this.live.has(k)) continue;
+        const handles: number[] = [];
+        for (const item of this.cells.get(k) ?? []) this.build(item, handles);
+        this.live.set(k, handles);
+      }
+    }
+    this.physics.step();
+  }
+
+  /** take in a patch of the city's fittings; hand the result back to `remove` */
+  add(props: Prop[], screens: Screen[] = []): object[] {
+    const out: object[] = [];
     for (const p of props) {
       const textured = p.kind === 'vsign';
       const shape = SHAPES[p.kind];
-      if (!shape && !textured) continue;
-      this.put(p.x, p.z, { p });
-      if (shape?.hull && !this.hulls.has(p.kind)) {
-        const g = geometry(p.kind);
-        if (g) this.hulls.set(p.kind, [Array.from(g.getAttribute('position').array)]);
-      }
+      const style = this.styles[p.kind];
+      if (!shape && !textured && !style?.solid && !style?.stairs) continue;
+      out.push(this.put(p.x, p.z, { p }));
+      if (shape?.hull && !this.hulls.has(p.kind) && style) this.hulls.set(p.kind, [Array.from(style.geometry.getAttribute('position').array)]);
     }
-    for (const screen of screens) this.put(screen.x, screen.z, { screen });
+    for (const screen of screens) out.push(this.put(screen.x, screen.z, { screen }));
+    return out;
   }
 
-  private put(x: number, z: number, item: Item) {
+  remove(items: object[]) {
+    const gone = new Set(items as Item[]);
+    for (const [k, list] of this.cells) {
+      const left = list.filter((i) => !gone.has(i));
+      if (left.length === list.length) continue;
+      if (left.length) this.cells.set(k, left); else this.cells.delete(k);
+      this.forget(k);
+    }
+  }
+
+  private put(x: number, z: number, item: Item): Item {
     const k = key(Math.floor(x / CELL), Math.floor(z / CELL));
     let list = this.cells.get(k);
     if (!list) this.cells.set(k, (list = []));
     list.push(item);
+    // (a square already solid is built afresh with the newcomer in it)
+    this.forget(k);
+    return item;
+  }
+
+  private forget(k: number) {
+    const handles = this.live.get(k);
+    if (!handles) return;
+    for (const h of handles) this.physics.drop(h);
+    this.live.delete(k);
+    this.stale ||= handles.length > 0;
   }
 
   /**
@@ -178,7 +219,7 @@ export class Detail {
     // let go well behind, so that pacing to and fro over a line costs nothing
     if (this.live.size > want.size + 40) {
       for (const [k, handles] of this.live) {
-        if (want.has(k)) continue;
+        if (want.has(k) || this.pinned.has(k)) continue;
         for (const h of handles) this.physics.drop(h);
         this.live.delete(k);
         changed ||= handles.length > 0;
@@ -210,7 +251,18 @@ export class Detail {
       out.push(ph.addTurned(p.x, p.y, p.z, 0.14, p.sy, p.sx, p.rot).handle);
       return;
     }
-    const shape = SHAPES[p.kind]!;
+    const style = this.styles[p.kind];
+    for (const [w, h, d, y, off] of style?.stairs ?? []) {
+      out.push(ph.addTurned(p.x + Math.sin(p.rot) * off, p.y + y, p.z + Math.cos(p.rot) * off, w, h, d, p.rot).handle);
+    }
+    if (style?.solid) {
+      const [w, h, d, y] = style.solid;
+      // wall props sit in front of their wall
+      const front = p.kind === 'stoop' ? 1.2 : 0;
+      out.push(ph.addTurned(p.x + Math.sin(p.rot) * front, p.y + y * p.sy, p.z + Math.cos(p.rot) * front, w * p.sx, h * p.sy, d * p.sz, p.rot).handle);
+    }
+    const shape = SHAPES[p.kind];
+    if (!shape) return;
     const keep = (h: number) => { out.push(h); if (shape.thin) ph.thin.add(h); };
     for (const [w, h, d, x, y, z] of shape.boxes ?? []) keep(ph.addTurned(...at(x, y, z), w * p.sx, h * p.sy, d * p.sz, p.rot).handle);
     for (const [r, h, x, y, z] of shape.cyls ?? []) keep(ph.addCylinder(...at(x, y, z), r * p.sx, h * p.sy).handle);

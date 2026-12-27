@@ -7,7 +7,8 @@ import type { Line } from '../missions/types';
 import type { Marker, MissionUI } from '../missions/MissionManager';
 import { angleDiff } from '../core/math';
 import { formatTime, type CourseState } from '../missions/courses';
-import { Minimap, type MapBuilding, type MapMark } from './Minimap';
+import { Minimap, type MapMark } from './Minimap';
+import type { MapSource } from './mapData';
 import { paint } from './art';
 import { sign } from './emblem';
 import { el, keyName } from './dom';
@@ -151,8 +152,8 @@ export class UI implements MissionUI {
 
   error(message: string) { this.loading.fail(message); }
 
-  /** the buildings the minimap is drawn from */
-  setMap(buildings: MapBuilding[]) { this.minimap.build(buildings); }
+  /** what the minimap is drawn from */
+  setMap(source: MapSource) { this.minimap.build(source); }
 
   /** the city the full map is drawn from */
   setWorld(city: City) { this.map.setCity(city); }

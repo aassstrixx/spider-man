@@ -1,0 +1,204 @@
+// The real city's geography, read from the pack that tools/map cooks out of open
+// data (© OpenStreetMap contributors, ODbL; NYC Open Data). Everything is in
+// game metres: +x is east of the street grid, +z south, and (0, 0) lies between
+// the screens at Broadway and Seventh Avenue.
+import packUrl from '../../assets/city/manhattan.pack?url';
+import { CHUNK, decode, type Building, type Street, type Tree } from './format';
+import { loadRoadbed, Paving, survey, type Patch } from './roadbed';
+
+export { CHUNK, Flag, Kind, Style, type Building, type Street, type Tree } from './format';
+export type P = [number, number];
+
+export interface Sight { id: string; name: string; x: number; z: number; about: number | null; roof: number | null; ring: P[] | null }
+export interface SpanData {
+  id: string; name: string; found: boolean; mid: P; dir: P;
+  /** metres: the river span, each side span, towers above the water, deck width and height */
+  main: number; side: number; tower: number; width: number; deck: number;
+  lines: P[][];
+}
+export interface Layers {
+  areas: Record<string, P[][]>;
+  lines: Record<string, { w?: number; bridge?: 1; name?: string; p: P[] }[]>;
+  points: Record<string, P[]>;
+}
+export interface Park extends Layers {
+  outline: P[];
+  /** x, z, trunk in inches, species group */
+  trees: [number, number, number, number][];
+  /** heights in decimetres above the flat city, row by row */
+  terrain: { x0: number; z0: number; cell: number; nx: number; nz: number; h: number[] };
+}
+export interface CityIndex {
+  attribution: string[];
+  names: string[];
+  land: { borough: string; ring: P[] }[];
+  parks: { name: string; kind: string; rings: P[][] }[];
+  sights: Sight[];
+  bridges: SpanData[];
+}
+
+/** one building with what is worked out from its outline */
+export interface Block extends Building {
+  /** bounds and middle of the footprint */
+  x0: number; x1: number; z0: number; z1: number; x: number; z: number;
+}
+
+export interface CityChunk { i: number; j: number; x: number; z: number; buildings: Block[]; streets: Street[]; trees: Tree[]; patches: Patch[] }
+
+export interface CityData {
+  index: CityIndex;
+  park: Park;
+  square: Layers;
+  chunks: CityChunk[];
+  chunk(i: number, j: number): CityChunk | undefined;
+}
+
+export let data: CityData;
+
+const key = (i: number, j: number) => (i + 512) * 1024 + (j + 512);
+
+export async function loadCity(): Promise<CityData> {
+  if (data) return data;
+  const packed = await (await fetch(packUrl)).arrayBuffer();
+  const bytes = new Uint8Array(packed);
+  // (a server may already have undone the gzip on the way)
+  const raw = bytes[0] === 0x1f && bytes[1] === 0x8b
+    ? await new Response(new Blob([packed]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
+    : packed;
+  const headLength = new DataView(raw).getUint32(0, true);
+  const head = JSON.parse(new TextDecoder().decode(new Uint8Array(raw, 4, headLength))) as {
+    index: CityIndex; park: Park; square: Layers; chunks: [number, number, number, number][];
+  };
+  const base = 4 + headLength;
+  const roadbed = await loadRoadbed();
+  const map = new Map<number, CityChunk>();
+  const chunks = head.chunks.map(([i, j, offset, length]) => {
+    const c = decode(i, j, raw.slice(base + offset, base + offset + length));
+    const buildings = c.buildings.map((b): Block => {
+      let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+      for (const [x, z] of b.ring) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
+      return { ...b, x0, x1, z0, z1, x: (x0 + x1) / 2, z: (z0 + z1) / 2 };
+    });
+    const filed = roadbed.get(`${i},${j}`);
+    survey(c.streets, filed);
+    const chunk: CityChunk = { i, j, x: (i + 0.5) * CHUNK, z: (j + 0.5) * CHUNK, buildings, streets: c.streets, trees: c.trees, patches: filed?.patches ?? [] };
+    map.set(key(i, j), chunk);
+    return chunk;
+  });
+  data = { index: head.index, park: head.park, square: head.square, chunks, chunk: (i, j) => map.get(key(i, j)) };
+  return data;
+}
+
+// ---------------------------------------------------------------- shapes
+
+export function inRing(x: number, z: number, ring: P[]): boolean {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [ax, az] = ring[i], [bx, bz] = ring[j];
+    if ((az > z) !== (bz > z) && x < ((bx - ax) * (z - az)) / (bz - az) + ax) inside = !inside;
+  }
+  return inside;
+}
+
+export function ringArea(ring: P[]): number {
+  let a = 0;
+  for (let i = 0; i < ring.length; i++) {
+    const p = ring[i], q = ring[(i + 1) % ring.length];
+    a += p[0] * q[1] - q[0] * p[1];
+  }
+  return a / 2;
+}
+
+/** is a point on the surveyed roadway (and not on a median or a closed plaza)? */
+export function onRoadway(x: number, z: number): boolean {
+  let road = false;
+  const ci = Math.floor(x / CHUNK), cj = Math.floor(z / CHUNK);
+  // (a piece of roadway is filed under the square its middle is in, and may reach into the next)
+  for (let i = ci - 1; i <= ci + 1; i++) {
+    for (let j = cj - 1; j <= cj + 1; j++) {
+      for (const p of data.chunk(i, j)?.patches ?? []) {
+        let b = bounds.get(p);
+        if (!b) {
+          b = [Infinity, -Infinity, Infinity, -Infinity];
+          for (const [px, pz] of p.rings[0]) b = [Math.min(b[0], px), Math.max(b[1], px), Math.min(b[2], pz), Math.max(b[3], pz)];
+          bounds.set(p, b);
+        }
+        if (x < b[0] || x > b[1] || z < b[2] || z > b[3] || !inRing(x, z, p.rings[0]) || p.rings.some((h, n) => n && inRing(x, z, h))) continue;
+        if (p.kind !== Paving.Road) return false;
+        road = true;
+      }
+    }
+  }
+  return road;
+}
+const bounds = new WeakMap<Patch, [number, number, number, number]>();
+
+/** the chunks whose squares come within `reach` of a point */
+export function chunksNear(x: number, z: number, reach: number): CityChunk[] {
+  const out: CityChunk[] = [];
+  for (let i = Math.floor((x - reach) / CHUNK); i <= Math.floor((x + reach) / CHUNK); i++) {
+    for (let j = Math.floor((z - reach) / CHUNK); j <= Math.floor((z + reach) / CHUNK); j++) {
+      const c = data.chunk(i, j);
+      if (c) out.push(c);
+    }
+  }
+  return out;
+}
+
+/** the buildings whose bounds come within `reach` of a point */
+export function buildingsNear(x: number, z: number, reach: number): Block[] {
+  const out: Block[] = [];
+  // (the widest footprints reach a couple of hundred metres from their middle)
+  for (const c of chunksNear(x, z, reach + 200)) {
+    for (const b of c.buildings) if (b.x0 < x + reach && b.x1 > x - reach && b.z0 < z + reach && b.z1 > z - reach) out.push(b);
+  }
+  return out;
+}
+
+/** the building standing over a point, if any */
+export const buildingAt = (x: number, z: number) => buildingsNear(x, z, 0.5).find((b) => inRing(x, z, b.ring));
+
+// ---------------------------------------------------------------- land
+
+/** a bit for every cell of ground, so that "is this water" costs nothing */
+export const LAND_CELL = 4;
+const LX0 = -3600, LZ0 = -15200, LNX = 2100, LNZ = 6600;
+let landBits: Uint8Array | null = null;
+
+function rasterize(): Uint8Array {
+  const bits = new Uint8Array((LNX * LNZ + 7) >> 3);
+  const rings = [...data.index.land.map((l) => l.ring), ...SHORE_EXTRA];
+  for (const ring of rings) {
+    let z0 = Infinity, z1 = -Infinity;
+    for (const [, z] of ring) { z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
+    for (let j = Math.max(0, Math.floor((z0 - LZ0) / LAND_CELL)); j <= Math.min(LNZ - 1, Math.floor((z1 - LZ0) / LAND_CELL)); j++) {
+      const z = LZ0 + (j + 0.5) * LAND_CELL, xs: number[] = [];
+      for (let a = 0, b = ring.length - 1; a < ring.length; b = a++) {
+        const [ax, az] = ring[a], [bx, bz] = ring[b];
+        if ((az > z) !== (bz > z)) xs.push(ax + ((z - az) / (bz - az)) * (bx - ax));
+      }
+      xs.sort((p, q) => p - q);
+      for (let k = 0; k + 1 < xs.length; k += 2) {
+        const from = Math.max(0, Math.ceil((xs[k] - LX0) / LAND_CELL - 0.5)), to = Math.min(LNX - 1, Math.floor((xs[k + 1] - LX0) / LAND_CELL - 0.5));
+        for (let i = from, n = j * LNX + from; i <= to; i++, n++) bits[n >> 3] |= 1 << (n & 7);
+      }
+    }
+  }
+  return bits;
+}
+
+/**
+ * The New Jersey bank of the Hudson is not in the city's data: its shore was
+ * placed by eye, a straight run about a mile off Manhattan.
+ */
+export const SHORE_EXTRA: P[][] = [
+  [[-4200, -15200], [-3000, -15200], [-2750, -12800], [-2500, -7000], [-2350, -3000], [-2300, 0], [-2250, 2500], [-2300, 4500], [-2200, 6400], [-2600, 8200], [-4200, 8600]],
+];
+
+export function onLand(x: number, z: number): boolean {
+  landBits ??= rasterize();
+  const i = Math.floor((x - LX0) / LAND_CELL), j = Math.floor((z - LZ0) / LAND_CELL);
+  if (i < 0 || j < 0 || i >= LNX || j >= LNZ) return false;
+  const n = j * LNX + i;
+  return (landBits[n >> 3] & (1 << (n & 7))) !== 0;
+}

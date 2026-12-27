@@ -3,7 +3,7 @@
 import type { Input } from '../core/Input';
 import type { Settings } from '../core/Settings';
 import { COURSES, formatTime, type Course } from '../missions/courses';
-import { BRIDGE_Z, BRIDGE2_Z, RIVER_HALF } from '../world/layout';
+import { data } from '../world/city/data';
 import { desktop } from '../desktop/bridge';
 import { logo } from './art';
 import { mark } from './emblem';
@@ -23,13 +23,20 @@ function route(c: Course): string {
   const cx = (Math.max(...xs) + Math.min(...xs)) / 2, cz = (Math.max(...zs) + Math.min(...zs)) / 2;
   const w = size, h = size / 1.6;
   const line = points.map(([x, z]) => `${x},${z}`).join(' ');
-  let streets = '';
-  for (let x = Math.ceil((cx - w / 2 - RIVER_HALF) / 80) * 80 + RIVER_HALF; x < cx + w / 2; x += 80) streets += `M${x} ${cz - h}V${cz + h}`;
-  for (let z = Math.ceil((cz - h / 2) / 80) * 80; z < cz + h / 2; z += 80) streets += `M${cx - w} ${z}H${cx + w}`;
+  // the real streets and bridges round the route
+  let streets = '', bridges = '';
+  const near = (x: number, z: number) => Math.abs(x - cx) < w * 0.7 && Math.abs(z - cz) < h * 0.9;
+  for (const chunk of data?.chunks ?? []) {
+    if (Math.abs(chunk.x - cx) > w * 0.7 + 200 || Math.abs(chunk.z - cz) > h * 0.9 + 200) continue;
+    for (const st of chunk.streets) if (st.width > 8 && st.points.some(([x, z]) => near(x, z))) streets += 'M' + st.points.map(([x, z]) => `${x} ${z}`).join('L');
+  }
+  for (const b of data?.index.bridges ?? []) {
+    const k = b.main / 2 + b.side;
+    bridges += `M${b.mid[0] - b.dir[0] * k} ${b.mid[1] - b.dir[1] * k}L${b.mid[0] + b.dir[0] * k} ${b.mid[1] + b.dir[1] * k}`;
+  }
   return `<svg viewBox="${cx - w / 2} ${cz - h / 2} ${w} ${h}" aria-hidden="true">
-    <path d="${streets}" class="r-street"/>
-    <rect x="${-RIVER_HALF}" y="${cz - h}" width="${RIVER_HALF * 2}" height="${h * 2}" class="r-water"/>
-    <path d="M${-RIVER_HALF} ${BRIDGE_Z}H${RIVER_HALF}M${-RIVER_HALF} ${BRIDGE2_Z}H${RIVER_HALF}" class="r-bridge"/>
+    <path d="${streets}" class="r-street" fill="none"/>
+    <path d="${bridges}" class="r-bridge"/>
     <polyline points="${line}" class="r-line" style="stroke-width:${w / 60}"/>
     ${points.slice(1).map(([x, z]) => `<circle cx="${x}" cy="${z}" r="${w / 55}" class="r-ring"/>`).join('')}
     <circle cx="${points[0][0]}" cy="${points[0][1]}" r="${w / 34}" class="r-start"/>

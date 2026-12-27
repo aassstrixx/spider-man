@@ -10,8 +10,8 @@ import { worldGradient, worldUniforms } from './materials';
 import { skyUniform } from './sky';
 import { rng } from '../core/math';
 
-const SIZE_X = 4096, SIZE_Y = 2048;
-const WIDE = 40, TALL = 16, TICKERS = 2;
+const SIZE_X = 4096, SIZE_Y = 3072;
+const WIDE = 40, TALL = 16, SQUARE = 16, TICKERS = 2;
 
 type Motif = 'sun' | 'rings' | 'waves' | 'bottle' | 'bowl' | 'rocket' | 'shoe' | 'profile' | 'skyline' | 'note' | 'leaf' | 'ticket' | 'wing' | 'ball' | 'star' | 'eye' | 'cup' | 'auto' | 'lens';
 /** brand, second line, small print, background from, to, ink, motif */
@@ -115,13 +115,13 @@ function poster(g: CanvasRenderingContext2D, ad: Ad, w: number, h: number) {
   wash.addColorStop(1, to);
   g.fillStyle = wash; g.fillRect(0, 0, w, h);
   // a soft studio light behind the product
-  const tall = h > w;
-  const mx = tall ? w * 0.5 : w * 0.77, my = tall ? h * 0.33 : h * 0.47;
+  const tall = h >= w * 0.9, even = tall && h < w * 1.2;
+  const mx = tall ? w * 0.5 : w * 0.77, my = tall ? h * (even ? 0.29 : 0.33) : h * 0.47;
   const glow = g.createRadialGradient(mx, my, 4, mx, my, Math.min(w, h) * 0.7);
   glow.addColorStop(0, 'rgba(255,255,255,0.28)');
   glow.addColorStop(1, 'rgba(255,255,255,0)');
   g.fillStyle = glow; g.fillRect(0, 0, w, h);
-  motif(g, kind, mx, my, Math.min(w, h) * 0.42, ink, to);
+  motif(g, kind, mx, my, Math.min(w, h) * (even ? 0.27 : 0.42), ink, to);
   g.fillStyle = ink;
   g.textBaseline = 'alphabetic';
   if (tall) {
@@ -155,6 +155,8 @@ function atlas(): CanvasTexture {
     // one loop of the message stretched to the strip, so that it scrolls without a seam
     g.save(); g.scale(SIZE_X / g.measureText(NEWS[i]).width, 1); g.fillText(NEWS[i], 0, 34); g.restore();
   });
+  // square boards: the same houses, laid out on the middle of the sheet
+  for (let i = 0; i < SQUARE; i++) tile((i % 8) * 512, 2048 + Math.floor(i / 8) * 512, 512, 512, () => { g.scale(2, 2); poster(g, ADS[(i * 5 + 1) % ADS.length], 256, 256); });
   tile(0, 1920, 768, 128, () => {
     g.fillStyle = '#2a0a12'; g.fillRect(0, 0, 768, 128);
     g.fillStyle = '#ffe2a0'; g.textBaseline = 'middle';
@@ -182,36 +184,59 @@ function screenMaterial(): ShaderMaterial {
     vertexShader: `
       attribute vec4 aShow;      // kind, first tile, phase, mode
       attribute vec2 aSizeM;
-      varying vec2 vQ; varying vec4 vShow; varying vec2 vSizeM;
+      attribute vec2 aCrop;
+      varying vec2 vQ; varying vec4 vShow; varying vec2 vSizeM; varying vec2 vCrop;
       #include <fog_pars_vertex>
       void main(){
-        vQ = uv; vShow = aShow; vSizeM = aSizeM;
+        vQ = uv; vShow = aShow; vSizeM = aSizeM; vCrop = aCrop;
         vec4 mvPosition = modelViewMatrix * instanceMatrix * vec4(position, 1.0);
         gl_Position = projectionMatrix * mvPosition;
         #include <fog_vertex>
       }`,
     fragmentShader: `
       uniform sampler2D map; uniform float uTime;
-      varying vec2 vQ; varying vec4 vShow; varying vec2 vSizeM;
+      varying vec2 vQ; varying vec4 vShow; varying vec2 vSizeM; varying vec2 vCrop;
       #include <fog_pars_fragment>
       // a tile of the atlas, q from its top left corner
       vec3 tile(int kind, float index, vec2 q){
+        // (a whole number carried across a face wavers in its last digits, which
+        // would flip mod() between the first tile and one off the sheet)
+        index = floor(index + 0.5);
         vec2 px;
         if (kind == 0) { float i = mod(index, ${WIDE}.0); px = vec2(mod(i, 8.0) * 512.0, floor(i / 8.0) * 256.0) + clamp(q, 0.004, 0.996) * vec2(512.0, 256.0); }
         else if (kind == 1) { float i = mod(index, ${TALL}.0); px = vec2(i * 256.0, 1280.0) + clamp(q, 0.004, 0.996) * vec2(256.0, 512.0); }
         else if (kind == 2) px = vec2(fract(q.x) * 4096.0, 1792.0 + mod(index, ${TICKERS}.0) * 64.0 + clamp(q.y, 0.03, 0.97) * 64.0);
-        else px = vec2(0.0, 1920.0) + clamp(q, 0.004, 0.996) * vec2(768.0, 128.0);
-        return texture2D(map, vec2(px.x / 4096.0, 1.0 - px.y / 2048.0)).rgb;
+        else if (kind == 3) px = vec2(0.0, 1920.0) + clamp(q, 0.004, 0.996) * vec2(768.0, 128.0);
+        else { float i = mod(index, ${SQUARE}.0); px = vec2(mod(i, 8.0) * 512.0, 2048.0 + floor(i / 8.0) * 512.0) + clamp(q, 0.004, 0.996) * vec2(512.0, 512.0); }
+        return texture2D(map, vec2(px.x / ${SIZE_X}.0, 1.0 - px.y / ${SIZE_Y}.0)).rgb;
       }
       void main(){
         int kind = int(vShow.x + 0.5), mode = int(vShow.w + 0.5);
         vec2 q = vec2(vQ.x, 1.0 - vQ.y);
         float t = uTime + vShow.z * 40.0;
+        // the whole picture may be wider than this face, where it turns a corner
+        float span = vCrop.y - vCrop.x;
+        float whole = vSizeM.x / span;
+        q.x = vCrop.x + q.x * span;
+        vec2 raw = q;
+        // cover the board with the picture without stretching it
+        if (kind == 0 || kind == 1 || kind == 4) {
+          float shape = kind == 0 ? 2.0 : kind == 1 ? 0.5 : 1.0;
+          float board = whole / vSizeM.y;
+          if (board > shape) q.y = 0.5 + (q.y - 0.5) * max(shape / board, 0.72);
+          else q.x = 0.5 + (q.x - 0.5) * max(board / shape, 0.72);
+        }
         vec3 col;
         if (kind == 2) {
-          col = tile(kind, vShow.y, vec2(q.x * vSizeM.x / (vSizeM.y * 64.0) + t * 0.0175, q.y)) * 1.15;
+          col = tile(kind, vShow.y, vec2(q.x * whole / (vSizeM.y * 64.0) + t * 0.0175, q.y)) * 1.15;
         } else if (kind == 3) {
           col = tile(kind, 0.0, q) * (0.95 + 0.25 * step(0.5, fract(t * 1.3)) * step(min(q.y, 1.0 - q.y), 0.16));
+        } else if (mode == 4) {
+          // paint on brick: flat, faded and worn, lit only by the sky and the street
+          col = tile(kind, vShow.y, q);
+          col = mix(vec3(dot(col, vec3(0.3, 0.6, 0.1))), col, 0.62) * 0.8 + 0.05;
+          float grain = fract(sin(dot(floor(raw * vSizeM * vec2(4.0, 13.0)), vec2(12.99, 78.23))) * 43758.5);
+          col *= (0.86 + 0.14 * step(0.3, grain)) * mix(0.8, 0.17, NIGHT);
         } else if (mode == 0) {
           // printed vinyl, lit from a row of lamps along its foot
           float lamp = 0.6 + 0.4 * pow(abs(cos(q.x * vSizeM.x * 1.1)), 3.0);
@@ -227,13 +252,13 @@ function screenMaterial(): ShaderMaterial {
           if (mode == 3) p = (q - 0.5) * (0.94 - 0.05 * sin(t * 0.35)) + 0.5 + vec2(sin(t * 0.21), cos(t * 0.17)) * 0.022;
           col = tile(kind, index, p) * 1.05;
           // the LED grid, seen only close up, and a slow sweep of brightness
-          vec2 led = q * vSizeM * 7.0;
+          vec2 led = raw * vec2(whole, vSizeM.y) * 7.0;
           float near = 1.0 - smoothstep(0.25, 0.6, max(fwidth(led.x), fwidth(led.y)));
           col *= 1.0 - 0.45 * near * smoothstep(0.3, 0.5, max(abs(fract(led.x) - 0.5), abs(fract(led.y) - 0.5)));
           col *= 0.96 + 0.08 * sin((q.x + q.y) * 3.0 - t * 1.1);
         }
         // a little flatter against a bright sky
-        if (mode != 0 || kind > 1) col *= mix(0.92, 1.0, NIGHT);
+        if ((mode != 0 && mode != 4) || kind == 2 || kind == 3) col *= mix(0.92, 1.0, NIGHT);
         gl_FragColor = vec4(col, 1.0);
         #include <fog_fragment>
       }`,
@@ -241,36 +266,45 @@ function screenMaterial(): ShaderMaterial {
   return material;
 }
 
-const KINDS: Screen['kind'][] = ['wide', 'tall', 'ticker', 'gate'];
+const KINDS: Screen['kind'][] = ['wide', 'tall', 'ticker', 'gate', 'square'];
 
 /** the screens of one patch of city: faces and their frames, one draw each */
 export function buildScreens(screens: Screen[]): Group {
   const g = new Group();
   const n = screens.length;
   const plane = new PlaneGeometry(1, 1);
-  const show = new Float32Array(n * 4), size = new Float32Array(n * 2);
+  const show = new Float32Array(n * 4), size = new Float32Array(n * 2), crop = new Float32Array(n * 2);
   const faces = new InstancedMesh(plane, screenMaterial(), n);
   frame ??= new MeshToonMaterial({ color: '#23222a', gradientMap: worldGradient() });
-  const frames = new InstancedMesh(new BoxGeometry(1, 1, 1), frame, n);
+  // (paint on a wall has no frame)
+  const framed = screens.filter((b) => b.mode !== 'paint').length;
+  const frames = new InstancedMesh(new BoxGeometry(1, 1, 1), frame, Math.max(1, framed));
+  frames.count = framed;
   const m = new Matrix4(), q = new Quaternion(), p = new Vector3(), s = new Vector3(), up = new Vector3(0, 1, 0);
+  let edge = 0;
   screens.forEach((b, i) => {
     const r = rng(Math.floor(b.seed * 1e6) + 1);
     const kind = KINDS.indexOf(b.kind);
     const pick = r();
-    // printed board, slideshow, moving picture or a still screen
-    const mode = kind > 1 ? 1 : pick < 0.24 ? 0 : pick < 0.55 ? 2 : pick < 0.82 ? 3 : 1;
-    const index = kind === 0 ? (r() * WIDE) | 0 : kind === 1 ? (r() * TALL) | 0 : (r() * TICKERS) | 0;
+    // printed board, slideshow, moving picture, still screen or paint
+    const mode = kind === 2 || kind === 3 ? 1 : b.mode === 'paint' ? 4 : b.mode === 'print' ? 0 : pick < 0.1 ? 0 : pick < 0.45 ? 2 : pick < 0.8 ? 3 : 1;
+    const index = (r() * (kind === 0 ? WIDE : kind === 1 ? TALL : kind === 4 ? SQUARE : TICKERS)) | 0;
     show.set([kind, index, r(), mode], i * 4);
     size.set([b.w, b.h], i * 2);
+    crop.set(b.crop ?? [0, 1], i * 2);
     q.setFromAxisAngle(up, b.rot);
     faces.setMatrixAt(i, m.compose(p.set(b.x, b.y, b.z), q, s.set(b.w, b.h, 1)));
-    p.set(b.x - Math.sin(b.rot) * 0.2, b.y, b.z - Math.cos(b.rot) * 0.2);
-    frames.setMatrixAt(i, m.compose(p, q, s.set(b.w + 0.45, b.h + 0.45, 0.34)));
+    if (b.mode === 'paint') return;
+    // the housing, from the wall out to just behind the face
+    p.set(b.x - Math.sin(b.rot) * 0.11, b.y, b.z - Math.cos(b.rot) * 0.11);
+    frames.setMatrixAt(edge++, m.compose(p, q, s.set(b.w + 0.18, b.h + 0.18, 0.2)));
   });
   plane.setAttribute('aShow', new InstancedBufferAttribute(show, 4));
   plane.setAttribute('aSizeM', new InstancedBufferAttribute(size, 2));
+  plane.setAttribute('aCrop', new InstancedBufferAttribute(crop, 2));
   faces.computeBoundingSphere();
   frames.computeBoundingSphere();
+  faces.userData.own = frames.userData.own = true;
   g.add(faces, frames);
   return g;
 }

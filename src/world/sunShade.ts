@@ -1,13 +1,14 @@
-// Sun and moon shadows for the whole city at the cost of two texture reads. The light
-// stands in only a few directions, so for each of them the height below which each spot of ground is in shade is computed
-// once from the building volumes and stored as a small map.
+// Sun and moon shadows for the city round the hero at the cost of two texture
+// reads. The light stands in only a few directions, so for each of them the height
+// below which each spot of ground is in shade is computed from the footprints
+// and stored as a small map, laid out afresh as he moves on.
 import { DataTexture, LinearFilter, RedFormat, UnsignedByteType, Vector4 } from 'three';
-import type { Box } from './layout';
+import { buildingsNear } from './city/data';
 import { SUN_DIRS } from './sky';
 
-/** metres per texel, and the half extents of the mapped area */
-const CELL = 4, HX = 1600, HZ = 1280;
-const W = Math.ceil((HX * 2) / CELL), H = Math.ceil((HZ * 2) / CELL);
+/** metres per texel, the half extent of the mapped square, and how far one goes before it moves */
+const CELL = 4, HALF = 800, STEP = 220;
+const W = (HALF * 2) / CELL, H = W;
 
 const make = () => {
   const t = new DataTexture(new Uint8Array(W * H), W, H, RedFormat, UnsignedByteType);
@@ -23,18 +24,36 @@ export const shadeUniforms = {
   uShade: { value: maps[3] },
   uShadeB: { value: maps[3] },
   uShadeMix: { value: 0 },
-  uShadeRect: { value: new Vector4(-HX, -HZ, 1 / (W * CELL), 1 / (H * CELL)) },
+  uShadeRect: { value: new Vector4(-HALF, -HALF, 1 / (W * CELL), 1 / (H * CELL)) },
 };
 
-export function bakeSunShade(boxes: Box[]) {
+let centre: { x: number; z: number } | null = null;
+
+/** bake the square round a point, unless the last one still serves */
+export function bakeSunShade(x: number, z: number) {
+  if (centre && Math.abs(x - centre.x) < STEP && Math.abs(z - centre.z) < STEP) return;
+  centre = { x: Math.round(x / CELL) * CELL, z: Math.round(z / CELL) * CELL };
+  const x0 = centre.x - HALF, z0 = centre.z - HALF;
+  shadeUniforms.uShadeRect.value.set(x0, z0, 1 / (W * CELL), 1 / (H * CELL));
   const height = new Float32Array(W * H);
-  for (const b of boxes) {
-    const top = b.y0 + b.h;
-    if (b.y0 > 30) { if (b.w * b.d < 100) continue; }
-    const inset = b.shape ? 0.85 : 1;
-    const x0 = Math.max(0, Math.round((b.x - (b.w * inset) / 2 + HX) / CELL)), x1 = Math.min(W, Math.round((b.x + (b.w * inset) / 2 + HX) / CELL));
-    const z0 = Math.max(0, Math.round((b.z - (b.d * inset) / 2 + HZ) / CELL)), z1 = Math.min(H, Math.round((b.z + (b.d * inset) / 2 + HZ) / CELL));
-    for (let j = z0; j < z1; j++) for (let i = x0; i < x1; i++) height[j * W + i] = Math.max(height[j * W + i], top);
+  const xs: number[] = [];
+  for (const b of buildingsNear(centre.x, centre.z, HALF)) {
+    const ring = b.ring;
+    const from = Math.max(0, Math.round((b.z0 - z0) / CELL)), to = Math.min(H, Math.round((b.z1 - z0) / CELL));
+    for (let j = from; j < to; j++) {
+      const at = z0 + (j + 0.5) * CELL;
+      xs.length = 0;
+      for (let i = 0, k = ring.length - 1; i < ring.length; k = i++) {
+        const [ax, az] = ring[i], [bx, bz] = ring[k];
+        if ((az > at) !== (bz > at)) xs.push(ax + ((at - az) / (bz - az)) * (bx - ax));
+      }
+      xs.sort((p, q) => p - q);
+      for (let n = 0; n + 1 < xs.length; n += 2) {
+        for (let i = Math.max(0, Math.round((xs[n] - x0) / CELL)), end = Math.min(W, Math.round((xs[n + 1] - x0) / CELL)); i < end; i++) {
+          height[j * W + i] = Math.max(height[j * W + i], b.h);
+        }
+      }
+    }
   }
   SUN_DIRS.forEach((dir, k) => sweep(height, dir, maps[k]));
 }
@@ -58,7 +77,8 @@ function sweep(height: Float32Array, [sx, sy, sz]: [number, number, number], tex
       shade[j * W + i] = Math.max(0, here - drop);
     }
   }
-  for (let k = 0; k < data.length; k++) data[k] = Math.min(255, Math.round(shade[k]));
+  // (the rim is left lit: beyond the square the map is read from its edge)
+  for (let j = 1; j < H - 1; j++) for (let i = 1; i < W - 1; i++) data[j * W + i] = Math.min(255, Math.round(shade[j * W + i]));
   texture.needsUpdate = true;
 }
 

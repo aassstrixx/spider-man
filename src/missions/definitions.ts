@@ -2,7 +2,7 @@
 import { Vector3 } from 'three';
 import type { MissionDef } from './types';
 import type { WorldManager } from '../world/WorldManager';
-import { arenaPoint, BRIDGE_Y, BRIDGE_Z, RAIL_X, RAIL_Y } from '../world/layout';
+import { data } from '../world/city/data';
 
 const v = (x: number, y: number, z: number) => new Vector3(x, y, z);
 
@@ -11,10 +11,12 @@ export function buildMissions(world: WorldManager): MissionDef[] {
   const roof = (x: number, z: number) => world.roofNear(x, z);
   const above = (p: Vector3, h: number) => p.clone().add(v(0, h, 0));
 
-  // rings hang in the street canyons, where there is always a wall to hook
-  const ringA = v(400, 40, -70), ringB = v(400, 46, 0), ringC = v(320, 48, 0);
-  const spot = (name: Parameters<typeof arenaPoint>[0]) => { const p = arenaPoint(name); return v(p.x, p.y, p.z); };
-  const arena1 = spot('binder'), arena2 = spot('ambush'), finalArena = spot('rival');
+  // rings hang in the street canyons, where there is always a wall to hook:
+  // down the avenue from the square and along 42nd Street
+  const ringA = v(0, 46, 90), ringB = v(0, 42, 200), ringC = v(110, 48, 249);
+  const arena1 = world.roofNear(-150, -110, 90), arena2 = world.roofNear(360, 120, 90), finalArena = world.roofNear(180, -560, 110);
+  // the middle of the old stone bridge, on its boardwalk
+  const span = data.index.bridges.find((b) => b.id === 'brooklyn')!;
 
   const story: MissionDef = {
     id: 'misprint', title: 'Разлом тиража', kind: 'story',
@@ -27,7 +29,7 @@ export function buildMissions(world: WorldManager): MissionDef[] {
           { from: start.clone().add(v(3.5, 1.3, 5.6)), to: start.clone().add(v(1.6, 1.7, 2.2)), look: start.clone().add(v(0, 1.55, 0)), dur: 5.5, fov: 40 },
         ],
         lines: [
-          { who: 'Нико', text: 'Площадь Фонарей. Здесь никто не смотрит под ноги — только на экраны. Обычно всё на своих местах.' },
+          { who: 'Нико', text: 'Таймс-сквер. Здесь никто не смотрит под ноги — только на экраны. Обычно всё на своих местах.' },
           { who: 'Нико', text: 'Сегодня небо треснуло над рекой, и из трещины что-то вышло.' },
         ],
       },
@@ -38,7 +40,7 @@ export function buildMissions(world: WorldManager): MissionDef[] {
       },
       {
         type: 'chase', text: 'Догони дрон, укравший осколок разлома', speed: 21,
-        path: [above(ringC, 4), v(240, 44, 0), v(240, 44, -80), v(240, 46, -160), v(160, 46, -160), v(80, 50, -160), v(-80, 46, -160), v(-160, 46, -160), v(-160, 74, -240), above(arena2, 12)],
+        path: [above(ringC, 4), v(230, 44, 249), v(272, 44, 190), v(272, 46, 90), v(272, 50, 4), v(190, 46, 4), v(90, 52, 4), v(0, 48, 30), v(0, 46, 90), v(110, 60, 92), above(arena2, 12)],
         say: { who: 'Нико', text: 'Эй! Этот осколок держит трещину открытой. Верни!' },
       },
       {
@@ -55,7 +57,7 @@ export function buildMissions(world: WorldManager): MissionDef[] {
         lines: [{ who: 'Эхо', text: 'Привет, Нико. В моей версии города ты не справился.' }],
       },
       {
-        type: 'fight', text: 'Победи Эхо на крыше за мостом', at: finalArena, waves: [['echo']],
+        type: 'fight', text: 'Победи Эхо на крыше к северу от площади', at: finalArena, waves: [['echo']],
         say: { who: 'Эхо', text: 'Один из нас — лишняя копия. Это не я.' },
       },
       {
@@ -72,13 +74,13 @@ export function buildMissions(world: WorldManager): MissionDef[] {
     ],
   };
 
-  const raceStart = v(-80, 0, 100);
-  const rescueAt = v(-240, 0, -31);
-  const patrol = v(400, 0, 0);
+  const raceStart = v(272, 0, 330);
+  const rescueAt = v(-276, 0, -40);
+  const patrol = v(272, 0, -154);
   const shards: Vector3[] = [
-    above(roof(-110, -20), 2), above(roof(-260, 200), 2), v(RAIL_X, RAIL_Y + 2, -60), v(0, BRIDGE_Y + 2, BRIDGE_Z),
-    v(44, 79.5, BRIDGE_Z), above(roof(200, 0), 2), above(roof(330, -90), 2), above(roof(480, 130), 2),
-    above(roof(-520, -200), 2), above(roof(-420, 330), 2), above(roof(620, -300), 2), v(-400, 2, 11),
+    above(roof(-110, -20), 2), above(roof(-260, 200), 2), above(roof(499, 936), 2), v(span.mid[0], span.deck + 7, span.mid[1]),
+    above(roof(498, 333), 2), above(roof(200, 0), 2), above(roof(330, -90), 2), above(roof(480, 130), 2),
+    above(roof(-520, -200), 2), above(roof(-420, 330), 2), above(roof(620, -300), 2), v(216, 14, -2159),
   ];
 
   return [
@@ -87,22 +89,22 @@ export function buildMissions(world: WorldManager): MissionDef[] {
       id: 'race', title: 'Испытание скорости', kind: 'side', start: raceStart,
       steps: [{
         type: 'race', text: 'Пройди все метки до конца таймера', time: 62,
-        points: [v(-80, 30, 150), v(-30, 30, 170), v(80, 45, 120), v(160, 60, 40), v(80, 40, -80), v(20, 40, -240), v(-80, 32, -190), above(raceStart, 30)],
+        points: [v(272, 30, 260), v(200, 32, 249), v(60, 45, 249), v(0, 60, 170), v(0, 40, 40), v(90, 40, 4), v(270, 34, 40), above(raceStart, 30)],
       }],
     },
     {
-      id: 'rescue', title: 'Спасение на перекрёстке', kind: 'side', start: v(-240, 0, -18),
+      id: 'rescue', title: 'Спасение на перекрёстке', kind: 'side', start: v(-276, 0, -20),
       steps: [
-        { type: 'rescue', text: 'Отнеси жителя от разлома в безопасное место (E)', at: rescueAt, safe: v(-160, 0, -31), say: { who: 'Житель', text: 'Помогите! Асфальт под ногами превращается в бумагу!' } },
-        { type: 'rescue', text: 'Ещё один человек дальше по улице (E)', at: v(-320, 0, -40), safe: v(-160, 0, -31) },
+        { type: 'rescue', text: 'Отнеси жителя от разлома в безопасное место (E)', at: rescueAt, safe: v(-276, 0, 60), say: { who: 'Житель', text: 'Помогите! Асфальт под ногами превращается в бумагу!' } },
+        { type: 'rescue', text: 'Ещё один человек дальше по улице (E)', at: v(-276, 0, -130), safe: v(-276, 0, 60) },
       ],
     },
     {
-      id: 'shards', title: 'Осколки разлома', kind: 'side', start: v(-240, 0, 80),
+      id: 'shards', title: 'Осколки разлома', kind: 'side', start: v(-276, 0, 120),
       steps: [{ type: 'collect', text: 'Собери осколки по всему городу', points: shards }],
     },
     {
-      id: 'patrol', title: 'Патруль в Неоновом квартале', kind: 'side', start: patrol,
+      id: 'patrol', title: 'Патруль на Шестой авеню', kind: 'side', start: patrol,
       steps: [{ type: 'fight', text: 'Разгони патруль Корректоров', at: patrol, waves: [['grunt', 'grunt', 'grunt'], ['brute', 'drone', 'grunt']] }],
     },
   ];

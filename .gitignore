@@ -5,3 +5,4 @@ dist-single
 tests/shots
 release
 electron/app
+__pycache__/

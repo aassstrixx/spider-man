@@ -1,23 +1,26 @@
-// Round minimap: the city drawn once from its building footprints, then rotated
-// under the hero so that the camera's forward is always up.
+// Round minimap, drawn afresh from the city's map data round the hero and turned
+// so that the camera's forward is always up. Names are written the right way up
+// however the ground is turned.
 import type { Vector3 } from 'three';
-import { HALF_X, HALF_Z, RIVER_HALF, BRIDGE_Z, BRIDGE2_Z, LAND_Z, PIERS, PIER_LENGTH, PITCH, STREET, TIP, ZONES, BOUNDARY, FAR_QUAY, OUT_N } from '../world/layout';
-import { promX, SQUARE_REACH } from '../world/square';
+import type { MapSource } from './mapData';
 
 export interface MapBuilding { x: number; z: number; w: number; d: number; h: number; shape?: number }
 export interface MapMark { pos: Vector3; kind: 'goal' | 'side' | 'enemy' | 'ring' | 'way'; label: string }
 
 const SIZE = 172;
-/** pixels per metre of the baked map and of the view */
-const BAKE = 0.6, VIEW = 0.42;
-const PAD = 480;
-/** the map runs from beyond the head of the river to the far side of the strait */
-const NORTH = -OUT_N + 620, SOUTH = FAR_QUAY + 760;
+/** pixels per metre of the view */
+const VIEW = 0.42;
+/** the side of the squares things are filed in, and how far the view reaches */
+const CELL = 200, REACH = SIZE / VIEW / 2 + 40;
 const COLOURS = { goal: '#ff2e45', side: '#b7a9ac', enemy: '#ff9aa2', ring: '#f4eeea', way: '#ffffff' };
+
+type Point = [number, number];
+interface Cell { buildings: MapBuilding[]; roads: MapSource['roads']; greens: MapSource['greens'] }
 
 export class Minimap {
   private canvas = document.createElement('canvas');
-  private map = document.createElement('canvas');
+  private source: MapSource | null = null;
+  private cells = new Map<string, Cell>();
   private clock = 0;
 
   constructor(parent: HTMLElement) {
@@ -28,70 +31,23 @@ export class Minimap {
     parent.appendChild(this.canvas);
   }
 
-  build(buildings: MapBuilding[]) {
-    this.map.width = (HALF_X + PAD) * 2 * BAKE;
-    this.map.height = (NORTH + SOUTH) * BAKE;
-    const c = this.map.getContext('2d');
-    if (!c) return;
-    const X = (x: number) => (x + HALF_X + PAD) * BAKE, Z = (z: number) => (z + NORTH) * BAKE;
-    c.fillStyle = '#1a1517';
-    c.fillRect(0, 0, this.map.width, this.map.height);
-    // the dark river with its piers and two bridges
-    // the city goes on past the part one can visit
-    c.fillStyle = '#2b2528';
-    for (let x = -HALF_X - PAD; x < HALF_X + PAD; x += PITCH) for (let z = -HALF_Z - PAD; z < LAND_Z; z += PITCH) c.fillRect(X(x + 4), Z(z + 4), (PITCH - STREET) * BAKE, (PITCH - STREET) * BAKE);
-    c.fillStyle = '#060405';
-    c.fillRect(X(-RIVER_HALF), 0, RIVER_HALF * 2 * BAKE, this.map.height);
-    // the harbour, and the island's park running out into it
-    c.fillRect(0, Z(LAND_Z), this.map.width, Z(FAR_QUAY) - Z(LAND_Z));
-    c.fillRect(X(-470), Z(FAR_QUAY), 940 * BAKE, 500 * BAKE);
-    c.fillRect(X(-330), Z(OUT_N - 340), 660 * BAKE, 300 * BAKE);
-    c.fillStyle = '#1e2c22';
-    c.beginPath();
-    TIP.forEach(([x, z], i) => (i ? c.lineTo(X(x), Z(z)) : c.moveTo(X(x), Z(z))));
-    c.closePath();
-    c.fill();
-    c.fillStyle = '#57484a';
-    for (const p of PIERS) c.fillRect(X(p.side > 0 ? RIVER_HALF - 10.5 - PIER_LENGTH : -RIVER_HALF + 10.5), Z(p.z - 4.5), PIER_LENGTH * BAKE, 9 * BAKE);
-    c.fillStyle = '#d6ccc8';
-    for (const z of [BRIDGE_Z, BRIDGE2_Z]) c.fillRect(X(-RIVER_HALF - 4), Z(z - 6), (RIVER_HALF + 4) * 2 * BAKE, 12 * BAKE);
-    c.fillStyle = '#4a4245';
-    for (const s of [-1, 1]) {
-      for (let x = RIVER_HALF; x <= HALF_X; x += PITCH) c.fillRect(X(s * x - 5), Z(-HALF_Z), 10 * BAKE, HALF_Z * 2 * BAKE);
-      for (let z = -HALF_Z; z <= HALF_Z; z += PITCH) c.fillRect(X(s > 0 ? RIVER_HALF : -HALF_X), Z(z - 5), (HALF_X - RIVER_HALF) * BAKE, 10 * BAKE);
+  build(source: MapSource) {
+    this.source = source;
+    this.cells.clear();
+    const file = <K extends keyof Cell>(key: K, item: Cell[K][number], x0: number, z0: number, x1: number, z1: number) => {
+      for (let i = Math.floor(x0 / CELL); i <= Math.floor(x1 / CELL); i++) for (let j = Math.floor(z0 / CELL); j <= Math.floor(z1 / CELL); j++) {
+        const k = `${i},${j}`;
+        let cell = this.cells.get(k);
+        if (!cell) this.cells.set(k, (cell = { buildings: [], roads: [], greens: [] }));
+        (cell[key] as Cell[K][number][]).push(item);
+      }
+    };
+    for (const b of source.buildings) file('buildings', b, b.x, b.z, b.x, b.z);
+    for (const g of source.greens) file('greens', g, g.x0, g.z0, g.x1, g.z1);
+    for (const r of source.roads) {
+      const xs = r.points.map((p) => p[0]), zs = r.points.map((p) => p[1]);
+      file('roads', r, Math.min(...xs), Math.min(...zs), Math.max(...xs), Math.max(...zs));
     }
-    // parks
-    for (const q of ZONES) {
-      c.fillStyle = '#1e2c22';
-      c.fillRect(X(q.x0 + 6), Z(q.z0 + 6), (q.x1 - q.x0 - 12) * BAKE, (q.z1 - q.z0 - 12) * BAKE);
-    }
-    // the diagonal avenue through Times Square
-    c.strokeStyle = '#8d8284';
-    c.lineWidth = 12 * BAKE;
-    c.beginPath();
-    c.moveTo(X(promX(-SQUARE_REACH)), Z(-SQUARE_REACH));
-    c.lineTo(X(promX(SQUARE_REACH)), Z(SQUARE_REACH));
-    c.stroke();
-    // taller towers are drawn lighter
-    for (const b of [...buildings].sort((a, z) => a.h - z.h)) {
-      const k = Math.min(1, Math.max(0, (b.h - 50) / 160));
-      c.fillStyle = `rgb(${Math.round(74 + 128 * k)}, ${Math.round(65 + 122 * k)}, ${Math.round(69 + 120 * k)})`;
-      if (b.shape) { c.beginPath(); c.arc(X(b.x), Z(b.z), (b.w / 2) * BAKE, 0, Math.PI * 2); c.fill(); }
-      else c.fillRect(X(b.x - b.w / 2), Z(b.z - b.d / 2), b.w * BAKE, b.d * BAKE);
-    }
-    // the line nobody crosses
-    c.strokeStyle = '#e0142f';
-    c.lineWidth = 7 * BAKE;
-    c.setLineDash([18 * BAKE, 12 * BAKE]);
-    c.beginPath();
-    BOUNDARY.forEach(([x, z], i) => (i ? c.lineTo(X(x), Z(z)) : c.moveTo(X(x), Z(z))));
-    c.closePath();
-    c.stroke();
-    c.setLineDash([]);
-    c.fillStyle = '#f4eeea';
-    c.font = `bold ${Math.round(24 * BAKE)}px sans-serif`;
-    c.textAlign = 'center';
-    c.fillText('Таймс-сквер', X(400), Z(-6));
   }
 
   draw(dt: number, at: Vector3, camYaw: number, heroYaw: number, marks: MapMark[]) {
@@ -99,19 +55,20 @@ export class Minimap {
     if (this.clock > 0) return;
     this.clock = 1 / 24;
     const c = this.canvas.getContext('2d');
-    if (!c || !this.map.width) return;
+    if (!c || !this.source) return;
     const mid = SIZE / 2, turn = camYaw - Math.PI;
     c.clearRect(0, 0, SIZE, SIZE);
     c.save();
     c.beginPath();
     c.arc(mid, mid, mid - 3, 0, Math.PI * 2);
     c.clip();
-    c.fillStyle = '#1a1517';
+    c.fillStyle = '#0b1420';
     c.fillRect(0, 0, SIZE, SIZE);
     c.translate(mid, mid);
     c.rotate(turn);
-    c.scale(VIEW / BAKE, VIEW / BAKE);
-    c.drawImage(this.map, -(at.x + HALF_X + PAD) * BAKE, -(at.z + NORTH) * BAKE);
+    c.scale(VIEW, VIEW);
+    c.translate(-at.x, -at.z);
+    this.ground(c, at);
     c.restore();
 
     const cos = Math.cos(turn), sin = Math.sin(turn);
@@ -151,5 +108,78 @@ export class Minimap {
     c.textAlign = 'center';
     c.textBaseline = 'middle';
     c.fillText('С', mid + sin * (mid - 11), mid - cos * (mid - 11));
+    // names of the sights close by, upright wherever the ground has turned
+    c.font = '700 9px system-ui, sans-serif';
+    c.fillStyle = '#f4eeea';
+    c.strokeStyle = '#070506';
+    c.lineWidth = 2.5;
+    for (const p of this.source?.places ?? []) {
+      const dx = (p.x - at.x) * VIEW, dz = (p.z - at.z) * VIEW;
+      if (Math.hypot(dx, dz) > mid - 24) continue;
+      const x = mid + dx * cos - dz * sin, y = mid + dx * sin + dz * cos;
+      c.strokeText(p.name, x, y);
+      c.fillText(p.name, x, y);
+    }
+  }
+
+  /** land, parks, streets, roofs and the line nobody crosses, in city metres */
+  private ground(c: CanvasRenderingContext2D, at: Vector3) {
+    const m = this.source;
+    if (!m) return;
+    const path = (ring: Point[]) => {
+      ring.forEach(([x, z], i) => (i ? c.lineTo(x, z) : c.moveTo(x, z)));
+      c.closePath();
+    };
+    c.fillStyle = '#2b2528';
+    c.beginPath();
+    for (const ring of m.land) path(ring);
+    c.fill();
+    const seen = new Set<object>(), near: Cell[] = [];
+    for (let i = Math.floor((at.x - REACH) / CELL); i <= Math.floor((at.x + REACH) / CELL); i++) {
+      for (let j = Math.floor((at.z - REACH) / CELL); j <= Math.floor((at.z + REACH) / CELL); j++) {
+        const cell = this.cells.get(`${i},${j}`);
+        if (cell) near.push(cell);
+      }
+    }
+    c.fillStyle = '#1e3a26';
+    for (const cell of near) for (const g of cell.greens) {
+      if (seen.has(g)) continue;
+      seen.add(g);
+      c.fillRect(g.x0, g.z0, g.x1 - g.x0, g.z1 - g.z0);
+    }
+    c.lineCap = 'round';
+    c.lineJoin = 'round';
+    for (const cell of near) for (const r of cell.roads) {
+      if (seen.has(r)) continue;
+      seen.add(r);
+      c.strokeStyle = r.kind === 'walk' ? '#6a5c50' : r.kind === 'avenue' ? '#8d8284' : '#645a5e';
+      c.lineWidth = Math.max(3, r.width);
+      c.beginPath();
+      r.points.forEach(([x, z], i) => (i ? c.lineTo(x, z) : c.moveTo(x, z)));
+      c.stroke();
+    }
+    for (const cell of near) for (const b of cell.buildings) {
+      if (Math.abs(b.x - at.x) > REACH || Math.abs(b.z - at.z) > REACH) continue;
+      // taller towers are drawn lighter
+      const k = Math.min(1, Math.max(0, (b.h - 50) / 160));
+      c.fillStyle = `rgb(${Math.round(74 + 128 * k)}, ${Math.round(65 + 122 * k)}, ${Math.round(69 + 120 * k)})`;
+      c.fillRect(b.x - b.w * 0.45, b.z - b.d * 0.45, b.w * 0.9, b.d * 0.9);
+    }
+    c.fillStyle = '#d6ccc8';
+    for (const b of m.bridges) {
+      c.strokeStyle = '#d6ccc8';
+      c.lineWidth = b.width;
+      c.beginPath();
+      c.moveTo(b.a[0], b.a[1]);
+      c.lineTo(b.b[0], b.b[1]);
+      c.stroke();
+    }
+    c.strokeStyle = '#e0142f';
+    c.lineWidth = 7;
+    c.setLineDash([18, 12]);
+    c.beginPath();
+    path(m.boundary);
+    c.stroke();
+    c.setLineDash([]);
   }
 }

@@ -1,233 +1,322 @@
+// Owns the standing city. Geography comes from the cooked map data (call
+// loadCity() first). Walls, roofs, streets and water are built once, in patches
+// culled by distance; round the hero each chunk is dressed with its parapets,
+// furniture, cars and trees, and made solid.
 import {
-  BoxGeometry, BufferGeometry, Color, CylinderGeometry, DoubleSide, Group, InstancedBufferAttribute, InstancedMesh, Matrix4, Mesh,
-  MeshBasicMaterial, MeshToonMaterial, PlaneGeometry, Quaternion, Vector3, type Material, type Scene,
+  BufferGeometry, Color, DoubleSide, Group, InstancedBufferAttribute, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial,
+  OctahedronGeometry, PlaneGeometry, Quaternion, Vector3, type Material, type Scene,
 } from 'three';
 import type { Physics } from '../physics/Physics';
-import { Detail } from './detail';
 import { Grapple } from '../traversal/Grapple';
-import { facadeMaterial, groundMaterial, partMaterial, waterMaterial, worldGradient, worldUniforms } from './materials';
-import { beacons, bulbs, lampCones, steam } from './scenery';
+import type { MapSource } from '../ui/mapData';
+import { buildBridge } from './bridge';
+import { Quads, shellGeometry, trim } from './city/buildings';
+import { buildingsNear, CHUNK, chunksNear, data, inRing, onLand, ringArea, type CityChunk } from './city/data';
+import { dressChunk, roofSpot, kerbs } from './city/dress';
+import { landSheet, parkSheet, quaySheet, Sheet, streetSheets, surveySheets, WATER_Y } from './city/ground';
+import { landmarks } from './city/landmarks';
+import { cityMap } from './city/map';
+import { Solids } from './city/solid';
+import { composeSquare, glowMesh } from './city/boards';
+import { signage, standLegs } from './city/signage';
+import { buildSquare, inSquare } from './city/square';
+import { Detail } from './detail';
+import { BOUNDARY, districtAt, inPark, playEdge, type Box, type City, type Prop, type PropKind, type Spot } from './layout';
+import { cityGroundMaterial, facadeMaterial, partMaterial, waterMaterial, worldUniforms } from './materials';
+import { propStyles, signPlane } from './props';
+import { bulbs, lampCones } from './scenery';
+import { buildScreens } from './screens';
 import { bakeSunShade } from './sunShade';
 import { signAtlas, signRect } from './textures';
-import { streetTexture } from './streets';
+import { Fleet, NEAR_CAR, vehicles, type VehicleName } from './vehicleModels';
+import { paint, type Part } from './vehicles';
 import { Rain } from './weather';
-import { Shores } from './shores';
-import { buildBridge } from './bridge';
-import { boundary, farCity } from './outskirts';
-import { farTree, propStyles, signPlane } from './props';
-import { buildScreens } from './screens';
-import { box, cyl, paint, type Part } from './vehicles';
-import {
-  BANK_IN, BRIDGE2_Z, BRIDGE_Y, BRIDGE_Z, HALF_X, HALF_Z, LAND_X, LAND_Z, OUT_N, OUT_X, PIERS, PIER_LENGTH, PITCH, RAIL_X, RAIL_Y, RIVER_HALF, STREET, generateCity, playEdge,
-  type Box, type City, type Prop, type PropKind, type Sector,
-} from './layout';
 
-interface SectorView { sector: Sector; detail: Group | null }
-/** something drawn once and then only shown or hidden by how far off it is */
-interface Patch { object: { visible: boolean }; x: number; z: number; half: number; range: number; casters?: InstancedMesh[] }
-
-/** size of the patches the standing city is drawn in */
-const REGION = 320;
-/** silhouettes that must be seen from across the city */
-const LANDMARK = new Set<string>(['column', 'owl', 'arch', 'pediment', 'vine', 'dome', 'mansard', 'orb', 'spire', 'pyramid', 'wedge', 'crane', 'frame', 'copse', 'fountain', 'bandstand', 'pond', 'sawtooth']);
-/** how far off the streamed fittings are still worth drawing */
+/** side of the patches the standing city is drawn in: two chunks */
+const TILE = CHUNK * 2;
+/** how far off the dressed fittings are still worth drawing */
 const RANGE: Partial<Record<PropKind, number>> = {
-  dentil: 130, hydrant: 110, trash: 130, mailbox: 130, bollard: 100, grate: 80, bikerack: 120, acwin: 150, planter: 160, stoop: 160, cafe: 160,
-  bench: 160, kiosk: 200, cart: 180, subway: 180, busstop: 200, stall: 260, balcony: 180, escape: 200, awning: 220, sign: 240, vsign: 320,
-  lantern: 300, globe: 300, dumpster: 200, barrier: 180, cone: 130, excavator: 300, railing: 220, meter: 90, alleyfloor: 220, bleachers: 400,
-  ac: 260, vent: 200, chimney: 200, skylight: 200, dish: 200, duct: 220, rooflamp: 260,
-  signpost: 110, bags: 90, phone: 150, scaffold: 220, ivy: 170, bush: 160, newsbox: 110, clockpost: 200, booth: 300, car: 260, van: 260, lamp: 300, tree: 300, container: 300, portico: 320, clock: 600,
+  hydrant: 90, trash: 110, mailbox: 110, bollard: 90, grate: 80, bikerack: 100, bench: 130, cart: 160, subway: 160, busstop: 180,
+  meter: 80, newsbox: 90, bags: 80, phone: 130, lamp: 260, car: 300, van: 300, tree: 420, ac: 240, vent: 200, chimney: 200,
+  skylight: 200, duct: 220, bulkhead: 420, water: 800, antenna: 900, sign: 210, vsign: 230, awning: 190, stoop: 140, escape: 260,
 };
+/** roughly how far the city is drawn, by quality */
+const VIEW = { low: 1700, medium: 2800, high: 3900 };
 
-/** Owns the standing city: physics colliders, streamed and culled visuals, landmarks. */
+interface Tile { x: number; z: number; meshes: Mesh[]; shell: Mesh }
+interface Near {
+  group: Group;
+  trim: Mesh | null;
+  items: object[];
+  spots: Spot[];
+  lamps: Mesh | null;
+  unhook: () => void;
+  cars: Parked[];
+}
+interface Parked { model: VehicleName; matrix: Matrix4; color: Color; x: number; z: number }
+
+/** distance from a point to a square of given half size */
+const away = (px: number, pz: number, x: number, z: number, half: number) => Math.hypot(Math.max(Math.abs(px - x) - half, 0), Math.max(Math.abs(pz - z) - half, 0));
+
 export class WorldManager {
-  readonly city: City;
-  /** everything beyond the walls that a line can take hold of */
+  readonly city: City & { map: MapSource };
+  /** everything besides walls and roofs that a line can take hold of */
   readonly grapple = new Grapple((x, z) => playEdge(x, z).d > -20);
-  private rain!: Rain;
-  /** ledges, roof clutter and street furniture, made solid around the hero */
-  private detail!: Detail;
-  private shores!: Shores;
-  private barrier!: ReturnType<typeof boundary>;
-  private views: SectorView[] = [];
-  private patches: Patch[] = [];
+  private rain: Rain;
+  private detail: Detail;
+  private solids: Solids;
   private styles = propStyles();
-  private facade = facadeMaterial();
+  private facade = facadeMaterial(true);
   private propMat = partMaterial();
   private signMat: MeshBasicMaterial;
-  private unit = new BoxGeometry(1, 1, 1);
-  private tube = new CylinderGeometry(0.5, 0.5, 1, 20);
-  /** flat-faced prism whose sides line up with the streets */
-  private prism = new CylinderGeometry(0.5, 0.5, 1, 8).rotateY(Math.PI / 8).toNonIndexed();
   private plane = signPlane();
-  /** bridges, viaduct and piers: gathered up and drawn as one mesh per stretch */
-  private fixed: { z: number; part: Part }[] = [];
+  private ground = [0, 1, 2, 3, 4].map((layer) => cityGroundMaterial(layer));
+  private tiles: Tile[] = [];
+  private farTrees: { x: number; z: number; mesh: InstancedMesh; chunk: CityChunk }[] = [];
+  private near = new Map<CityChunk, Near>();
+  private pinned = new Set<CityChunk>();
+  private screenGroups: { x: number; z: number; group: Group }[] = [];
+  private squareProps: Group | null = null;
+  private fleet: Fleet;
+  /** whoever drives on the streets adds their cars to each frame */
+  traffic: ((fleet: Fleet) => void) | null = null;
   detailRadius = 260;
-  readonly train = new Group();
-  private trainT = 0;
 
   constructor(private scene: Scene, private physics: Physics) {
-    this.city = generateCity();
-    this.prism.computeVertexNormals();
-    // signs are lit, a touch brighter than white, and each takes its own cell of the sheet
-    this.signMat = new MeshBasicMaterial({ map: signAtlas(), color: new Color(1.08, 1.08, 1.08), side: DoubleSide });
+    this.signMat = new MeshBasicMaterial({ map: signAtlas(), color: new Color(1.08, 1.08, 1.08), side: DoubleSide, alphaTest: 0.35 });
     this.signMat.onBeforeCompile = (s) => {
       s.vertexShader = 'attribute vec4 aCell;\n' + s.vertexShader.replace('#include <uv_vertex>', '#include <uv_vertex>\n#ifdef USE_MAP\n  vMapUv = aCell.xy + uv * aCell.zw;\n#endif');
     };
-    bakeSunShade(this.city.sectors.flatMap((s) => s.boxes));
-    this.buildCollision();
-    this.buildStanding();
-    for (const s of this.city.sectors) this.views.push({ sector: s, detail: null });
-    this.buildTerrain();
+    this.solids = new Solids(physics);
+    this.fleet = new Fleet(scene, this.propMat);
+    // (what a line takes hold of, on a parked car)
+    this.styles.car = { geometry: vehicles.sedan.near.body, shadow: true };
+    this.styles.van = { geometry: vehicles.van.near.body, shadow: true };
+    this.detail = new Detail(physics, this.styles);
+    this.city = {
+      roofs: [], spots: [], screens: [], stops: [], doors: [],
+      zones: data.index.parks.filter((p) => p.rings[0]).map((p) => {
+        const xs = p.rings[0].map((q) => q[0]), zs = p.rings[0].map((q) => q[1]);
+        return { kind: 'park' as const, name: p.name, x0: Math.min(...xs), x1: Math.max(...xs), z0: Math.min(...zs), z1: Math.max(...zs) };
+      }),
+      start: this.findStart(),
+      map: null as unknown as MapSource,
+    };
+    this.findRoofs();
+    this.buildGround();
+    this.buildTiles();
     this.buildBridges();
-    this.buildPiers();
-    this.buildRail();
-    this.buildFixed();
-    this.buildScenery();
-    this.hookProps();
-    this.detail = new Detail(physics, this.city.sectors.flatMap((s) => s.props), this.city.screens, (kind) => this.styles[kind]?.geometry);
+    this.buildScreens();
+    this.buildTimesSquare();
+    this.buildLandmarks();
+    this.city.map = cityMap();
     this.rain = new Rain(scene, physics);
+    bakeSunShade(this.city.start.x, this.city.start.z);
     physics.step();
   }
 
-  private buildCollision() {
-    for (const sector of this.city.sectors) {
-      for (const b of sector.boxes) {
-        if (b.shape) this.physics.addCylinder(b.x, b.y0 + b.h / 2, b.z, (b.w / 2) * (b.shape === 2 ? 0.96 : 1), b.h);
-        else this.physics.addBox(b.x, b.y0 + b.h / 2, b.z, b.w, b.h, b.d);
+  // ---------------------------------------------------------------- the start
+
+  /** the top of a tall building at the north end of the square, facing down it */
+  private findStart(): City['start'] {
+    let best: { x: number; y: number; z: number; yaw: number } | null = null, score = -Infinity;
+    for (const b of buildingsNear(0, -80, 180)) {
+      if (b.h < 45 || b.h > 190 || Math.abs(b.x) > 130) continue;
+      // a place to stand near the edge that looks down the square
+      const tx = -b.x, tz = 140 - b.z, far = Math.hypot(tx, tz) || 1;
+      let at: [number, number] | null = null;
+      for (let d = 0; d < 60; d += 1) {
+        const x = b.x + (tx / far) * d, z = b.z + (tz / far) * d;
+        if (inRing(x, z, b.ring)) at = [x, z];
       }
-      for (const p of sector.props) {
-        for (const [w, h, d, y, off] of this.styles[p.kind]?.stairs ?? []) {
-          this.physics.addTurned(p.x + Math.sin(p.rot) * off, p.y + y, p.z + Math.cos(p.rot) * off, w, h, d, p.rot);
+      if (!at) continue;
+      const x = at[0] - (tx / far) * 1.6, z = at[1] - (tz / far) * 1.6;
+      if (!inRing(x, z, b.ring)) continue;
+      // and an open view from it: nothing near as high between him and the square
+      let open = 0;
+      const yaw = Math.atan2(tx, tz);
+      for (const turn of [-0.3, 0, 0.3]) {
+        let d = 4;
+        for (; d < 220; d += 6) {
+          const px = x + Math.sin(yaw + turn) * d, pz = z + Math.cos(yaw + turn) * d;
+          if (buildingsNear(px, pz, 0.5).some((o) => o !== b && o.h > b.h - 14 && inRing(px, pz, o.ring))) break;
         }
-        const solid = this.styles[p.kind]?.solid;
-        if (!solid) continue;
-        const [w, h, d, y] = solid;
-        // wall props sit in front of their wall
-        const out = p.kind === 'stoop' ? 1.2 : 0;
-        this.physics.addTurned(p.x + Math.sin(p.rot) * out, p.y + y * p.sy, p.z + Math.cos(p.rot) * out, w * p.sx, h * p.sy, d * p.sz, p.rot);
+        open += d;
       }
+      const s = open * 0.6 + Math.min(b.h, 110) - Math.abs(at[0]) * 1.2 - Math.abs(at[1] + 120) * 0.3;
+      if (s > score) { score = s; best = { x, y: b.h + 0.1, z, yaw }; }
+    }
+    return best ?? { x: 0, y: 1, z: -40, yaw: 0 };
+  }
+
+  private findRoofs() {
+    for (const b of buildingsNear(0, 0, 1400)) {
+      const w = b.x1 - b.x0, d = b.z1 - b.z0;
+      if (b.h < 20 || Math.min(w, d) < 16 || !inRing(b.x, b.z, b.ring)) continue;
+      this.city.roofs.push({ x: b.x, y: b.h, z: b.z, w, d, district: districtAt(b.x, b.z) });
     }
   }
 
-  private instanceBoxes(boxes: Box[], geometry: BufferGeometry, shape: number): InstancedMesh {
-    const n = boxes.length;
-    const geo = geometry.clone();
-    const size = new Float32Array(n * 3), info = new Float32Array(n * 3);
-    const mesh = new InstancedMesh(geo, this.facade, n);
-    const m = new Matrix4(), c = new Color();
-    boxes.forEach((b, i) => {
-      m.makeScale(b.w, b.h, b.d).setPosition(b.x, b.y0 + b.h / 2, b.z);
-      mesh.setMatrixAt(i, m);
-      mesh.setColorAt(i, c.set(b.color));
-      size.set([b.w, b.h, b.d], i * 3);
-      info.set([b.style, b.seed, shape + (b.flood ? 4 : 0)], i * 3);
-    });
-    geo.setAttribute('aSize', new InstancedBufferAttribute(size, 3));
-    geo.setAttribute('aInfo', new InstancedBufferAttribute(info, 3));
-    mesh.computeBoundingSphere();
-    mesh.receiveShadow = mesh.castShadow = true;
+  /** largest rooftop near a point, used to place missions deterministically */
+  roofNear(x: number, z: number, radius = 60): Vector3 {
+    let best: Vector3 | null = null, score = -1e9;
+    let seed = 1;
+    const r = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    for (const b of buildingsNear(x, z, radius)) {
+      if (b.h < 12) continue;
+      const d = Math.hypot(b.x - x, b.z - z);
+      const s = Math.min(b.x1 - b.x0, b.z1 - b.z0) * 2 - d * 0.3 - Math.max(0, b.h - 160) * 0.3;
+      if (s <= score) continue;
+      const at = inRing(b.x, b.z, b.ring) ? [b.x, b.z] : roofSpot(b, 2, r);
+      if (!at) continue;
+      score = s;
+      best = new Vector3(at[0], b.h, at[1]);
+    }
+    return best ?? (radius < 600 ? this.roofNear(x, z, radius * 2) : new Vector3(x, 0, z));
+  }
+
+  // ---------------------------------------------------------------- standing city
+
+  private add(sheet: Sheet, layer: number, x?: number, z?: number): Mesh | null {
+    if (sheet.empty) return null;
+    const mesh = new Mesh(sheet.geometry(), this.ground[layer]);
+    mesh.receiveShadow = true;
+    mesh.matrixAutoUpdate = false;
+    if (x !== undefined && z !== undefined) mesh.userData = { x, z };
     this.scene.add(mesh);
     return mesh;
   }
 
-  /** split things into square patches of the city */
-  private regions<T extends { x: number; z: number }>(list: T[], size: number): { x: number; z: number; list: T[] }[] {
-    const map = new Map<string, { x: number; z: number; list: T[] }>();
-    for (const item of list) {
-      const i = Math.floor((item.x + HALF_X) / size), j = Math.floor((item.z + HALF_Z) / size);
-      const key = `${i},${j}`;
-      let r = map.get(key);
-      if (!r) map.set(key, (r = { x: -HALF_X + size * (i + 0.5), z: -HALF_Z + size * (j + 0.5), list: [] }));
-      r.list.push(item);
+  private buildGround() {
+    this.add(landSheet(), 0);
+    const quays = quaySheet();
+    if (!quays.empty) {
+      const material = cityGroundMaterial(0);
+      material.side = DoubleSide;
+      this.scene.add(new Mesh(quays.geometry(), material));
     }
-    return [...map.values()];
+    this.add(parkSheet(), 1);
+    const water = new Mesh(new PlaneGeometry(40000, 60000, 8, 12).rotateX(-Math.PI / 2), waterMaterial(-1, 1, 80));
+    water.position.set(0, WATER_Y, -2000);
+    this.scene.add(water);
   }
 
-  /** everything that stands for the whole game: walls, rooflines, screens and lamp light */
-  private buildStanding() {
-    const boxes = this.city.sectors.flatMap((s) => s.boxes);
-    const geos = [this.unit, this.tube, this.prism];
-    for (const r of this.regions(boxes, REGION)) {
-      const casters: InstancedMesh[] = [];
-      geos.forEach((geometry, shape) => {
-        const of = r.list.filter((b) => (b.shape ?? 0) === shape);
-        if (of.length) casters.push(this.instanceBoxes(of, geometry, shape));
-      });
-      this.patches.push({ object: { visible: true }, x: r.x, z: r.z, half: REGION / 2, range: 1e9, casters });
+  private buildTiles() {
+    const tiles = new Map<string, CityChunk[]>();
+    for (const c of data.chunks) {
+      const k = `${Math.floor(c.i / 2)},${Math.floor(c.j / 2)}`;
+      (tiles.get(k) ?? tiles.set(k, []).get(k)!).push(c);
     }
-    const far = this.city.sectors.flatMap((s) => s.props.filter((p) => this.styles[p.kind]?.far));
-    for (const [list, size, range] of [[far.filter((p) => !LANDMARK.has(p.kind)), REGION, 430], [far.filter((p) => LANDMARK.has(p.kind)), REGION * 2, 1300]] as const) {
-      for (const r of this.regions(list, size)) {
-        const group = this.buildProps(r.list);
-        const casters = group.children.filter((o): o is InstancedMesh => o instanceof InstancedMesh && o.castShadow);
-        this.patches.push({ object: group, x: r.x, z: r.z, half: size / 2, range, casters });
+    for (const [key, chunks] of tiles) {
+      const [i, j] = key.split(',').map(Number);
+      const shell = new Mesh(shellGeometry(chunks.flatMap((c) => c.buildings)), this.facade);
+      shell.receiveShadow = true;
+      shell.matrixAutoUpdate = false;
+      this.scene.add(shell);
+      const tile: Tile = { x: (i + 0.5) * TILE, z: (j + 0.5) * TILE, meshes: [shell], shell };
+      const roads = new Sheet(), paths = new Sheet(), asphalt = new Sheet(), medians = new Sheet(), plazas = new Sheet();
+      for (const c of chunks) {
+        streetSheets(c, roads, paths, (x, z) => inPark(x, z));
+        surveySheets(c, asphalt, medians, plazas);
       }
+      // from the bottom up: paths, the roadway, its paint, then what is raised or closed off on top
+      for (const mesh of [this.add(paths, 1), this.add(asphalt, 2), this.add(roads, 3), this.add(medians, 4), this.add(plazas, 4)]) if (mesh) tile.meshes.push(mesh);
+      this.tiles.push(tile);
     }
-    for (const r of this.regions(this.city.screens, REGION)) {
-      const group = buildScreens(r.list);
-      this.scene.add(group);
-      this.patches.push({ object: group, x: r.x, z: r.z, half: REGION / 2, range: 1000 });
-    }
-    const lamps = this.city.sectors.flatMap((s) => s.props.filter((p) => p.kind === 'lamp'))
-      .map((p) => ({ x: p.x + Math.sin(p.rot) * 1.5, y: 6.2, z: p.z + Math.cos(p.rot) * 1.5 }));
-    for (const r of this.regions(lamps, REGION)) {
-      const cones = lampCones(r.list);
-      this.scene.add(cones);
-      this.patches.push({ object: cones, x: r.x, z: r.z, half: REGION / 2, range: 180 });
+    this.buildFarTrees();
+  }
+
+  /** street trees seen from afar: a crown of a few faces each */
+  private buildFarTrees() {
+    const geometry = paint([[new OctahedronGeometry(2, 0).scale(1, 1.25, 1).translate(0, 4.4, 0), '#ffffff']]);
+    const m = new Matrix4(), c = new Color();
+    for (const chunk of data.chunks) {
+      const trees = chunk.trees.filter((t) => !inPark(t.x, t.z));
+      if (!trees.length) continue;
+      const mesh = new InstancedMesh(geometry, this.propMat, trees.length);
+      trees.forEach((t, i) => {
+        const k = 0.62 + Math.min(t.trunk, 36) / 44;
+        mesh.setMatrixAt(i, m.makeScale(k, k, k).setPosition(t.x, 0, t.z));
+        mesh.setColorAt(i, c.set(['#2c5a3c', '#3f6a34', '#4a5a2c', '#2a5c4c'][i % 4]));
+      });
+      mesh.computeBoundingSphere();
+      mesh.visible = false;
+      this.scene.add(mesh);
+      this.farTrees.push({ x: chunk.x, z: chunk.z, mesh, chunk });
     }
   }
 
-  private buildFixed() {
-    const bands = new Map<number, Part[]>();
-    for (const { z, part } of this.fixed) {
-      const k = Math.floor((z + HALF_Z) / (REGION * 2));
-      (bands.get(k) ?? bands.set(k, []).get(k)!).push(part);
-    }
-    for (const parts of bands.values()) {
+  private buildBridges() {
+    const lights: Vector3[] = [];
+    for (const span of data.index.bridges) {
+      const parts: Part[] = [];
+      const A = span.main / 2 + span.side;
+      buildBridge({
+        x: span.mid[0], z: span.mid[1], dir: span.dir, deck: span.deck, half: A, width: span.width, tower: span.main / 2,
+        top: span.tower, ramp: span.deck / 0.062, anchor: A, steel: span.id !== 'brooklyn', walk: span.id === 'brooklyn',
+      }, { physics: this.physics, part: (p) => parts.push(p), lights, wire: (a, b, r) => this.grapple.wire(a, b, r) });
       const mesh = new Mesh(paint(parts), this.propMat);
       mesh.castShadow = mesh.receiveShadow = true;
       this.scene.add(mesh);
       this.grapple.addMesh(mesh);
     }
-    this.fixed = [];
+    this.scene.add(bulbs(lights, 0.2, '#ffe0b0', 2.8));
   }
 
-  /** every standing fitting can take a line, whether or not it is drawn just now */
-  private hookProps() {
-    // (what lies flat against a wall is left to the wall)
-    const flat = new Set<PropKind>(['grate', 'alleyfloor', 'pond', 'cornice', 'dentil', 'band', 'pier', 'acwin', 'ivy', 'vine']);
-    /** thin parts, as lengths from foot to head in the prop's own space */
-    const WIRES: Partial<Record<PropKind, [number, number, number, number, number, number, number][]>> = {
-      lamp: [[0, 0, 0, 0, 6.4, 0, 0.1], [0, 6.6, 0.3, 0, 6.6, 1.5, 0.08]], tree: [[0, 0, 0, 0, 3, 0, 0.2]], lantern: [[0, 0, 0, 0, 4.4, 0, 0.08]],
-      signpost: [[0, 0, 0, 0, 3.6, 0, 0.06]], clockpost: [[0, 0, 0, 0, 3.8, 0, 0.1]], rooflamp: [[0, 0, 0, 0, 2.4, 0, 0.06]], antenna: [[0, 0, 0, 0, 16, 0, 0.12]],
-      globe: [[0, 0, 0, 0, 3.6, 0, 0.08]], bunting: [[-5, 0, 0, 5, 0, 0, 0.03]], crane: [[0, 64.6, -15, 0, 64.6, 36, 0.3], [0, 62, 0, 0, 71, 0, 0.2], [0, 43, 28, 0, 64, 28, 0.04]],
-    };
-    const m = new Matrix4(), q = new Quaternion(), pos = new Vector3(), scale = new Vector3(), up = new Vector3(0, 1, 0);
-    const a = new Vector3(), b = new Vector3();
-    const enter = (p: Prop) => {
-      if (flat.has(p.kind)) return;
-      const sign = p.kind === 'sign' || p.kind === 'vsign' || p.kind === 'clock';
-      const style = sign ? undefined : this.styles[(p.kind === 'tree' && p.variant ? `tree${p.variant}` : p.kind === 'cafe' && p.variant ? 'cafe1' : p.kind) as PropKind];
-      if (!sign && !style) return;
-      q.setFromAxisAngle(up, p.rot + (p.kind === 'vsign' ? Math.PI / 2 : 0));
-      m.compose(pos.set(p.x, p.y, p.z), q, scale.set(p.sx, p.sy, p.sz));
-      this.grapple.add(sign ? this.plane : style!.geometry, m);
-      for (const [ax, ay, az, bx, by, bz, r] of WIRES[p.kind] ?? []) this.grapple.wire(a.set(ax, ay, az).applyMatrix4(m), b.set(bx, by, bz).applyMatrix4(m), r * p.sx);
-    };
-    // gathered by squares, each entered when first looked into
-    const squares = this.regions(this.city.sectors.flatMap((s) => s.props), 80);
-    for (const sq of squares) this.grapple.later(sq.x, sq.z, 40, () => sq.list.forEach(enter));
+  /** lit boards on the walls round the square */
+  private buildScreens() {
+    const boards = composeSquare();
+    this.city.screens = boards.screens;
+    if (!boards.screens.length) return;
+    this.detail.add([], boards.screens);
+    const group = buildScreens(boards.screens);
+    this.scene.add(group);
+    this.screenGroups.push({ x: 0, z: 0, group });
+    const lettering = this.buildProps(boards.signs);
+    this.scene.add(lettering);
+    this.screenGroups.push({ x: 0, z: 0, group: lettering });
+    const canopies = new Mesh(paint(boards.canopies), this.propMat);
+    canopies.castShadow = canopies.receiveShadow = true;
+    canopies.matrixAutoUpdate = false;
+    this.scene.add(canopies);
+    this.grapple.addMesh(canopies);
+    this.scene.add(glowMesh(boards.glows));
   }
 
-  private buildScenery() {
-    const boxes = this.city.sectors.flatMap((s) => s.boxes);
-    const tall = boxes.filter((b) => b.y0 + b.h > 120);
-    // one beacon per tower: only on the box nothing else stands on
-    const tops = tall.filter((b) => !tall.some((o) => o !== b && o.y0 + o.h > b.y0 + b.h + 1 && Math.abs(o.x - b.x) < 6 && Math.abs(o.z - b.z) < 6));
-    this.scene.add(beacons(tops.map((b) => ({ x: b.x + b.w * 0.3, y: b.y0 + b.h + 1.6, z: b.z + b.d * 0.3 }))));
-    this.scene.add(steam(this.city.sectors.flatMap((s) => s.props.filter((p) => p.kind === 'grate'))));
+  /** the islands, stairs, statues and fittings of the square */
+  private buildTimesSquare() {
+    const square = buildSquare(this.physics);
+    this.add(square.paving, 3);
+    const mesh = new Mesh(square.solid, this.propMat);
+    mesh.castShadow = mesh.receiveShadow = true;
+    mesh.matrixAutoUpdate = false;
+    this.scene.add(mesh);
+    this.grapple.addMesh(mesh);
+    const group = this.buildProps(square.props);
+    this.scene.add(group);
+    this.detail.add(square.props);
+    this.hook(square.props);
+    this.squareProps = group;
+    this.city.spots.push(...square.spots);
   }
+
+  /** the modelled landmarks: seen from across the city, solid and catching lines */
+  private buildLandmarks() {
+    for (const mark of landmarks.list) {
+      for (const [geometry, material] of [[mark.walls, this.facade], [mark.paint, this.propMat]] as const) {
+        if (!geometry) continue;
+        const mesh = new Mesh(geometry, material);
+        mesh.name = `landmark:${mark.id}`;
+        mesh.castShadow = mesh.receiveShadow = true;
+        mesh.matrixAutoUpdate = false;
+        this.scene.add(mesh);
+        this.grapple.addMesh(mesh);
+      }
+    }
+    for (const hull of landmarks.hulls) this.physics.addHull(hull);
+  }
+
+  // ---------------------------------------------------------------- dressing
 
   /** instance a list of props, one mesh per look */
   private buildProps(props: Prop[]): Group {
@@ -260,7 +349,6 @@ export class WorldManager {
         const cells = new Float32Array(list.length * 4);
         list.forEach((p, i) => cells.set(signRect(kind, p.variant), i * 4));
         geo.setAttribute('aCell', new InstancedBufferAttribute(cells, 4));
-        // blade signs stick out from the wall at right angles
         const mesh = inst(geo, this.signMat, list.map((p) => ({ ...p, color: undefined })), kind === 'vsign' ? Math.PI / 2 : 0);
         mesh.userData = { kind, own: true };
         continue;
@@ -272,198 +360,208 @@ export class WorldManager {
       mesh.receiveShadow = true;
       mesh.userData = { kind };
     }
-    this.scene.add(g);
     return g;
   }
 
-  private buildDetail(sector: Sector): Group {
-    return this.buildProps(sector.props.filter((p) => !this.styles[p.kind]?.far));
-  }
-
-  private buildTerrain() {
-    // the ground runs on far past the boundary to north, east and west
-    const inner = BANK_IN, w = OUT_X - inner, d = LAND_Z - OUT_N, cz = (LAND_Z + OUT_N) / 2;
-    const mat = groundMaterial(PITCH, STREET, RIVER_HALF, HALF_Z, this.city.zones, streetTexture());
-    const stone = new MeshToonMaterial({ color: '#5a524c', gradientMap: worldGradient() });
-    for (const s of [-1, 1]) {
-      const ground = new Mesh(new PlaneGeometry(w, d).rotateX(-Math.PI / 2), mat);
-      ground.position.set(s * (inner + w / 2), 0, cz);
-      ground.receiveShadow = true;
-      this.scene.add(ground);
-      // the collider comes in tiles: one slab the size of the whole bank is too coarse
-      // for the character controller, which then sinks into it and sticks
-      // only the part one can visit needs to be solid
-      const solidW = LAND_X - inner, solidD = LAND_Z * 2;
-      const nx = Math.ceil(solidW / 160), nz = Math.ceil(solidD / 160), sx = solidW / nx, sz = solidD / nz;
-      for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) this.physics.addBox(s * (inner + sx * (i + 0.5)), -2, -LAND_Z + sz * (j + 0.5), sx, 4, sz);
-      const quay = new Mesh(box(3, 5, d), stone);
-      quay.position.set(s * (inner + 1.5), -2.55, cz);
-      this.scene.add(quay);
+  private hook(props: Prop[]) {
+    /** thin parts, as lengths from foot to head in the prop's own space */
+    const WIRES: Partial<Record<PropKind, [number, number, number, number, number, number, number][]>> = {
+      lamp: [[0, 0, 0, 0, 6.4, 0, 0.1], [0, 6.6, 0.3, 0, 6.6, 1.5, 0.08]], tree: [[0, 0, 0, 0, 3, 0, 0.2]], antenna: [[0, 0, 0, 0, 16, 0, 0.12]],
+    };
+    const flat = new Set<PropKind>(['grate', 'bags', 'skylight']);
+    const m = new Matrix4(), q = new Quaternion(), pos = new Vector3(), scale = new Vector3(), up = new Vector3(0, 1, 0);
+    const a = new Vector3(), b = new Vector3();
+    const enter = (p: Prop) => {
+      if (flat.has(p.kind)) return;
+      const style = this.styles[(p.kind === 'tree' && p.variant ? `tree${p.variant}` : p.kind) as PropKind];
+      if (!style) return;
+      q.setFromAxisAngle(up, p.rot);
+      m.compose(pos.set(p.x, p.y, p.z), q, scale.set(p.sx, p.sy, p.sz));
+      this.grapple.add(style.geometry, m);
+      for (const [ax, ay, az, bx, by, bz, r] of WIRES[p.kind] ?? []) this.grapple.wire(a.set(ax, ay, az).applyMatrix4(m), b.set(bx, by, bz).applyMatrix4(m), r * p.sx);
+    };
+    // gathered by squares, each entered when a line first looks that way
+    const squares = new Map<string, Prop[]>();
+    for (const p of props) {
+      const k = `${Math.floor(p.x / 80)},${Math.floor(p.z / 80)}`;
+      (squares.get(k) ?? squares.set(k, []).get(k)!).push(p);
     }
-    // lamps let into the quay wall just above the water
-    const quayLights: Vector3[] = [];
-    for (const s of [-1, 1]) for (let z = OUT_N; z <= LAND_Z; z += 13) quayLights.push(new Vector3(s * (BANK_IN - 1.7), -0.6, z));
-    this.scene.add(bulbs(quayLights, 0.16, '#ffc478', 2.6));
-    const water = new Mesh(new PlaneGeometry(16000, 16000, 1, 1).rotateX(-Math.PI / 2), waterMaterial(RIVER_HALF, HALF_Z, PITCH));
-    water.position.y = -3;
-    this.scene.add(water);
-    for (const chunk of farCity()) {
-      const mesh = this.instanceBoxes(chunk, this.unit, 0);
-      mesh.castShadow = false;
-    }
-    this.barrier = boundary(this.scene, this.propMat);
-    const before = this.scene.children.length;
-    this.shores = new Shores({
-      scene: this.scene, physics: this.physics, propMat: this.propMat,
-      tree: farTree(), crane: this.styles.crane!.geometry,
-      buildings: (boxes) => this.instanceBoxes(boxes, this.unit, 0),
-    });
-    // the harbour's standing things take a line as they are; what moves is followed
-    for (const added of this.scene.children.slice(before)) added.traverse((o) => {
-      if (!(o instanceof Mesh) || o.userData.moving) return;
-      const mat = o.material as Material;
-      // (not buildings, which have colliders, nor glows and washes of light)
-      if (mat === this.facade || mat.transparent) return;
-      this.grapple.addMesh(o);
-    });
-    this.shores.hook(this.grapple);
-  }
-
-  /** a piece of the standing structures, with a collider to match */
-  private solid(w: number, h: number, d: number, x: number, y: number, z: number, color: string, rotZ = 0) {
-    this.fixed.push({ z, part: [box(w, h, d).rotateZ(rotZ).translate(x, y, z), color] });
-    this.physics.addBox(x, y, z, w, h, d, rotZ);
-  }
-
-  /** the two crossings of the river, and the long ones out to the far shores */
-  private buildBridges() {
-    const lights: Vector3[] = [];
-    const out = { physics: this.physics, part: (part: Part, z: number) => this.fixed.push({ z, part }), lights, wire: (a: Vector3, b: Vector3, r: number) => this.grapple.wire(a, b, r) };
-    const near = { deck: BRIDGE_Y, half: RIVER_HALF + 6, width: 14, tower: 44, top: 79, ramp: 70, anchor: 118, axis: 'x' as const };
-    buildBridge({ ...near, x: 0, z: BRIDGE_Z }, out);
-    buildBridge({ ...near, x: 0, z: BRIDGE2_Z, steel: true }, out);
-    // and two more upriver, out past the boundary
-    for (const z of [-HALF_Z - 330, -HALF_Z - 820]) buildBridge({ ...near, x: 0, z, steel: z < -HALF_Z - 500 }, out);
-    this.scene.add(bulbs(lights, 0.2, '#ffe0b0', 2.8));
-  }
-
-  /** timber piers for the ferries, with a lamp or two */
-  private buildPiers() {
-    const lights: Vector3[] = [], posts: Part[] = [];
-    for (const p of PIERS) {
-      const from = p.side * (RIVER_HALF - 10.5), to = p.side * (RIVER_HALF - 10.5 - PIER_LENGTH), mid = (from + to) / 2;
-      this.solid(PIER_LENGTH, 0.5, 9, mid, -0.3, p.z, '#4a382c');
-      for (let k = 0; k <= 4; k++) for (const dz of [-4.2, 4.2]) {
-        const x = from + ((to - from) * k) / 4;
-        posts.push([cyl(0.22, 0.26, 4, x, -1.6, p.z + dz, 7), '#2a201a']);
-        if (k % 2 === 0) { posts.push([cyl(0.05, 0.05, 1.1, x, 0.5, p.z + dz, 5), '#1c1c24']); lights.push(new Vector3(x, 1.12, p.z + dz)); }
-      }
-      // the waiting shed at the landward end
-      for (const [dx, dz] of [[-2.2, -2.6], [2.2, -2.6], [-2.2, 2.6], [2.2, 2.6]]) posts.push([box(0.16, 2.8, 0.16, from - p.side * 6 + dx, 1.35, p.z + dz), '#2a3a34']);
-      posts.push([box(5.2, 0.2, 6.2, from - p.side * 6, 2.85, p.z), '#1e3a30'], [box(3.6, 0.06, 0.2, from - p.side * 6, 2.72, p.z), '#ffe0b0', 2.4]);
-    }
-    const mesh = new Mesh(paint(posts), this.propMat);
-    mesh.castShadow = true;
-    this.scene.add(mesh);
-    this.grapple.addMesh(mesh);
-    this.scene.add(bulbs(lights, 0.14, '#ffd090', 3));
-  }
-
-  private buildRail() {
-    const zLen = HALF_Z * 2 - 40;
-    this.solid(10, 1, zLen, RAIL_X, RAIL_Y - 0.5, 0, '#2a2c34');
-    for (let z = -zLen / 2 + 10; z < zLen / 2; z += 20) {
-      for (const dx of [-4.2, 4.2]) this.solid(0.7, RAIL_Y - 1, 0.7, RAIL_X + dx, (RAIL_Y - 1) / 2, z, '#24262e');
-    }
-    for (const dx of [-1.6, -0.6, 0.6, 1.6]) this.fixed.push({ z: 0, part: [box(0.12, 0.16, zLen, RAIL_X + dx, RAIL_Y + 0.08, 0), '#7a808c'] });
-    // station platforms
-    for (const z of [-200, 120]) {
-      this.solid(4, 1.2, 46, RAIL_X - 7, RAIL_Y - 0.4, z, '#6a6460');
-      this.solid(4.6, 0.3, 46, RAIL_X - 7, RAIL_Y + 4.4, z, '#1e4a40');
-      for (let k = -18; k <= 18; k += 9) this.solid(0.25, 4.1, 0.25, RAIL_X - 8.4, RAIL_Y + 2.2, z + k, '#24242c');
-    }
-    const car = paint([[box(3.2, 3, 15, 0, 1.9, 0), '#a8acb8'], [box(3.26, 0.9, 13.6, 0, 2.45, 0), '#101828'],
-      ...Array.from({ length: 9 }, (_, k) => [box(3.3, 0.72, 1.05, 0, 2.45, -6 + k * 1.5), '#ffe0ac', 1.2] as Part),
-      [box(3.3, 0.22, 15.02, 0, 1.15, 0), '#a83238'], [box(2.9, 0.3, 14.4, 0, 3.55, 0), '#4a4c58']]);
-    for (let i = 0; i < 4; i++) {
-      const mesh = new Mesh(car, this.propMat);
-      mesh.position.z = i * 16;
-      mesh.castShadow = true;
-      this.train.add(mesh);
-      this.grapple.mesh(mesh);
-    }
-    this.train.position.set(RAIL_X, RAIL_Y, -HALF_Z);
-    this.scene.add(this.train);
-  }
-
-  /** stream fittings in and out around the player and hide what is too far to matter */
-  /** make the small things solid around a point, ahead of anything that moves there */
-  solidify(at: Vector3, vel?: Vector3, eye?: Vector3, look?: Vector3) {
-    this.detail.update(at.x, at.z, vel?.x, vel?.z, eye && look && { x: eye.x, z: eye.z, dx: look.x, dz: look.z });
-  }
-
-  update(dt: number, focus: Vector3) {
-    this.trainT += dt * 22;
-    const span = HALF_Z * 2 - 100;
-    const t = this.trainT % (span * 2);
-    this.train.position.z = -HALF_Z + 30 + (t < span ? t : span * 2 - t);
-    worldUniforms.uTime.value += dt;
-    this.rain.update(dt, focus, this.detailRadius);
-    this.shores.update(dt, focus);
-    this.barrier.update(focus);
-    const reach = this.detailRadius / 260;
-    const away = (x: number, z: number, half: number) => Math.hypot(Math.max(Math.abs(focus.x - x) - half, 0), Math.max(Math.abs(focus.z - z) - half, 0));
-    for (const p of this.patches) {
-      const d = away(p.x, p.z, p.half);
-      p.object.visible = d < p.range * reach;
-      if (p.casters) for (const mesh of p.casters) mesh.castShadow = d < 90;
-    }
-    let built = 0;
-    for (const v of this.views) {
-      const d = away(v.sector.cx, v.sector.cz, 80);
-      const limit = this.detailRadius + 40;
-      if (d < limit && !v.detail && built < 1) { v.detail = this.buildDetail(v.sector); built++; }
-      else if (v.detail && d > limit + 90) { this.disposeDetail(v); continue; }
-      if (!v.detail) continue;
-      v.detail.visible = d < limit + 40;
-      for (const o of v.detail.children) {
-        const mesh = o as InstancedMesh;
-        mesh.visible = d < (RANGE[mesh.userData.kind as PropKind] ?? 400) * reach;
-        if (d > 90) mesh.castShadow = false;
-        else mesh.castShadow = !!this.styles[mesh.userData.kind as PropKind]?.shadow;
-      }
+    for (const [k, list] of squares) {
+      const [i, j] = k.split(',').map(Number);
+      this.grapple.later((i + 0.5) * 80, (j + 0.5) * 80, 40, () => list.forEach(enter));
     }
   }
 
-  private disposeDetail(v: SectorView) {
-    if (!v.detail) return;
-    this.scene.remove(v.detail);
-    v.detail.traverse((o) => {
+  /** cars are not built into their chunk: the fleet draws them all */
+  private park(props: Prop[]): Parked[] {
+    const up = new Vector3(0, 1, 0), q = new Quaternion(), one = new Vector3(1, 1, 1);
+    return props.filter((p) => p.kind === 'car' || p.kind === 'van').map((p) => ({
+      model: p.kind === 'van' ? 'van' as const : p.variant === 1 ? 'taxi' as const : p.variant === 2 ? 'suv' as const : 'sedan' as const,
+      matrix: new Matrix4().compose(new Vector3(p.x, p.y, p.z), q.setFromAxisAngle(up, p.rot), one),
+      color: new Color(p.color ?? '#ffffff'), x: p.x, z: p.z,
+    }));
+  }
+
+  private dress(chunk: CityChunk) {
+    const { props, spots } = dressChunk(chunk, inSquare);
+
+    const q = new Quads();
+    for (const b of chunk.buildings) trim(q, b);
+    kerbs(q, chunk);
+    // shop signs hang with the other props; painted walls and roof boards are screens
+    const street = signage(chunk);
+    standLegs(q, street.legs);
+    const boards = street.screens.length ? buildScreens(street.screens) : null;
+    props.push(...street.props);
+    let edges: Mesh | null = null;
+    if (!q.empty) {
+      edges = new Mesh(q.geometry(), this.propMat);
+      edges.castShadow = edges.receiveShadow = true;
+      edges.matrixAutoUpdate = false;
+      this.scene.add(edges);
+    }
+    const group = this.buildProps(props.filter((p) => p.kind !== 'car' && p.kind !== 'van'));
+    this.scene.add(group);
+    if (boards) group.add(...boards.children);
+    const lampAt = props.filter((p) => p.kind === 'lamp').map((p) => ({ x: p.x + Math.sin(p.rot) * 1.5, y: 6.2, z: p.z + Math.cos(p.rot) * 1.5 }));
+    const lamps = lampAt.length ? lampCones(lampAt) : null;
+    if (lamps) this.scene.add(lamps);
+    const items = this.detail.add(props, street.screens.filter((s) => s.mode !== 'paint'));
+    const unhook = this.grapple.scope(() => this.hook(props));
+    this.near.set(chunk, { group, trim: edges, items, spots, lamps, unhook, cars: this.park(props) });
+    this.city.spots.push(...spots);
+  }
+
+  private undress(chunk: CityChunk) {
+    const n = this.near.get(chunk)!;
+    this.scene.remove(n.group);
+    n.group.traverse((o) => {
       if (!(o instanceof InstancedMesh)) return;
       if (o.userData.own) o.geometry.dispose();
       o.dispose();
     });
-    v.detail = null;
+    if (n.trim) { this.scene.remove(n.trim); n.trim.geometry.dispose(); }
+    if (n.lamps) { this.scene.remove(n.lamps); n.lamps.geometry.dispose(); }
+    this.detail.remove(n.items);
+    n.unhook();
+    const gone = new Set(n.spots);
+    this.city.spots = this.city.spots.filter((s) => !gone.has(s));
+    this.near.delete(chunk);
   }
 
-  prewarm(focus: Vector3) {
-    for (const v of this.views) {
-      if (!v.detail && Math.hypot(v.sector.cx - focus.x, v.sector.cz - focus.z) < this.detailRadius) v.detail = this.buildDetail(v.sector);
+  // ---------------------------------------------------------------- per frame
+
+  /** make things solid around a point, ahead of anything that moves there */
+  solidify(at: Vector3, vel?: Vector3, eye?: Vector3, look?: Vector3, all = false) {
+    const sight = eye && look && { x: eye.x, z: eye.z, dx: look.x, dz: look.z };
+    this.solids.update(at.x, at.z, vel?.x, vel?.z, sight, all);
+    this.detail.update(at.x, at.z, vel?.x, vel?.z, sight);
+  }
+
+  private stream(focus: Vector3, budget: number) {
+    const reach = this.detailRadius * 0.9;
+    const want: [number, CityChunk][] = [];
+    for (let i = Math.floor((focus.x - reach) / CHUNK); i <= Math.floor((focus.x + reach) / CHUNK); i++) {
+      for (let j = Math.floor((focus.z - reach) / CHUNK); j <= Math.floor((focus.z + reach) / CHUNK); j++) {
+        const c = data.chunk(i, j);
+        if (!c || this.near.has(c)) continue;
+        const d = away(focus.x, focus.z, c.x, c.z, CHUNK / 2);
+        if (d < reach) want.push([d, c]);
+      }
     }
+    want.sort((a, b) => a[0] - b[0]);
+    for (const [, c] of want.slice(0, budget)) this.dress(c);
+    for (const c of this.near.keys()) {
+      if (!this.pinned.has(c) && away(focus.x, focus.z, c.x, c.z, CHUNK / 2) > reach + 130) { this.undress(c); break; }
+    }
+  }
+
+  update(dt: number, focus: Vector3) {
+    worldUniforms.uTime.value += dt;
+    this.rain.update(dt, focus, this.detailRadius);
+    bakeSunShade(focus.x, focus.z);
+    this.stream(focus, 1);
+    const k = this.detailRadius / 260;
+    const view = this.detailRadius < 200 ? VIEW.low : this.detailRadius < 300 ? VIEW.medium : VIEW.high;
+    for (const t of this.tiles) {
+      const d = away(focus.x, focus.z, t.x, t.z, TILE / 2);
+      for (const mesh of t.meshes) mesh.visible = d < view;
+      t.shell.castShadow = d < 80;
+    }
+    for (const [c, n] of this.near) {
+      const d = away(focus.x, focus.z, c.x, c.z, CHUNK / 2);
+      for (const o of n.group.children) {
+        const mesh = o as InstancedMesh, kind = mesh.userData.kind as PropKind;
+        mesh.visible = d < (RANGE[kind] ?? 300) * k;
+        mesh.castShadow = d < 60 && !!this.styles[kind]?.shadow;
+      }
+      if (n.trim) { n.trim.visible = d < 450 * k; n.trim.castShadow = d < 60; }
+      if (n.lamps) n.lamps.visible = d < 120;
+    }
+    this.fleet.begin();
+    const reach = (RANGE.car ?? 300) * k;
+    for (const n of this.near.values()) {
+      for (const c of n.cars) {
+        const d = Math.hypot(c.x - focus.x, c.z - focus.z);
+        if (d < reach) this.fleet.draw(c.model, c.matrix, c.color, false, d < NEAR_CAR && focus.y < 60);
+      }
+    }
+    this.traffic?.(this.fleet);
+    this.fleet.end();
+    for (const f of this.farTrees) {
+      f.mesh.visible = !this.near.has(f.chunk) && away(focus.x, focus.z, f.x, f.z, CHUNK / 2) < 900 * k;
+    }
+    if (this.squareProps) {
+      const d = away(focus.x, focus.z, 0, -60, 260);
+      for (const o of this.squareProps.children) o.visible = d < (RANGE[o.userData.kind as PropKind] ?? 300) * k;
+    }
+    for (const s of this.screenGroups) s.group.visible = away(focus.x, focus.z, s.x, s.z, 300) < 1500;
+  }
+
+  /** everything round a point, at once: for when the hero is put somewhere new */
+  prewarm(focus: Vector3) {
+    this.stream(focus, 99);
+    this.solidify(focus, undefined, undefined, undefined, true);
     this.update(0, focus);
   }
 
-  get loadedSectors() { return this.views.filter((v) => v.detail).length; }
+  // ---------------------------------------------------------------- for tests
 
-  /** largest rooftop near a point, used to place missions deterministically */
-  roofNear(x: number, z: number, radius = 60): Vector3 {
-    let best: Vector3 | null = null, score = -1e9;
-    for (const r of this.city.roofs) {
-      const d = Math.hypot(r.x - x, r.z - z);
-      if (d > radius) continue;
-      const s = Math.min(r.w, r.d) * 2 - d * 0.3;
-      if (s > score) { score = s; best = new Vector3(r.x, r.y, r.z); }
+  /** dress and make solid a whole neighbourhood, and keep it so */
+  pin(x: number, z: number, reach: number) {
+    for (const c of chunksNear(x, z, reach)) {
+      this.pinned.add(c);
+      if (!this.near.has(c)) this.dress(c);
     }
-    return best ?? (radius < 600 ? this.roofNear(x, z, radius * 2) : new Vector3(x, 0, z));
+    this.solids.pin(x, z, reach);
+    this.detail.pin(x, z, reach);
+    this.physics.step();
   }
+
+  /** the near-rectangular buildings round a point, as boxes */
+  boxesNear(x: number, z: number, reach: number): Box[] {
+    const out: Box[] = [];
+    for (const b of buildingsNear(x, z, reach)) {
+      const w = b.x1 - b.x0, d = b.z1 - b.z0;
+      if (Math.abs(ringArea(b.ring)) > w * d * 0.94) out.push({ x: b.x, z: b.z, y0: 0, w, h: b.h, d, style: 0, color: '#888888', seed: b.seed / 255 });
+    }
+    return out;
+  }
+
+  /** the fittings dressed round a point */
+  propsNear(x: number, z: number, reach: number): Prop[] {
+    const out: Prop[] = [];
+    for (const c of chunksNear(x, z, reach)) {
+      for (const p of dressChunk(c, inSquare).props) if (Math.abs(p.x - x) < reach && Math.abs(p.z - z) < reach) out.push(p);
+    }
+    return out;
+  }
+
+  /** how many chunks are dressed just now */
+  get loadedSectors() { return this.near.size; }
+  get colliderCount() { return this.solids.colliders; }
+
+  /** whether a point stands over dry land */
+  dry(x: number, z: number) { return onLand(x, z); }
+  get line() { return BOUNDARY; }
 }

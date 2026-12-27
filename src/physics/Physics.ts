@@ -47,6 +47,14 @@ export class Physics {
     this.thin.delete(handle);
   }
 
+  /** a sloping box: turned about the upright by `yaw`, then tipped along its length by `pitch` */
+  addRamp(x: number, y: number, z: number, w: number, h: number, d: number, yaw: number, pitch: number) {
+    const cy = Math.cos(yaw / 2), sy = Math.sin(yaw / 2), cp = Math.cos(pitch / 2), sp = Math.sin(pitch / 2);
+    const desc = RAPIER.ColliderDesc.cuboid(w / 2, h / 2, d / 2).setTranslation(x, y, z)
+      .setRotation({ x: sy * sp, y: sy * cp, z: cy * sp, w: cy * cp });
+    return this.world.createCollider(desc);
+  }
+
   addCylinder(x: number, y: number, z: number, radius: number, h: number) {
     return this.world.createCollider(RAPIER.ColliderDesc.cylinder(h / 2, radius).setTranslation(x, y, z));
   }

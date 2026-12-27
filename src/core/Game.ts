@@ -8,7 +8,9 @@ import { Environment } from '../world/Environment';
 import { Life } from '../world/Life';
 import { sky } from '../world/sky';
 import { soak } from '../character/CharacterModel';
-import { districtAt, DISTRICT_NAMES, RIVER_HALF } from '../world/layout';
+import { placeName } from '../world/layout';
+import { prepareLandmarks } from '../world/city/landmarks';
+import { loadCity } from '../world/city/data';
 import { Character, loadCharacters, comic } from '../character/CharacterModel';
 import { PlayerController } from '../character/PlayerController';
 import { CameraController } from '../camera/CameraController';
@@ -84,11 +86,14 @@ export class Game {
     await this.ui.stage('audio');
     this.audio.prepare();
     await this.ui.stage('city');
+    await loadCity();
+    await prepareLandmarks();
     this.world = new WorldManager(this.scene, this.physics);
     await this.ui.stage('sky');
     this.env = new Environment(this.scene);
     this.life = new Life(this.scene, this.world.city);
     this.life.hook(this.world.grapple);
+    this.world.traffic = (fleet) => this.life.traffic.draw(fleet);
     this.fx = new EffectsManager(this.scene);
     this.fx.setQuality(this.settings.data.quality);
     this.post = new PostPipeline(this.renderer);
@@ -115,7 +120,7 @@ export class Game {
     this.missions = new MissionManager(buildMissions(this.world), this.scene, this.physics, this.player, this.camera, this.combat, this.input, this.fx, this.audio, this.ui);
 
     this.courses = new CourseManager(this.scene, this.player, this.camera, this.fx, this.audio, () => this.missions.abort());
-    this.ui.setMap(this.world.city.sectors.flatMap((sector) => sector.boxes).filter((b) => b.y0 === 0));
+    this.ui.setMap(this.world.city.map);
 
     this.ui.setWorld(this.world.city);
 
@@ -373,7 +378,7 @@ export class Game {
     }
     this.ui.update(dt, {
       hp: this.combat.hp, energy: this.abilities.energy, camo: this.abilities.camo,
-      district: Math.abs(p.pos.x) < RIVER_HALF ? 'Мост через реку' : DISTRICT_NAMES[districtAt(p.pos.x, p.pos.z)],
+      district: placeName(p.pos.x, p.pos.z),
       yaw: this.camera.yaw, position: p.pos, markers: this.courses.active ? [] : this.missions.markers,
       heroYaw: p.yaw, course: this.courses.state,
       tether: p.mode === 'swing' ? 'on' : p.noHook ? 'none' : p.aimState,

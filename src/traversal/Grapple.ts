@@ -13,8 +13,10 @@ export interface Snag { point: Vector3; normal: Vector3; distance: number; follo
 export interface Mover { geometry: BufferGeometry; matrix(out: Matrix4): boolean }
 
 interface Shape { pos: ArrayLike<number>; index: ArrayLike<number> | null; count: number }
-interface Solid extends Shape { matrix: Matrix4; inverse: Matrix4 | null; box: Box3; stamp: number }
-interface Wire { a: Vector3; b: Vector3; r: number; stamp: number }
+interface Solid extends Shape { matrix: Matrix4; inverse: Matrix4 | null; box: Box3; stamp: number; owner: Scope | null }
+interface Wire { a: Vector3; b: Vector3; r: number; stamp: number; owner: Scope | null }
+/** things that will be taken away together, as a patch of streamed city is */
+interface Scope { dead: boolean; cells: Set<number> }
 interface Cell { solids: Solid[]; wires: Wire[] }
 
 const CELL = 16;
@@ -26,6 +28,7 @@ export class Grapple {
   private stamp = 0;
   /** groups of things not yet entered, by the cells they stand in */
   private pending = new Map<number, (() => void)[]>();
+  private current: Scope | null = null;
 
   /** `within` says whether a spot is somewhere a line can reach at all */
   constructor(private within: (x: number, z: number) => boolean = () => true) {}
@@ -36,13 +39,40 @@ export class Grapple {
    */
   later(x: number, z: number, half: number, enter: () => void) {
     let done = false;
-    const once = () => { if (!done) { done = true; enter(); } };
+    const owner = this.current;
+    const once = () => {
+      if (done || owner?.dead) return;
+      done = true;
+      const was = this.current;
+      this.current = owner;
+      enter();
+      this.current = was;
+    };
     for (let i = Math.floor((x - half) / CELL); i <= Math.floor((x + half) / CELL); i++) {
       for (let j = Math.floor((z - half) / CELL); j <= Math.floor((z + half) / CELL); j++) {
         const k = key(i, j);
         (this.pending.get(k) ?? this.pending.set(k, []).get(k)!).push(once);
       }
     }
+  }
+
+  /** run `fn`, and give back the means to take away whatever it entered */
+  scope(fn: () => void): () => void {
+    const owner: Scope = { dead: false, cells: new Set() };
+    const was = this.current;
+    this.current = owner;
+    fn();
+    this.current = was;
+    return () => {
+      owner.dead = true;
+      for (const k of owner.cells) {
+        const c = this.cells.get(k);
+        if (!c) continue;
+        c.solids = c.solids.filter((s) => s.owner !== owner);
+        c.wires = c.wires.filter((w) => w.owner !== owner);
+      }
+      owner.cells.clear();
+    };
   }
 
   private cell(i: number, j: number): Cell {
@@ -54,13 +84,16 @@ export class Grapple {
 
   private over(box: Box3, pad: number, visit: (c: Cell) => void) {
     for (let i = Math.floor((box.min.x - pad) / CELL); i <= Math.floor((box.max.x + pad) / CELL); i++) {
-      for (let j = Math.floor((box.min.z - pad) / CELL); j <= Math.floor((box.max.z + pad) / CELL); j++) visit(this.cell(i, j));
+      for (let j = Math.floor((box.min.z - pad) / CELL); j <= Math.floor((box.max.z + pad) / CELL); j++) {
+        this.current?.cells.add(key(i, j));
+        visit(this.cell(i, j));
+      }
     }
   }
 
   private insert(shape: Shape, matrix: Matrix4, box: Box3) {
     if (!this.within((box.min.x + box.max.x) / 2, (box.min.z + box.max.z) / 2)) return;
-    const s: Solid = { ...shape, matrix, inverse: null, box, stamp: 0 };
+    const s: Solid = { ...shape, matrix, inverse: null, box, stamp: 0, owner: this.current };
     this.over(box, 0, (c) => c.solids.push(s));
   }
 
@@ -112,7 +145,7 @@ export class Grapple {
   /** a cable, pole or trunk from `a` to `b`, `r` thick */
   wire(a: Vector3, b: Vector3, r: number) {
     if (!this.within((a.x + b.x) / 2, (a.z + b.z) / 2)) return;
-    const w: Wire = { a: a.clone(), b: b.clone(), r, stamp: 0 };
+    const w: Wire = { a: a.clone(), b: b.clone(), r, stamp: 0, owner: this.current };
     this.over(new Box3().setFromPoints([a, b]), 1.2, (c) => c.wires.push(w));
   }
 

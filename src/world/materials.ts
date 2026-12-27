@@ -1,11 +1,7 @@
-import { PROM_HALF, SLANT, SQUARE_REACH } from './square';
-import { Color, DataTexture, LinearFilter, MeshToonMaterial, RGBAFormat, ShaderChunk, Vector4 } from 'three';
+import { Color, DataTexture, LinearFilter, MeshToonMaterial, RGBAFormat, ShaderChunk } from 'three';
 import './atmosphere';
 import { GLSL_SKY } from './sky';
 import { GLSL_PALETTE } from './palette';
-import { KINDS, ROAD_HALF } from './streets';
-import { COLS, HALF_Z } from './layout';
-import { PARK_LAMPS, type Zone } from './layout';
 import { GLSL_SHADE, shadeUniforms } from './sunShade';
 
 /** uRain is how wet the surfaces are, uNight how far the lamps carry the picture, uFlash a flash of lightning */
@@ -107,12 +103,28 @@ vec3 roomColor(vec3 p, vec3 d, vec3 box, vec3 lamp, float r){
 `;
 
 /** Facades evaluated per pixel on instanced boxes and prisms, one pattern per building style. */
-export function facadeMaterial(): MeshToonMaterial {
-  const m = new MeshToonMaterial({ gradientMap: worldGradient() });
+/**
+ * Windows, shopfronts and roofs painted on plain solids. Two kinds of geometry
+ * can wear it: instanced boxes, and (`merged`) walls of any direction raised
+ * from real footprints, which carry their place along the wall with them.
+ */
+export function facadeMaterial(merged = false): MeshToonMaterial {
+  const m = new MeshToonMaterial({ gradientMap: worldGradient(), vertexColors: merged });
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, worldUniforms);
-    s.vertexShader = 'attribute vec3 aSize; attribute vec3 aInfo; varying vec3 vLocal; varying vec3 vSize; varying vec3 vN; varying vec3 vInfo; varying vec3 vWorld; varying float vBase;\n' +
-      s.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+    s.vertexShader = (merged ? 'attribute vec4 aWall; attribute vec4 aInfo;' : 'attribute vec3 aSize; attribute vec3 aInfo;')
+      + ' varying vec3 vLocal; varying vec3 vSize; varying vec3 vN; varying vec3 vInfo; varying vec3 vWorld; varying float vBase;\n' +
+      s.vertexShader.replace('#include <begin_vertex>', merged ? `#include <begin_vertex>
+      // aWall, in decimetres: along the wall, above its foot, its width and height
+      vec4 wall4 = aWall * 0.1;
+      vN = normal;
+      if (normal.y > 0.5) { vLocal = position; vSize = vec3(1.0e6); }
+      else {
+        vLocal = vec3(normal.z, 0.0, -normal.x) * (wall4.x - wall4.z * 0.5) + vec3(0.0, wall4.y - wall4.w * 0.5, 0.0);
+        vSize = vec3(wall4.z, wall4.w, wall4.z);
+      }
+      vInfo = vec3(aInfo.x, aInfo.y / 255.0, aInfo.z); vBase = aInfo.w;
+      vWorld = (modelMatrix * vec4(position, 1.0)).xyz;` : `#include <begin_vertex>
       vLocal = position * aSize; vSize = aSize; vN = normal; vInfo = aInfo; vBase = instanceMatrix[3][1] - aSize.y * 0.5;
       vWorld = (modelMatrix * instanceMatrix * vec4(position, 1.0)).xyz;`);
     s.fragmentShader = 'uniform float uNight; uniform float uTime; uniform float uRain; varying vec3 vLocal; varying vec3 vSize; varying vec3 vN; varying vec3 vInfo; varying vec3 vWorld; varying float vBase;\n' + GLSL_PALETTE + NOISE + RIPPLES + PULSE + ROOM +
@@ -121,8 +133,10 @@ export function facadeMaterial(): MeshToonMaterial {
         int style = int(vInfo.x + 0.5);
         float seed = floor(vInfo.y * 997.0 + 0.5) / 997.0;
         int form = int(vInfo.z + 0.5);
-        int shape = form > 3 ? form - 4 : form;  // 0 box, 1 round, 2 eight-sided
-        bool floodlit = form > 3;
+        int shape = form & 3;                  // 0 box, 1 round, 2 eight-sided
+        bool floodlit = (form & 4) != 0;
+        bool homeFront = (form & 8) != 0;      // windows down to the ground, no shops
+        bool bare = (form & 16) != 0;          // a party wall without windows
         vec3 base = diffuseColor.rgb;
         vec4 dw = districtW(vWorld.xz);
         vec3 V = normalize(vWorld - cameraPosition);
@@ -201,6 +215,7 @@ export function facadeMaterial(): MeshToonMaterial {
           else if (style == 14) { cell = vec2(2.4, 3.6);  win = vec4(0.0, 1.0, 0.27, 0.97); }     // ribbon glass
           else if (style == 15) { cell = vec2(1.9, 3.3);  win = vec4(0.19, 0.81, 0.17, 0.85); }   // grouped bays
           else                  { cell = vec2(4.0, 2.0);  win = vec4(0.0); }
+          if (homeFront) first = min(first, 1.2);
           if (vBase > 0.5) first = 0.4;
           cell.x *= 0.9 + 0.22 * h21(vec2(seed, 7.0));
           bool curtainWall = style == 0 || style == 9 || style == 12 || style == 14;
@@ -213,7 +228,7 @@ export function facadeMaterial(): MeshToonMaterial {
           vec2 g = vec2((u - margin) / cell.x, (h - first) / cell.y);
           vec2 id = floor(g), f = fract(g);
           float inside = step(0.0, g.x) * step(g.x, cols) * step(0.0, g.y) * step(first + (id.y + 1.0) * cell.y, vSize.y + 0.05);
-          if (style == 11) inside = 0.0;
+          if (style == 11 || bare || width < cell.x * 0.85) inside = 0.0;
           if (style == 15) inside *= step(mod(id.x, 4.0), 2.5);   // a blind pier after every third window
 
           // painted wall: broad washes of colour and long upright brush strokes
@@ -413,7 +428,7 @@ export function facadeMaterial(): MeshToonMaterial {
           }
 
           // street level: shops with real depth behind the glass
-          if (vBase < 0.5 && wy < 4.5 && vSize.y > 8.0 && style != 8 && style != 11) {
+          if (vBase < 0.5 && wy < 4.5 && vSize.y > 8.0 && style != 8 && style != 11 && !homeFront && !bare) {
             float bay = floor(u / 4.2);
             float bx = fract(u / 4.2);
             float open = band(bx, 0.06, 0.94) * band(wy, 0.4, 3.25) * step(0.55, u) * step(u, width - 0.55);
@@ -485,301 +500,174 @@ export function facadeMaterial(): MeshToonMaterial {
     // test just outside the wall so a building does not shade its own sunny face
     shaded(s, 'vWorld + vec3(vN.x, 0.0, vN.z) * 3.0 + vec3(0.0, vN.y * 1.8, 0.0)');
   };
-  m.customProgramCacheKey = () => 'facade';
+  m.customProgramCacheKey = () => (merged ? 'facade-merged' : 'facade');
   return m;
 }
 
-/** Wet streets, sidewalks and crossings derived from world coordinates. */
-export function groundMaterial(pitch: number, street: number, riverHalf: number, halfZ: number, zones: Zone[], streets: DataTexture): MeshToonMaterial {
-  const m = new MeshToonMaterial({ gradientMap: worldGradient() });
-  // parks swallow the streets inside them
-  const rects = zones.map((z) => new Vector4(z.x0, z.x1, z.z0, z.z1));
+/** what a piece of the ground is, for `cityGroundMaterial` */
+export const enum Surface { Pavement, Road, Highway, Lawn, Path, Plaza, Stone, Boards, Wild, Sand, Field, Rock, Asphalt }
+
+/**
+ * Everything underfoot in the real city, told apart by `aSurf` (kind, lanes,
+ * flags, parking lanes) and, on roads, `aRoad` (metres along, metres across,
+ * length of the block, half width). `layer` lifts one surface over another.
+ */
+export function cityGroundMaterial(layer: number): MeshToonMaterial {
+  const m = new MeshToonMaterial({ gradientMap: worldGradient(), polygonOffset: layer > 0, polygonOffsetFactor: -layer, polygonOffsetUnits: -layer * 4 });
   m.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, worldUniforms, { uZones: { value: rects }, uStreets: { value: streets } });
-    s.vertexShader = 'varying vec3 vW;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvW = (modelMatrix * vec4(position, 1.0)).xyz;');
-    s.fragmentShader = `uniform float uNight; uniform float uTime; uniform float uRain; uniform vec4 uZones[${zones.length}]; uniform sampler2D uStreets; varying vec3 vW;\n` + GLSL_PALETTE + NOISE + RIPPLES + `
-    const float ROAD[${KINDS.length}] = float[](${KINDS.map((k) => ROAD_HALF[k].toFixed(2)).join(', ')});
-    // stone setts laid in staggered courses
-    vec3 setts(vec2 p, float detail){
-      vec2 g = p / vec2(0.34, 0.24);
-      g.x += 0.5 * mod(floor(g.y), 2.0);
-      vec2 f = abs(fract(g) - 0.5);
-      float joint = max(step(0.4, f.x), step(0.38, f.y)) * detail;
-      return vec3(0.15, 0.135, 0.135) * (1.0 + (h21(floor(g)) - 0.5) * 0.7 * detail) * (1.0 - 0.45 * joint);
-    }
-    // pavements differ with the district: brick, granite, dark terrazzo, stained concrete
-    vec3 pavement(vec2 p, vec4 dw, float detail){
-      vec2 bk = p / vec2(0.6, 0.3);
-      bk.x += 0.5 * mod(floor(bk.y), 2.0);
-      vec3 brick = vec3(0.23, 0.125, 0.1) * (1.0 + (h21(floor(bk)) - 0.5) * 0.45 * detail)
-        * (1.0 - 0.3 * max(step(0.45, abs(fract(bk.x) - 0.5)), step(0.4, abs(fract(bk.y) - 0.5))) * detail);
-      vec3 granite = vec3(0.23, 0.215, 0.215) * (0.86 + 0.28 * h21(floor(p / 2.0)) * detail)
-        * (1.0 - 0.3 * max(band(fract(p.x / 2.0), 0.0, 0.035), band(fract(p.y / 2.0), 0.0, 0.035)) * detail);
-      vec3 terrazzo = vec3(0.14, 0.13, 0.16) * (1.0 + step(0.95, h21(floor(p * 11.0))) * detail * 1.2)
-        * (1.0 - 0.3 * max(band(fract(p.x / 3.0), 0.0, 0.02), band(fract(p.y / 3.0), 0.0, 0.02)) * detail);
-      vec3 concrete = vec3(0.2, 0.185, 0.165) * (0.72 + 0.5 * vnoise(p * 0.45))
-        * (1.0 - 0.35 * max(band(fract(p.x / 3.2), 0.0, 0.025), band(fract(p.y / 3.2), 0.0, 0.025)) * detail);
-      return brick * dw.x + granite * dw.y + terrazzo * dw.z + concrete * dw.w;
-    }
-    // the surface of streets given over to people: paved square, market, boardwalk
-    vec3 footway(int k, vec2 p, float detail){
-      if (k == 4) {
-        float diamond = 1.0 - step(0.24, abs(fract(p.x / 4.0) - 0.5) + abs(fract(p.y / 4.0) - 0.5));
-        vec3 c = vec3(0.25, 0.22, 0.2) * (0.85 + 0.3 * h21(floor(p)) * detail);
-        c = mix(c, vec3(0.13, 0.1, 0.11), diamond);
-        return mix(c, vec3(0.3, 0.2, 0.14), max(band(fract((p.x + p.y) / 16.0), 0.0, 0.03), band(fract((p.x - p.y) / 16.0), 0.0, 0.03)));
-      }
-      if (k == 5) return setts(p, detail);
-      vec2 g = vec2(p.x / 0.34, p.y / 3.2 + h21(vec2(floor(p.x / 0.34), 3.0)));
-      return vec3(0.2, 0.135, 0.09) * (0.75 + 0.5 * h21(floor(g))) * (1.0 - 0.6 * max(step(0.43, abs(fract(g.x) - 0.5)), band(fract(g.y), 0.0, 0.012)) * detail);
-    }
-    // paint on one street: off is the distance across it, along the way down it,
-    // way the direction of a one-way street, gap the distance to the crossing street
-    vec4 roadPaint(int k, float way, float off, float along, float gap, float wear){
-      float a = abs(off), cover = 0.0, yellow = 0.0;
-      vec3 c = vec3(0.6, 0.6, 0.62);
-      if (k == 0 || k == 8) {
-        yellow = band(a, 0.1, 0.26);
-        // parking bays marked out along both kerbs
-        cover = max(band(a, 3.55, 3.68), step(3.6, a) * band(fract(along / 6.2), 0.0, 0.025)) * step(13.0, gap);
-      } else if (k == 1) {
-        // a bus lane in worn red against each kerb
-        cover = band(a, 4.25, 4.45) * step(11.0, gap);
-        if (cover < 0.5 && a > 4.3 && gap > 11.0) { c = vec3(0.24, 0.07, 0.05); cover = 0.85; }
-      } else if (k == 9) {
-        cover = band(a, 3.3, 3.45) * step(0.5, fract(along / 6.0));
-      } else if (k == 2) {
-        cover = band(a, 0.0, 0.08) * step(0.6, fract(along / 5.0)) * 0.6;
-      } else if (k == 3) {
-        // a green cycle lane down one side, and arrows showing the only way to go
-        float side = off * way;
-        if (side < -3.75) { c = vec3(0.05, 0.17, 0.12); cover = 0.85; }
-        if (max(band(side, -3.75, -3.6), band(side, 3.55, 3.68)) > 0.5) { c = vec3(0.6, 0.6, 0.62); cover = 1.0; }
-        vec2 p = vec2(a - 2.0, (mod(along, 22.0) - 11.0) * way);
-        float shaft = step(abs(p.x), 0.12) * band(p.y, -1.6, 0.4);
-        float head = band(p.y, 0.4, 1.7) * step(abs(p.x), 0.5 * (1.7 - p.y) / 1.3);
-        if (max(shaft, head) > 0.5 && side > -3.6) { c = vec3(0.6, 0.6, 0.62); cover = 1.0; }
-      }
-      if (yellow > 0.5) { c = vec3(0.7, 0.45, 0.06); cover = 1.0; }
-      return vec4(c, cover * wear);
-    }
-    // what a wet street mirrors: the windows of the wall across it
-    vec3 wallMirror(float along, float y, vec4 dw, float soft){
-      // broad smears of light and not single windows, as moving water gives back
-      float on = smoothstep(0.52, 0.85, vnoise(vec2(along / 4.5, y / 9.0)));
-      vec3 lamp = windowLight(h21(vec2(floor(along / 14.0), 7.0)));
-      vec3 c = mix(vec3(0.16, 0.16, 0.19), vec3(0.012, 0.012, 0.028), NIGHT) + hazeColor(dw) * 0.3 + lamp * mix(on * 0.3, 0.09, soft) * NIGHT;
-      vec3 shop = windowLight(h21(vec2(floor(along / 4.2), 2.0)) * 0.8);
-      return mix(c, shop * 0.5, (1.0 - smoothstep(2.5, 4.5, y)) * (1.0 - soft * 0.4) * NIGHT);
-    }
-    // a street lamp: its pool of light and its long reflection towards the eye
-    vec3 lampLight(vec2 at, vec3 tint, float ripple, vec3 col_){
-      vec2 d = vW.xz - at;
-      // a wide, faint pool under the head; it is the paving that lights up, not a disc of paint
-      vec3 c = tint * col_ * exp(-dot(d, d) / 58.0) * 1.7 + tint * exp(-dot(d, d) / 40.0) * 0.035;
-      vec2 eye = cameraPosition.xz;
-      vec2 dir = at - eye;
-      float dist = length(dir);
-      dir /= max(dist, 0.01);
-      float high = max(cameraPosition.y, 0.5);
-      vec2 r = vW.xz - mix(eye, at, high / (high + 6.2));
-      float along = dot(r, dir), across = r.x * dir.y - r.y * dir.x + ripple;
-      float len = 0.7 + dist * 0.07;
-      c += tint * exp(-across * across / 0.12) * exp(-along * along / (len * len)) * 0.34 * (1.0 - smoothstep(45.0, 100.0, dist));
-      return c;
-    }
-    ` + s.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+    Object.assign(s.uniforms, worldUniforms);
+    s.vertexShader = 'attribute vec4 aSurf; attribute vec4 aRoad; attribute vec2 aEnds; varying vec3 vW; varying vec4 vSurf; varying vec4 vRoad; varying vec2 vEnds;\n' + s.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+      vW = (modelMatrix * vec4(position, 1.0)).xyz; vSurf = aSurf; vRoad = aRoad; vEnds = aEnds;`);
+    s.fragmentShader = 'uniform float uNight; uniform float uTime; uniform float uRain; varying vec3 vW; varying vec4 vSurf; varying vec4 vRoad; varying vec2 vEnds;\n' + GLSL_PALETTE + NOISE + RIPPLES + s.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
       {
-        float P = ${pitch.toFixed(1)}, S = ${street.toFixed(1)};
-        vec2 q = vec2(abs(vW.x) - ${riverHalf.toFixed(1)}, vW.z + ${halfZ.toFixed(1)});
-        vec2 m = mod(q + P * 0.5, P) - P * 0.5;   // distance to the street centre lines
-        vec2 a = abs(m);
-        // which streets these are: one texel per block, see streets.ts
-        float bankAt = step(0.0, vW.x) * ${(COLS + 1).toFixed(1)};
-        ivec2 last = textureSize(uStreets, 0) - 1;
-        ivec2 atZ = ivec2(int(floor((q.x + P * 0.5) / P) + bankAt), int(floor(q.y / P)));
-        ivec2 atX = ivec2(int(floor(max(q.x, 0.0) / P) + bankAt), int(floor((q.y + P * 0.5) / P)));
-        vec4 tz = texelFetch(uStreets, clamp(atZ, ivec2(0), last), 0), tx = texelFetch(uStreets, clamp(atX, ivec2(0), last), 0);
-        int kz = int(tz.r * 255.0 + 0.5), kx = int(tx.g * 255.0 + 0.5);
-        float wayZ = int(tz.b * 255.0 + 0.5) == 2 ? -1.0 : 1.0, wayX = int(tx.a * 255.0 + 0.5) == 2 ? -1.0 : 1.0;
-        float hz = ROAD[kz], hx = ROAD[kx];
-        float roadX = 1.0 - step(hz, a.x), roadZ = 1.0 - step(hx, a.y);   // carriageways of the z- and x-running streets
-        float road = max(roadX, roadZ);
-        float block = step(S * 0.5, a.x) * step(S * 0.5, a.y);
-        vec4 dw = districtW(vW.xz);
-        float detail = 1.0 - smoothstep(0.2, 0.7, fwidth(vW.x));
-        vec3 col = pavement(vW.xz, dw, detail);
-        // narrow side streets keep their brick
-        if ((kz == 2 && a.x < S * 0.5) || (kx == 2 && a.y < S * 0.5)) col = pavement(vW.xz, vec4(1.0, 0.0, 0.0, 0.0), detail);
-        if (hz == 0.0 && a.x < S * 0.5) col = footway(kz, vW.xz, detail);
-        else if (hx == 0.0 && a.y < S * 0.5) col = footway(kx, vW.zx, detail);
-        col = mix(col, vec3(0.15, 0.135, 0.14), block);
-        vec3 asphalt = vec3(0.085, 0.082, 0.092) * (0.75 + 0.5 * vnoise(vW.xz * 0.35));
-        asphalt += (h21(floor(vW.xz * 7.0)) - 0.5) * 0.02 * detail;
-        // patched repairs and iron covers
-        asphalt *= 1.0 - 0.3 * step(0.93, h21(floor(vW.xz / vec2(2.6, 4.2))));
-        vec2 lidCell = floor(vW.xz / 13.0);
-        vec2 lid = vW.xz - (lidCell + 0.3 + 0.4 * vec2(h21(lidCell), h21(lidCell + 5.0))) * 13.0;
-        asphalt = mix(asphalt, vec3(0.13, 0.12, 0.12) * (1.0 + 0.5 * step(0.5, fract(length(lid) * 9.0))), (1.0 - smoothstep(0.42, 0.46, length(lid))) * detail);
-        col = mix(col, asphalt, road);
-        // streets still laid with setts
-        if (roadX > 0.5 && kz == 6 && roadZ < 0.5) col = setts(vW.xz, detail);
-        if (roadZ > 0.5 && kx == 6 && roadX < 0.5) col = setts(vW.zx, detail);
-        // kerb stones
-        float kerbLine = max(band(a.x, hz - 0.12, hz + 0.15) * step(0.1, hz) * (1.0 - roadZ), band(a.y, hx - 0.12, hx + 0.15) * step(0.1, hx) * (1.0 - roadX));
-        col = mix(col, vec3(0.36, 0.34, 0.33), kerbLine * (1.0 - block));
-        // worn paint, differing from street to street
-        float wear = 0.55 + 0.45 * smoothstep(0.25, 0.6, vnoise(vW.xz * 1.7));
-        if (roadX * (1.0 - roadZ) > 0.5) { vec4 pt = roadPaint(kz, wayZ, m.x * sign(vW.x), vW.z, a.y, wear); col = mix(col, pt.rgb, pt.a); }
-        if (roadZ * (1.0 - roadX) > 0.5) { vec4 pt = roadPaint(kx, wayX, m.y, vW.x, a.x, wear); col = mix(col, pt.rgb, pt.a); }
-        float zx = roadX * band(a.y, 6.6, 9.4) * step(0.5, fract(m.x / 1.3));
-        float zz = roadZ * band(a.x, 6.6, 9.4) * step(0.5, fract(m.y / 1.3));
-        col = mix(col, vec3(0.6, 0.6, 0.62), clamp(zx + zz, 0.0, 1.0) * wear);
-        // planted medians down the avenues and boulevards, broken at the crossings
-        float medZ = (kz == 1 || kz == 9) ? (1.0 - step(0.8, a.x)) * step(10.5, a.y) : 0.0;
-        float medX = (kx == 1 || kx == 9) ? (1.0 - step(0.8, a.y)) * step(10.5, a.x) : 0.0;
-        if (max(medZ, medX) > 0.5) col = max(a.x * medZ, a.y * medX) > 0.62 ? vec3(0.36, 0.34, 0.33) : vec3(0.05, 0.085, 0.045) * (0.6 + 0.9 * vnoise(vW.xz * 2.3));
-
-        vec3 earth = vec3(0.0), lamps = vec3(0.0);
-        // the square of lights: the slanting promenade and the two triangles between it and the avenue
-        if (abs(vW.z) < ${SQUARE_REACH.toFixed(1)} && a.x > hz && a.y > hx && vW.x > 320.0 && vW.x < 480.0) {
-          float bx = 400.0 + vW.z * ${SLANT.toFixed(3)};
-          float off = abs(vW.x - bx);
-          float tri = vW.z < 0.0 ? step(bx, vW.x) * step(vW.x, 391.0) : step(409.0, vW.x) * step(vW.x, bx);
-          if (off < ${PROM_HALF.toFixed(1)} + 0.8 || tri > 0.5) {
-            // pale granite setts in a slanting bond, with long inlaid bands of warm light
-            vec2 st = vec2(vW.x - vW.z * ${SLANT.toFixed(3)}, vW.z);
-            vec2 cell = vec2(st.x / 1.6, (st.y + step(0.5, fract(st.x / 3.2)) * 0.6) / 1.2);
-            float joint = min(step(fract(cell.x), 0.04) + step(fract(cell.y), 0.05), 1.0) * detail;
-            col = vec3(0.2, 0.185, 0.19) * (0.86 + 0.3 * h21(floor(cell))) * (1.0 - 0.4 * joint);
-            float inlay = band(fract(st.x / 6.4) * 6.4, 2.9, 3.15) * step(0.3, fract(st.y / 9.0));
-            col = mix(col, vec3(0.75, 0.42, 0.14), inlay);
-            lamps += vec3(1.0, 0.55, 0.2) * inlay * 0.35 * NIGHT;
-            col = mix(col, vec3(0.34, 0.06, 0.07), band(off, ${PROM_HALF.toFixed(1)}, ${PROM_HALF.toFixed(1)} + 0.8));
+        int kind = int(vSurf.x + 0.5);
+        vec2 p = vW.xz;
+        float reach = distance(cameraPosition, vW);
+        float detail = 1.0 - smoothstep(0.08, 0.35, max(fwidth(p.x), fwidth(p.y)));
+        float mottle = vnoise(p * 0.33) * 0.65 + vnoise(p * 2.3) * 0.35 * detail;
+        vec3 col;
+        float lampPool = 0.0, wet = 0.0;
+        if (kind == 0) {
+          // pavement slabs with tight dark joints and the odd patched one
+          vec2 g = p / 1.6;
+          float joint = max(band(fract(g.x), 0.0, 0.025), band(fract(g.y), 0.0, 0.025)) * detail;
+          col = vec3(0.3, 0.285, 0.265) * (0.82 + 0.32 * mottle) * (1.0 + (h21(floor(g)) - 0.5) * 0.22 * detail) * (1.0 - 0.45 * joint);
+          col *= 1.0 - 0.35 * step(0.965, h21(floor(p * 2.7))) * detail;
+          wet = 0.55;
+        } else if (kind == 1 || kind == 2 || kind == 12) {
+          float along = vRoad.x, across = vRoad.y, len = vRoad.z, halfW = vRoad.w, a = abs(across);
+          int lanes = int(vSurf.y + 0.5), flags = int(vSurf.z + 0.5);
+          float park = vSurf.w;
+          col = vec3(0.032, 0.032, 0.042) * (0.75 + 0.55 * mottle);
+          col *= 1.0 + (h21(floor(p * 9.0)) - 0.5) * 0.22 * detail;
+          // worn wheel tracks and tar repairs
+          if (kind != 12) col *= 1.0 - 0.16 * band(abs(fract((across + halfW) / 3.3) - 0.5), 0.17, 0.3);
+          col *= 1.0 - 0.3 * step(0.93, h21(kind == 12 ? floor(p / vec2(3.0, 1.7)) + 31.0 : floor(vec2(along / 3.0, across / 1.7) + 31.0))) * detail;
+          float line = 0.0, yellow = 0.0, open = 1.0;
+          float thin = 1.0 - smoothstep(0.1, 0.5, fwidth(across));
+          float travel = halfW - park * 2.3;
+          bool both = (flags / 4) % 2 == 1;
+          // (flag 64: the kerb and gutter come from the survey; flag 128: a red bus lane along the right-hand kerb)
+          bool surveyed = (flags / 64) % 2 == 1;
+          if ((flags / 128) % 2 == 1 && kind == 1) {
+            float side = ((flags / 2) % 2 == 1) ? -across : across;
+            float bus = band(side, travel - 3.4, travel - 0.15) * step(6.0, min(along - vEnds.x, len - along - vEnds.y));
+            col = mix(col, vec3(0.2, 0.04, 0.035) * (0.8 + 0.3 * mottle), bus * 0.85);
           }
-        }
-
-        // inside a park there are no streets: lawn and paths
-        float open = 0.0;
-        for (int i = 0; i < ${zones.length}; i++) {
-          vec4 z = uZones[i];
-          float inset = min(min(vW.x - z.x, z.y - vW.x), min(vW.z - z.z, z.w - vW.z)) - (S * 0.5 - 1.5);
-          if (inset < 0.0) continue;
-          vec2 c = vec2(z.x + z.y, z.z + z.w) * 0.5;
-          open = 1.0;
-          {
-            vec3 grass = vec3(0.045, 0.085, 0.04) * (0.7 + 0.6 * vnoise(vW.xz * 0.23)) * (0.9 + 0.2 * h21(floor(vW.xz * 4.0)) * detail);
-            float path = max(1.0 - smoothstep(3.4, 3.8, abs(vW.x - c.x)), 1.0 - smoothstep(3.4, 3.8, abs(vW.z - c.y)));
-            float oval = length((vW.xz - c) / vec2((z.y - z.x) * 0.34, (z.w - z.z) * 0.36));
-            path = max(path, 1.0 - smoothstep(0.014, 0.024, abs(oval - 1.0)));
-            path = max(path, 1.0 - smoothstep(2.4, 2.8, inset));
-            earth = mix(grass, vec3(0.2, 0.17, 0.14) * (0.85 + 0.3 * h21(floor(vW.xz * 2.0)) * detail), path);
-            // pools under the lamps that line the cross walk
-            float lx = z.x + 22.0 + 17.0 * clamp(floor((vW.x - z.x - 22.0) / 17.0 + 0.5), 0.0, floor((z.y - z.x - 36.0) / 17.0));
-            float lz = c.y + (vW.z > c.y ? 3.1 : -3.1);
-            vec2 d = vW.xz - vec2(lx, lz);
-            lamps = vec3(1.0, 0.68, 0.36) * exp(-dot(d, d) / 22.0) * 0.5;
-            // and under those round the oval walk
-            vec2 radii = vec2((z.y - z.x) * 0.34, (z.w - z.z) * 0.36);
-            float a0 = atan((vW.z - c.y) / radii.y, (vW.x - c.x) / radii.x) / 6.28318 * ${PARK_LAMPS}.0;
-            float a1 = (floor(a0) + 0.5) / ${PARK_LAMPS}.0 * 6.28318;
-            vec2 post = c + vec2(cos(a1), sin(a1)) * (radii + 4.0);
-            vec2 dp = vW.xz - (post + normalize(c - post) * 1.5);
-            lamps += vec3(1.0, 0.68, 0.36) * exp(-dot(dp, dp) / 26.0) * 0.5;
-          }
-        }
-        col = mix(col, earth, open);
-
-        // round the edge of the islands: the highway, a planted strip and the promenade
-        // (only the harbour front: on the other sides the streets run on into the outer city)
-        float ring_ = vW.z - ${HALF_Z.toFixed(1)};
-        if (ring_ > 9.5) {
-          open = 1.0;
-          float along = vW.x;
-          if (ring_ < 30.0) {
-            col = vec3(0.08, 0.077, 0.09) * (0.75 + 0.5 * vnoise(vW.xz * 0.35));
-            float solid = max(band(ring_, 10.8, 11.1), band(ring_, 28.9, 29.2));
-            float dash = max(band(ring_, 15.3, 15.55), band(ring_, 24.4, 24.65)) * step(0.55, fract(along / 9.0));
-            col = mix(col, vec3(0.6, 0.6, 0.62), max(solid, dash));
-            col = mix(col, vec3(0.62, 0.45, 0.08), band(abs(ring_ - 20.0), 0.14, 0.34));
-          } else if (ring_ < 37.0) {
-            col = vec3(0.06, 0.12, 0.05) * (0.7 + 0.6 * vnoise(vW.xz * 0.7));
-            col = mix(col, vec3(0.36, 0.34, 0.33), max(band(ring_, 30.0, 30.4), band(ring_, 36.6, 37.0)));
+          if (kind == 12) {
+            // surveyed roadway with no paint of its own: manhole covers and drain grates here and there
+            vec2 cell = floor(p / 11.0);
+            vec2 q = p - (cell + 0.2 + 0.6 * vec2(h21(cell), h21(cell + 7.0))) * 11.0;
+            float d = length(q);
+            float cover = step(0.55, h21(cell + 3.0));
+            float iron = cover * (1.0 - smoothstep(0.4, 0.43, d));
+            vec3 metal = vec3(0.075, 0.068, 0.062) * (1.0 + 0.5 * step(0.5, fract((q.x + q.y) * 7.0)) * step(d, 0.33) * detail);
+            col = mix(col, metal, iron);
+            col *= 1.0 - 0.45 * cover * band(d, 0.43, 0.5) * detail;
+          } else if (kind == 2) {
+            line = max(band(a, halfW - 0.7, halfW - 0.55), band(abs(fract((across + travel) / 3.4) - 0.5), 0.47, 0.5) * step(0.55, fract(along / 9.0)) * step(a, travel - 1.0));
+            if (both) yellow = band(a, 0.12, 0.32);
           } else {
-            vec2 f = fract(vec2(along, ring_) / 1.5);
-            col = vec3(0.24, 0.2, 0.175) * (0.85 + 0.25 * h21(floor(vec2(along, ring_) / 1.5))) * (1.0 - 0.3 * min(step(f.x, 0.05) + step(f.y, 0.05), 1.0) * detail);
-            col = mix(col, vec3(0.45, 0.42, 0.4), band(ring_, 44.4, 46.5));
+            // metres past the near edge of the crossing street at whichever end is closer
+            float fromA = along - vEnds.x, fromB = len - along - vEnds.y;
+            float end = min(vEnds.x > 0.1 ? fromA : 999.0, vEnds.y > 0.1 ? fromB : 999.0);
+            float mid = step(6.0, end);
+            if (both && halfW > 4.0) yellow = band(a, 0.08, 0.22) * mid;
+            if (lanes > 1) {
+              float lane = travel * 2.0 / float(lanes);
+              float at = (across + travel) / lane;
+              line = (1.0 - smoothstep(0.05, 0.09, abs(at - floor(at + 0.5)) * lane)) * step(0.5, at) * step(at, float(lanes) - 0.5)
+                * step(0.5, fract(along / 7.0)) * mid * (both ? step(0.6, a) : 1.0);
+            }
+            if (park > 0.5) line = max(line, band(a, travel - 0.06, travel + 0.06) * mid);
+            // a zebra crossing just clear of the corner, with a stop bar behind it
+            if (len > 30.0 && halfW > 3.2) {
+              float zebra = band(end, 0.8, 3.8) * step(0.5, fract(across / 1.15)) * step(a, halfW - 0.5);
+              float stop = band(end, 4.8, 5.3) * step(a, halfW - 0.5);
+              line = max(line, max(zebra, stop));
+            }
+            open = step(0.0, end);
           }
+          float worn = 0.55 + 0.45 * smoothstep(0.2, 0.6, vnoise(p * 0.9));
+          col = mix(col, vec3(0.55, 0.55, 0.56), line * worn * thin);
+          col = mix(col, vec3(0.62, 0.42, 0.06), yellow * worn * thin);
+          // the gutter and the pale granite kerb
+          if (!surveyed && kind != 12) {
+            col *= 1.0 - 0.3 * band(a, halfW - 0.65, halfW - 0.25) * open;
+            col = mix(col, vec3(0.34, 0.33, 0.31) * (0.85 + 0.3 * mottle), band(a, halfW - 0.25, halfW + 0.05) * open);
+          }
+          // pools of light under the lamps that line both kerbs
+          if (kind == 1) {
+            float da = mod(along, 32.0) - 16.0, dc = halfW - a;
+            lampPool = exp(-(da * da + dc * dc) / 34.0);
+          }
+          wet = 1.0;
+        } else if (kind == 3 || kind == 8 || kind == 10) {
+          // grass: mown stripes on lawns and fields, rough tufts under trees
+          col = vec3(0.07, 0.14, 0.045) * (0.7 + 0.65 * vnoise(p * 0.12) + 0.2 * vnoise(p * 1.7) * detail);
+          col = mix(col, vec3(0.12, 0.13, 0.035), smoothstep(0.55, 0.8, vnoise(p * 0.035 + 7.0)));
+          if (kind == 3) col *= 1.0 + 0.1 * step(0.5, fract((p.x + p.y * 0.3) / 7.0));
+          if (kind == 8) col *= vec3(0.66, 0.7, 0.62) + 0.5 * step(0.6, h21(floor(p * 1.3))) * detail * vec3(0.5, 0.35, 0.2);
+          if (kind == 10) col *= 1.15 + 0.12 * step(0.5, fract(p.x / 4.0));
+          col *= 1.0 + (h21(floor(p * 7.0)) - 0.5) * 0.35 * detail;
+          wet = 0.15;
+        } else if (kind == 4) {
+          col = vec3(0.2, 0.17, 0.13) * (0.8 + 0.35 * mottle) * (1.0 + (h21(floor(p * 5.0)) - 0.5) * 0.25 * detail);
+          wet = 0.5;
+        } else if (kind == 5) {
+          // granite setts in staggered courses
+          vec2 g = p / vec2(1.2, 0.6);
+          g.x += 0.5 * mod(floor(g.y), 2.0);
+          vec2 f = abs(fract(g) - 0.5);
+          float joint = max(step(0.47, f.x), step(0.45, f.y)) * detail;
+          col = vec3(0.21, 0.2, 0.215) * (0.85 + 0.28 * mottle) * (1.0 + (h21(floor(g)) - 0.5) * 0.35 * detail) * (1.0 - 0.45 * joint);
+          wet = 0.85;
+        } else if (kind == 6) {
+          vec2 g = vec2((p.x + p.y) / 1.8, vW.y / 0.55);
+          g.x += 0.5 * mod(floor(g.y), 2.0);
+          col = vec3(0.19, 0.165, 0.15) * (0.75 + 0.5 * h21(floor(g))) * (1.0 - 0.35 * max(band(fract(g.x), 0.0, 0.03), band(fract(g.y), 0.0, 0.08)));
+          col *= mix(0.45, 1.0, smoothstep(-3.2, -1.6, vW.y));
+        } else if (kind == 7) {
+          vec2 g = vec2(p.x / 0.3, p.y / 3.0 + h21(vec2(floor(p.x / 0.3), 3.0)));
+          col = vec3(0.21, 0.14, 0.09) * (0.75 + 0.5 * h21(floor(g))) * (1.0 - 0.6 * max(step(0.43, abs(fract(g.x) - 0.5)), band(fract(g.y), 0.0, 0.012)) * detail);
+          wet = 0.5;
+        } else if (kind == 9) {
+          col = vec3(0.36, 0.29, 0.18) * (0.82 + 0.3 * mottle);
+        } else {
+          // bedrock with its glacial grooves
+          col = vec3(0.14, 0.135, 0.14) * (0.65 + 0.7 * vnoise(p * vec2(0.5, 0.17))) * (1.0 - 0.3 * band(fract(p.x * 0.8 + vnoise(p * 0.2) * 3.0), 0.0, 0.08) * detail);
         }
 
-        // rain has been through: a film of water and deeper puddles by the kerbs
-        float pool = vnoise(vW.xz * 0.11) * 0.7 + vnoise(vW.xz * 0.47 + 9.0) * 0.3;
-        float puddle = smoothstep(0.52 - 0.1 * uRain, 0.66 - 0.09 * uRain, pool) * (1.0 - block);
-        puddle *= (1.0 - open) * (0.08 + 0.92 * uRain) * (1.0 - SNOW);
+        // rain: a film of water and puddles that hold the sky and the windows
+        float pool = vnoise(p * 0.11) * 0.7 + vnoise(p * 0.47 + 9.0) * 0.3;
+        float puddle = smoothstep(0.54 - 0.12 * uRain, 0.68 - 0.1 * uRain, pool) * wet * (0.06 + 0.94 * uRain) * (1.0 - SNOW);
         col *= (1.0 - 0.55 * puddle) * (1.0 - 0.16 * uRain);
-        // snow lies deep on the pavements and in ruts on the road
-        if (SNOW > 0.01) {
-          float drift = 0.72 + 0.35 * vnoise(vW.xz * 0.6) + 0.15 * vnoise(vW.xz * 3.1) * detail;
-          float ruts = road * (1.0 - block) * band(fract((roadX > 0.5 ? m.x : m.y) / 1.9 + 0.5), 0.3, 0.7);
-          col = mix(col, ${SNOW_COL} * min(drift, 1.05), clamp(SNOW * (mix(0.95, 0.62, road) - 0.42 * ruts) * drift, 0.0, 1.0));
-        }
+        if (SNOW > 0.01) col = mix(col, ${SNOW_COL} * (0.8 + 0.3 * mottle), SNOW * (kind == 1 ? 0.55 : 0.9) * step(-0.5, vW.y));
         diffuseColor.rgb = col;
-
         vec3 V = normalize(vW - cameraPosition);
-        vec2 wob = vec2(vnoise(vW.xz * 1.9), vnoise(vW.xz * 1.9 + 17.0)) - 0.5;
-        vec3 n = normalize(vec3(wob.x * 0.09 * (1.0 - puddle * 0.8), 1.0, wob.y * 0.09 * (1.0 - puddle * 0.8)));
-        vec3 ring = vec3(0.0);
-        float ringFade = FALL * (1.0 - smoothstep(14.0, 34.0, distance(cameraPosition, vW)));
-        if (ringFade > 0.01) ring = ripples(vW.xz, uTime) * ringFade * (0.25 + 0.75 * max(puddle, open * 0.3));
-        n = normalize(n + vec3(ring.x, 0.0, ring.y) * 0.3);
-        vec3 R = reflect(V, n);
-        float fres = 0.05 + 0.95 * pow(1.0 - clamp(-V.y, 0.0, 1.0), 4.0);
-        float inX = 1.0 - step(10.4, a.x), inZ = 1.0 - step(10.4, a.y);
-        vec3 mirrored;
-        float soft = mix(0.55 - 0.45 * puddle, 1.0, smoothstep(25.0, 110.0, distance(cameraPosition, vW)));
-        if (inX > 0.5 && inZ < 0.5) {
-          float dx = m.x * sign(vW.x);
-          float t = (10.4 * sign(R.x) - dx) / (abs(R.x) < 0.02 ? 0.02 * sign(R.x + 1e-5) : R.x);
-          mirrored = t * R.y < 90.0 ? wallMirror(vW.z + t * R.z, t * R.y, dw, soft) : skyGradient(R, vW.xz);
-        } else if (inZ > 0.5 && inX < 0.5) {
-          float t = (10.4 * sign(R.z) - m.y) / (abs(R.z) < 0.02 ? 0.02 * sign(R.z + 1e-5) : R.z);
-          mirrored = t * R.y < 90.0 ? wallMirror(vW.x + t * R.x, t * R.y, dw, soft) : skyGradient(R, vW.xz);
-        } else mirrored = envCity(R, vW.xz);
-        // rain lays a film over the pavements too, so more of the city shows in them
-        vec3 glow = mirrored * fres * (mix(0.07, 0.18, NIGHT) + 0.65 * puddle + 0.12 * uRain) * (1.0 - block * (0.8 - 0.4 * uRain)) * (1.0 - open) * (1.0 - SNOW * 0.9);
-
-        // lamps stand 6.8 m either side of every centre line
-        vec3 lampTint = mix(vec3(1.0, 0.74, 0.46), streetColor(dw), 0.2) * uNight * (1.0 - open);
-        float ripple = wob.x * 0.3;
-        vec2 rel = vec2(sign(vW.x) * (mod(q.x, P) - P * 0.5), mod(q.y, P) - P * 0.5);
-        if (inX > 0.5) {
-          float line = vW.x - m.x * sign(vW.x), zc = vW.z - rel.y;
-          glow += lampLight(vec2(line + 5.4, zc - 20.0), lampTint, ripple, col) + lampLight(vec2(line + 5.4, zc + 14.0), lampTint, ripple, col);
-          glow += lampLight(vec2(line - 5.4, zc + 20.0), lampTint, ripple, col) + lampLight(vec2(line - 5.4, zc - 14.0), lampTint, ripple, col);
-          // light from the shop windows falls across the pavement
-          float bay = floor(vW.z / 4.2);
-          vec3 shop = windowLight(h21(vec2(bay, floor(vW.x / P))) * 0.8);
-          glow += shop * NIGHT * smoothstep(6.4, 10.4, a.x) * (1.0 - roadZ) * (1.0 - step(11.6, a.x)) * (1.0 - open) * (0.012 + 0.05 * (1.0 - abs(fract(vW.z / 4.2) - 0.5) * 2.0));
+        vec4 dw = districtW(p);
+        vec3 glow = vec3(0.0);
+        if (wet > 0.3) {
+          vec2 wob = vec2(vnoise(p * 1.9), vnoise(p * 1.9 + 17.0)) - 0.5;
+          vec3 n = normalize(vec3(wob.x * 0.07, 1.0, wob.y * 0.07));
+          vec3 ring = vec3(0.0);
+          float ringFade = FALL * (1.0 - smoothstep(14.0, 34.0, reach));
+          if (ringFade > 0.01) ring = ripples(p, uTime) * ringFade * (0.3 + 0.7 * puddle);
+          n = normalize(n + vec3(ring.x, 0.0, ring.y) * 0.3);
+          vec3 R = reflect(V, n);
+          float fres = 0.04 + 0.96 * pow(1.0 - clamp(-V.y, 0.0, 1.0), 4.0);
+          glow += envCity(R, p) * fres * wet * (0.02 + 0.5 * puddle + 0.14 * uRain) * (1.0 - SNOW * 0.9);
+          glow += vec3(0.05, 0.065, 0.11) * ring.z * puddle;
         }
-        if (inZ > 0.5) {
-          float line = vW.z - m.y, xc = vW.x - rel.x;
-          glow += lampLight(vec2(xc - 20.0, line + 5.4), lampTint, ripple, col) + lampLight(vec2(xc + 14.0, line + 5.4), lampTint, ripple, col);
-          glow += lampLight(vec2(xc + 20.0, line - 5.4), lampTint, ripple, col) + lampLight(vec2(xc - 14.0, line - 5.4), lampTint, ripple, col);
-          float bay = floor(vW.x / 4.2);
-          vec3 shop = windowLight(h21(vec2(bay, floor(vW.z / P))) * 0.8);
-          glow += shop * NIGHT * smoothstep(6.4, 10.4, a.y) * (1.0 - roadX) * (1.0 - step(11.6, a.y)) * (1.0 - open) * (0.012 + 0.05 * (1.0 - abs(fract(vW.x / 4.2) - 0.5) * 2.0));
-        }
-        glow += col * lamps * 1.8 * uNight;
-        glow += vec3(0.05, 0.065, 0.11) * ring.z;
+        vec3 lampTint = mix(vec3(1.0, 0.74, 0.46), streetColor(dw), 0.2);
+        glow += lampTint * (col * 1.5 + 0.02 + 0.05 * uRain) * lampPool * uNight;
+        // the general spill of the street's light on the ground at night
+        glow += streetColor(dw) * col * 0.16 * NIGHT;
         totalEmissiveRadiance += glow;
       }`);
+    shaded(s, 'vW + vec3(0.0, 0.4, 0.0)');
   };
-  const build = m.onBeforeCompile;
-  m.onBeforeCompile = (s, r) => {
-    build.call(m, s, r);
-    shaded(s, 'vW + vec3(0.0, 0.3, 0.0)');
-  };
-  m.customProgramCacheKey = () => 'ground';
+  m.customProgramCacheKey = () => 'cityground';
   return m;
 }
 

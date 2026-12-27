@@ -1,0 +1,163 @@
+// The landmarks, modelled in Blender (tools/blender/landmarks.py). The file's
+// material names say how each surface is painted; here they are turned into the
+// same geometry the rest of the city wears, with flat faces, and every loose
+// solid part is kept as one convex collider.
+import { BufferAttribute, BufferGeometry, Color, Mesh, type Object3D } from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import url from '../../assets/models/landmarks.glb?url';
+import { loadVehicles } from '../vehicleModels';
+import { data, inRing, type Block, type CityData } from './data';
+
+export interface Landmark {
+  id: string;
+  /** walls with windows, for the facade material */
+  walls: BufferGeometry | null;
+  /** everything painted or glowing, for the fittings material */
+  paint: BufferGeometry | null;
+}
+
+export interface Landmarks {
+  list: Landmark[];
+  /** corners of each solid part, in world space */
+  hulls: Float32Array[];
+}
+
+/** sights whose plain footprint block gives way to the model */
+const REPLACED = ['empire', 'chrysler', 'wtc', 'flatiron', 'rockefeller', 'woolworth', 'municipal', 'un', 'grandcentral', 'library', 'patrick', 'trinity',
+  'exchange', 'federal', 'cityhall', 'met', 'guggenheim', 'garden', 'ellis', 'liberty'];
+
+/** take the plain blocks out from under the models (before the city is raised) */
+export function clearGround(city: CityData) {
+  const gone = city.index.sights.filter((s) => REPLACED.includes(s.id));
+  const under = (b: Block) => gone.some((s) => {
+    if (s.ring && inRing(b.x, b.z, s.ring)) return true;
+    // parts of the same house drawn as footprints of their own
+    const reach = s.id === 'met' ? 90 : s.id === 'ellis' ? 140 : s.id === 'guggenheim' ? 26 : s.id === 'liberty' ? 60 : 0;
+    return reach > 0 && Math.hypot(b.x - s.x, b.z - s.z) < reach;
+  });
+  for (const c of city.chunks) c.buildings = c.buildings.filter((b) => !under(b));
+}
+
+/** how one mesh's material name reads */
+const read = (name: string) => {
+  const [head, hex] = name.split('_');
+  const kind = head[0], value = parseInt(head.slice(1), 10) || 0;
+  return { kind, value, lit: head.endsWith('x'), color: new Color(`#${hex.slice(0, 6)}`) };
+};
+
+interface Walls { position: number[]; normal: number[]; color: number[]; wall: number[]; info: number[] }
+interface Paint { position: number[]; normal: number[]; color: number[]; glow: number[] }
+
+function geometry(entries: [string, number[], number, boolean?][]): BufferGeometry {
+  const g = new BufferGeometry();
+  for (const [name, list, size] of entries) {
+    const array = name === 'aWall' ? new Uint16Array(list) : name === 'aInfo' ? new Uint8Array(list) : new Float32Array(list);
+    g.setAttribute(name, new BufferAttribute(array, size));
+  }
+  g.computeBoundingSphere();
+  return g;
+}
+
+export async function loadLandmarks(): Promise<Landmarks> {
+  const gltf = await new GLTFLoader().loadAsync(url);
+  gltf.scene.updateMatrixWorld(true);
+  const byId = new Map<string, { walls: Walls; paint: Paint }>();
+  const hulls: Float32Array[] = [];
+  let part = 0;
+  gltf.scene.traverse((o: Object3D) => {
+    if (!(o instanceof Mesh)) return;
+    const [solid, id] = o.name.split('|');
+    const material = Array.isArray(o.material) ? o.material[0] : o.material;
+    const look = read(material.name);
+    const src = (o.geometry as BufferGeometry).clone().applyMatrix4(o.matrixWorld);
+    const p = src.getAttribute('position');
+    const index = src.getIndex()!.array;
+    // the loose parts: corners joined by shared triangles
+    const root = Array.from({ length: p.count }, (_, i) => i);
+    const find = (i: number): number => (root[i] === i ? i : (root[i] = find(root[i])));
+    for (let i = 0; i < index.length; i += 3) {
+      const a = find(index[i]);
+      root[find(index[i + 1])] = a;
+      root[find(index[i + 2])] = a;
+    }
+    const groups = new Map<number, number[]>();
+    for (let i = 0; i < index.length; i += 3) {
+      const k = find(index[i]);
+      (groups.get(k) ?? groups.set(k, []).get(k)!).push(index[i], index[i + 1], index[i + 2]);
+    }
+    let out = byId.get(id);
+    if (!out) byId.set(id, (out = { walls: { position: [], normal: [], color: [], wall: [], info: [] }, paint: { position: [], normal: [], color: [], glow: [] } }));
+    for (const tris of groups.values()) {
+      part++;
+      let low = Infinity, high = -Infinity;
+      for (const i of tris) { low = Math.min(low, p.getY(i)); high = Math.max(high, p.getY(i)); }
+      if (solid === 's') {
+        const seen = [...new Set(tris)];
+        hulls.push(new Float32Array(seen.flatMap((i) => [p.getX(i), p.getY(i), p.getZ(i)])));
+      }
+      // face normals, and for windowed walls the run of each side
+      const faces: [number, number, number][] = [];
+      const runs = new Map<string, [number, number]>();
+      for (let t = 0; t < tris.length; t += 3) {
+        const [a, b, c] = [tris[t], tris[t + 1], tris[t + 2]];
+        const ux = p.getX(b) - p.getX(a), uy = p.getY(b) - p.getY(a), uz = p.getZ(b) - p.getZ(a);
+        const vx = p.getX(c) - p.getX(a), vy = p.getY(c) - p.getY(a), vz = p.getZ(c) - p.getZ(a);
+        let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+        const l = Math.hypot(nx, ny, nz) || 1;
+        nx /= l; ny /= l; nz /= l;
+        faces.push([nx, ny, nz]);
+        if (look.kind !== 'f' || Math.abs(ny) > 0.6) continue;
+        const key = `${Math.round(nx * 12)},${Math.round(nz * 12)}`;
+        const run = runs.get(key) ?? runs.set(key, [Infinity, -Infinity]).get(key)!;
+        const h = Math.hypot(nx, nz) || 1;
+        for (const i of [a, b, c]) {
+          // (the way along the wall that the facade shader expects)
+          const u = (p.getX(i) * nz - p.getZ(i) * nx) / h;
+          run[0] = Math.min(run[0], u);
+          run[1] = Math.max(run[1], u);
+        }
+      }
+      for (let t = 0; t < tris.length; t += 3) {
+        const [nx, ny, nz] = faces[t / 3];
+        for (const i of [tris[t], tris[t + 1], tris[t + 2]]) {
+          const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+          if (look.kind === 'f') {
+            const w = out.walls;
+            w.position.push(x, y, z);
+            w.normal.push(nx, ny, nz);
+            w.color.push(look.color.r, look.color.g, look.color.b);
+            const run = Math.abs(ny) > 0.6 ? null : runs.get(`${Math.round(nx * 12)},${Math.round(nz * 12)}`);
+            if (run) {
+              const u = (x * nz - z * nx) / (Math.hypot(nx, nz) || 1) - run[0];
+              w.wall.push(Math.round(u * 10), Math.round((y - low) * 10), Math.round((run[1] - run[0]) * 10), Math.round((high - low) * 10));
+            } else w.wall.push(0, 0, 0, 0);
+            // (8: windows down to the ground, and no shops in the foot of a monument)
+            w.info.push(look.value, (part * 37) % 255, look.lit ? 12 : 8, 0);
+          } else {
+            const q = out.paint;
+            q.position.push(x, y, z);
+            q.normal.push(nx, ny, nz);
+            q.color.push(look.color.r, look.color.g, look.color.b);
+            q.glow.push(look.kind === 'g' ? look.value / 10 : 0);
+          }
+        }
+      }
+    }
+    src.dispose();
+  });
+  const list = [...byId].map(([id, { walls, paint }]): Landmark => ({
+    id,
+    walls: walls.position.length ? geometry([['position', walls.position, 3], ['normal', walls.normal, 3], ['color', walls.color, 3], ['aWall', walls.wall, 4], ['aInfo', walls.info, 4]]) : null,
+    paint: paint.position.length ? geometry([['position', paint.position, 3], ['normal', paint.normal, 3], ['color', paint.color, 3], ['aGlow', paint.glow, 1]]) : null,
+  }));
+  return { list, hulls };
+}
+
+export let landmarks: Landmarks;
+
+/** load the models and clear their ground; after loadCity() */
+export async function prepareLandmarks() {
+  clearGround(data);
+  await loadVehicles();
+  landmarks ??= await loadLandmarks();
+}

@@ -9,7 +9,8 @@ import { isTrick, trickGroup, TRICKS, Variety } from './tricks';
 import { GAITS, gaitSpeed } from './gait';
 import type { Character } from './CharacterModel';
 import type { Grapple, Snag } from '../traversal/Grapple';
-import { RIVER_HALF, BRIDGE_Z, HALF_Z, playEdge } from '../world/layout';
+import { playEdge } from '../world/layout';
+import { onLand } from '../world/city/data';
 import type RAPIER from '@dimforge/rapier3d-compat';
 
 /** how far off a wall its face is looked for from: beyond any ledge */
@@ -1516,8 +1517,8 @@ export class PlayerController {
     this.turnBack(dt);
     // counted until he does something about it: a line, the wing, a footing
     if (this.mode !== 'air' && this.mode !== 'glide') this.skims = 0;
-    const river = Math.abs(p.x) < RIVER_HALF - 8 && Math.abs(p.z) < HALF_Z && Math.abs(p.z - BRIDGE_Z) > 7;
-    if (p.y < -2.3 || (river && p.y < -0.9)) this.skim();
+    // (over water there is nothing under the street's level to stand on)
+    if (p.y < -2.3 || (p.y < -0.9 && !onLand(p.x, p.z))) this.skim();
   }
 
   /**

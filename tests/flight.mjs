@@ -21,37 +21,16 @@ await page.waitForSelector('#btn-play', { timeout: 240000 });
 await page.evaluate(() => { window.__game.manual = true; });
 await page.click('#btn-free');
 
-/** streets long and open enough to fly down, found by casting rays along them */
-const streets = await page.evaluate(() => {
-  const g = window.__game, V = g.player.pos.constructor;
-  g.step(1 / 60);
-  const boxes = g.world.city.sectors.flatMap((s) => s.boxes);
-  const maxX = Math.max(...boxes.map((b) => b.x + b.w / 2)), maxZ = Math.max(...boxes.map((b) => b.z + b.d / 2));
-  const open = (from, to) => {
-    const d = to.clone().sub(from), len = d.length();
-    return !g.physics.raycast(from, d.divideScalar(len), len);
-  };
-  const found = [];
-  for (const axis of ['x', 'z']) {
-    const across = axis === 'x' ? maxZ : maxX;
-    // along x each bank is flown on its own, the river lies between them
-    const spans = axis === 'x' ? [[-maxX + 10, -95], [95, maxX - 10]] : [[-maxZ + 10, maxZ - 10]];
-    for (const [a, b] of spans) {
-      let run = [];
-      const flush = () => {
-        if (run.length) found.push({ axis, at: run[Math.floor(run.length / 2)], a, b });
-        run = [];
-      };
-      for (let c = -across + 6; c <= across - 6; c += 3) {
-        const at = (u, h, o) => (axis === 'x' ? new V(u, h, c + o) : new V(c + o, h, u));
-        const clear = [[18, -4], [18, 4], [42, 0]].every(([h, o]) => open(at(a, h, o), at(b, h, o)));
-        if (clear) run.push(c); else flush();
-      }
-      flush();
-    }
-  }
-  return { list: found, maxX, maxZ };
-});
+/**
+ * The avenues and the wider cross streets of the real midtown (game metres: the
+ * avenues run along z, the streets along x; the square lies at the origin).
+ */
+const list = [
+  ...[-276.2, -1.8, 272.2, 583.6, 738.7].map((at) => ({ axis: 'z', at, a: -820, b: 820 })),
+  ...[889.6, 249.5, -392.7, -154, 412.8].map((at) => ({ axis: 'x', at, a: -900, b: 850 })),
+];
+const streets = { list, maxX: 1150, maxZ: 1000 };
+console.log(await page.evaluate(() => `colliders at start ${window.__game.world.colliderCount}`));
 
 /** one flight; runs inside the page */
 function fly({ street, seconds, start, style, pattern, seed, maxX, maxZ, crossing }) {
@@ -123,7 +102,7 @@ function fly({ street, seconds, start, style, pattern, seed, maxX, maxZ, crossin
 
     const airborne = p.mode === 'air' || p.mode === 'swing' || p.mode === 'glide';
     const clear = floorUnder(p.pos, 0.6);
-    const overRiver = Math.abs(p.pos.x) < 72;
+    const overRiver = !g.world.dry(p.pos.x, p.pos.z);
     if (airborne) {
       r.airFrames++;
       // the take-off from the street is not counted against the clearance
@@ -155,7 +134,9 @@ function fly({ street, seconds, start, style, pattern, seed, maxX, maxZ, crossin
     if (touch) {
       if (wallQuiet > 0.35) {
         r.walls++;
-        if (-(prevVel.x * touch.normal.x + prevVel.z * touch.normal.z) > 9) r.hardWalls++;
+        const into = -(prevVel.x * touch.normal.x + prevVel.z * touch.normal.z);
+        if (into > 9) r.hardWalls++;
+        r.events.push(`wall t=${t.toFixed(1)} into=${into.toFixed(1)} mode=${p.mode} was=${prevMode} y=${p.pos.y.toFixed(1)} hs=${Math.hypot(prevVel.x, prevVel.z).toFixed(1)} v=(${prevVel.x.toFixed(0)},${prevVel.y.toFixed(0)},${prevVel.z.toFixed(0)}) n=(${touch.normal.x.toFixed(1)},${touch.normal.z.toFixed(1)}) dist=${touch.distance?.toFixed(2)} x=${p.pos.x.toFixed(0)} z=${p.pos.z.toFixed(0)} steer=${key} yaw=${yaw.toFixed(2)} held=${holding} hist=${history.slice(-5).join(' ')}`);
       }
       wallQuiet = 0;
     }
@@ -179,11 +160,11 @@ for (let i = 0; i < 6; i++) {
   if (zs.length) picks.push(zs[Math.floor(((i + 0.5) / 6) * zs.length)]);
   if (xs.length) picks.push(xs[Math.floor(((i + 0.5) / 6) * xs.length)]);
 }
-console.log(`${streets.list.length} open streets found, flying ${picks.length}`);
+console.log(`flying ${picks.length} streets`);
 
 const groups = {};
 let seed = 11;
-for (const style of ['straight', 'turns', 'random']) {
+for (const style of (process.env.FLIGHT_STYLES?.split(',') ?? ['straight', 'turns', 'random'])) {
   const total = { flights: 0, seconds: 0, ground: 0, walls: 0, hardWalls: 0, stuck: 0, inside: 0, swings: 0, distance: 0, airFrames: 0, frames: 0, minClear: 1e9, clear: [] };
   for (let i = 0; i < picks.length; i++) {
     seed += 7919;
