@@ -128,6 +128,8 @@ export class Traffic {
   private up = new Vector3(0, 1, 0);
   private one = new Vector3(1, 1, 1);
   private pos = new Vector3();
+  /** people in the roadway, to be waited for */
+  walkers: { x: number; z: number }[] = [];
   /** horns and bus brakes since the last frame */
   events: { type: 'honk' | 'bus'; x: number; z: number }[] = [];
 
@@ -297,6 +299,12 @@ export class Traffic {
       const dx = other.x - car.x, dz = other.z - car.z;
       const ahead = dx * hx + dz * hz, aside = Math.abs(dx * hz - dz * hx);
       if (ahead > 0 && aside < 2.1) limit = Math.min(limit, Math.max(0, (ahead - (length + LENGTHS[other.model]) / 2 - 1.2) * 1.3));
+    }
+    for (const w of this.walkers) {
+      const dx = w.x - car.x, dz = w.z - car.z;
+      if (Math.abs(dx) > 12 || Math.abs(dz) > 12) continue;
+      const ahead = dx * hx + dz * hz, aside = Math.abs(dx * hz - dz * hx);
+      if (ahead > 0 && aside < 1.5) limit = Math.min(limit, Math.max(0, (ahead - length / 2 - 1.2) * 1.6));
     }
     if (hero.grounded && hero.pos.y < 2) {
       const dx = hero.pos.x - car.x, dz = hero.pos.z - car.z;

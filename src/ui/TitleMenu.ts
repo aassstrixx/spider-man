@@ -79,6 +79,7 @@ export class TitleMenu {
     if (desktop) item('btn-quit', 'Выход', 'Закрыть игру', () => desktop!.quit());
 
     this.pages = el('div', 'pages', this.root);
+    el('div', 'credits', this.root, 'Оригинальная игра. Карта города: © OpenStreetMap contributors, NYC Open Data. Фактуры: Poly Haven (CC0)');
     el('div', 'legend', this.root, '<span><kbd>↑</kbd><kbd>↓</kbd> выбор</span><span><kbd>Enter</kbd> принять</span><span><kbd>Esc</kbd> назад</span>');
   }
 

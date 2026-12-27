@@ -64,6 +64,14 @@ def turned(mat, x, z, profile, sides=12):
 
 # ------------------------------------------------------------------- foliage
 
+def unwrap(ob, uv):
+    """Give every face of `ob` these corners of the leaf picture (x < 0: solid)."""
+    layer = ob.data.uv_layers.new()
+    for poly in ob.data.polygons:
+        for k, loop in enumerate(poly.loop_indices):
+            layer.data[loop].uv = uv[k % len(uv)]
+
+
 def core(cx, cy, cz, r, shade, rnd, rows=5, cols=8, fill=0.54):
     """A lumpy round mass."""
     if True:
@@ -82,11 +90,11 @@ def core(cx, cy, cz, r, shade, rnd, rows=5, cols=8, fill=0.54):
             faces += [(base + j, base + cols + j, base + cols + (j + 1) % cols, base + (j + 1) % cols) for j in range(cols)]
         base = 1 + (rows - 2) * cols
         faces += [(base + (j + 1) % cols, base + j, top) for j in range(cols)]
-        mesh('d', p(shade), verts, faces)
+        unwrap(mesh('d', 'l_' + shade, verts, faces), [(-1.0, 0.0)])
 
 
 def leaves(name, clumps, count, size, shades, seed):
-    """A crown: little pointed blades all over a few round masses, on a dim core.
+    """A crown: sprays of leaves all over a few round masses, on a dim core.
     Beside it, a plain version of a few faces for trees seen from further off."""
     rnd = random.Random(seed)
     tag(name + '~far')
@@ -97,24 +105,25 @@ def leaves(name, clumps, count, size, shades, seed):
     for (cx, cy, cz), r in clumps:
         # the core that hides the gaps
         core(cx, cy, cz, r, shades[2], rnd)
-        # the blades
-        n = max(8, int(count * r * r / total))
+        # the sprays: square cards, the leaf picture cut out of each
+        n = max(6, int(count * 0.42 * r * r / total))
         golden = math.pi * (3 - math.sqrt(5))
         for i in range(n):
             y = 1 - 2 * (i + 0.5) / n
             rad = math.sqrt(1 - y * y)
             t = i * golden + rnd.random()
             out = Vector((math.cos(t) * rad, y, math.sin(t) * rad))
-            at = Vector((cx, cy, cz)) + Vector((out.x, out.y * 0.85, out.z)) * r * (0.88 + rnd.random() * 0.26)
-            u = out.orthogonal().normalized()
-            v = out.cross(u)
+            at = Vector((cx, cy, cz)) + Vector((out.x, out.y * 0.85, out.z)) * r * (0.78 + rnd.random() * 0.34)
+            # (tipped well away from the surface of the mass, so no face of it reads as a shell)
+            face = (out + Vector((rnd.random() - 0.5, rnd.random() - 0.3, rnd.random() - 0.5)) * 1.5).normalized()
+            u = face.orthogonal().normalized()
+            v = face.cross(u)
             a = rnd.random() * TAU
             u, v = u * math.cos(a) + v * math.sin(a), v * math.cos(a) - u * math.sin(a)
-            s = size * (0.7 + rnd.random() * 0.6)
-            droop = out * -0.3 * s
-            pts = [at - u * s, at + v * s * 0.55 + droop * 0.3, at + u * s + droop, at - v * s * 0.55 + droop * 0.3]
+            s = size * 1.75 * (0.75 + rnd.random() * 0.5)
+            pts = [at - u * s - v * s, at + u * s - v * s, at + u * s + v * s, at - u * s + v * s]
             shade = shades[0] if y + rnd.random() * 0.8 > 0.55 else shades[1]
-            mesh('d', p(shade), [tuple(q) for q in pts], [(0, 1, 2, 3)])
+            unwrap(mesh('d', 'l_' + shade, [tuple(q) for q in pts], [(0, 1, 2, 3)]), [(0, 0), (1, 0), (1, 1), (0, 1)])
 
 
 # ('k': painted its own colour, whatever the tree is tinted. Neutral grey-browns,
@@ -523,5 +532,5 @@ reset()
 for build in (tree_broad, tree_round, tree_tall, tree_pit, lamp, signal, hydrant, trash, mailbox, bench, bollard, planter, cafe, cart,
               busstop, meter, bikerack, newsbox, barrier, cone, kiosk, subway, clockpost, flag):
     build()
-export(OUT, normals=True)
+export(OUT, normals=True, uvs=True)
 print('wrote', OUT, os.path.getsize(OUT), 'bytes')

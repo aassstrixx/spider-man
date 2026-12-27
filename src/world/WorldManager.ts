@@ -73,8 +73,8 @@ export class WorldManager {
   private styles = propStyles();
   private facade = facadeMaterial(true);
   private propMat = partMaterial();
-  /** cars are painted and glossy where street furniture is not */
-  private carMat = partMaterial('paint');
+  /** the same for trees near at hand, whose leaves are cut out of their cards */
+  private treeMat = partMaterial(true);
   private signMat: MeshBasicMaterial;
   private plane = signPlane();
   private ground = [0, 1, 2, 3, 4].map((layer) => cityGroundMaterial(layer));
@@ -99,7 +99,7 @@ export class WorldManager {
       s.vertexShader = 'attribute vec4 aCell;\n' + s.vertexShader.replace('#include <uv_vertex>', '#include <uv_vertex>\n#ifdef USE_MAP\n  vMapUv = aCell.xy + uv * aCell.zw;\n#endif');
     };
     this.solids = new Solids(physics);
-    this.fleet = new Fleet(scene, this.carMat);
+    this.fleet = new Fleet(scene, this.propMat);
     // (what a line takes hold of, on a parked car)
     this.styles.car = { geometry: vehicles.sedan.near.body, shadow: true };
     this.styles.van = { geometry: vehicles.van.near.body, shadow: true };
@@ -375,7 +375,7 @@ export class WorldManager {
       }
       const style = this.styles[key as PropKind];
       if (!style) continue;
-      const mesh = inst(style.geometry, this.propMat, list);
+      const mesh = inst(style.geometry, kind === 'tree' ? this.treeMat : this.propMat, list);
       mesh.castShadow = !!style.shadow;
       mesh.receiveShadow = true;
       mesh.userData = { kind };

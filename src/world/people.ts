@@ -7,6 +7,7 @@ import {
   type BufferGeometry, type Material, type Object3D,
 } from 'three';
 import { partMaterial } from './materials';
+import { peopleModels } from './streetModels';
 import { box, cyl, paint } from './vehicles';
 import { rng } from '../core/math';
 
@@ -37,9 +38,9 @@ export const newPose = (): Pose => ({ drop: 0, lean: 0, sway: 0, twist: 0, headY
 
 const SKIN = ['#8a5a3c', '#c8906c', '#dcae8c', '#6a422c', '#b27654', '#e8c0a0'];
 const HAIR = ['#1a1210', '#3a2418', '#6a4424', '#a8763c', '#8a8886', '#5a1c14', '#14141c'];
-const TOPS = ['#8a2a34', '#1e3a6a', '#2a5a48', '#b07820', '#4a4a54', '#1c1c24', '#c8c0b0', '#7a3a6a', '#2a6a7a', '#a84a28', '#54422e', '#d0c8d8'];
+const TOPS = ['#5c2e32', '#2a3650', '#3a4a3e', '#8a6a44', '#4a4a4e', '#1c1c20', '#b8b2a8', '#4e3c48', '#3c5660', '#7a5440', '#52483a', '#c8c8cc', '#22262c', '#6a6e74'];
 const UMBRELLAS = ['#1c1c2a', '#24345a', '#7a2430', '#c8c0b0', '#1e5a4c', '#a86c18', '#14141a', '#4a2a5a'];
-const TROUSERS = ['#1c2038', '#14141a', '#3a3a44', '#4a3a2a', '#24344e', '#5a5248'];
+const TROUSERS = ['#232a3a', '#17171a', '#3c3c42', '#453a2e', '#31425a', '#57524a', '#1e2430', '#6a6456'];
 
 /** a stable appearance for a given person number */
 export function lookFor(n: number): Look {
@@ -117,15 +118,16 @@ export class Crowd {
       this.all.push(mesh);
       return mesh;
     };
-    this.torso = bodies().map((g) => make(g, capacity));
-    this.hair = hairs().map((g) => make(g, capacity, false));
-    this.head = make(paint([[new SphereGeometry(0.118, 10, 8).scale(0.95, 1.1, 1).translate(0, 0.16, 0), W], [cyl(0.048, 0.055, 0.09, 0, 0.03, 0, 6), W],
-      [box(0.022, 0.012, 0.01, -0.042, 0.175, 0.114), '#302020'], [box(0.022, 0.012, 0.01, 0.042, 0.175, 0.114), '#302020']]), capacity, false);
-    this.upper = make(paint([[capsule(0.056, 0.22, -0.14), W]]), capacity * 2, false);
-    this.fore = make(paint([[capsule(0.047, 0.19, -0.13), W]]), capacity * 2, false);
-    this.hand = make(paint([[new SphereGeometry(0.047, 6, 5).scale(0.85, 1.25, 0.7).translate(0, -0.03, 0), W]]), capacity * 2, false);
-    this.thigh = make(paint([[capsule(0.078, 0.33, -0.22), W]]), capacity * 2);
-    this.shin = make(paint([[capsule(0.062, 0.33, -0.21), W], [box(0.12, 0.085, 0.25, 0, -0.44, 0.05), '#404048']]), capacity * 2);
+    // the Blender-built parts, or the plain shapes if they have not loaded
+    const part = (name: string, plain: () => BufferGeometry) => peopleModels.get(name) ?? plain();
+    this.torso = bodies().map((g, i) => make(part(`torso${i}`, () => g), capacity));
+    this.hair = hairs().map((g, i) => make(part(`hair${i}`, () => g), capacity, false));
+    this.head = make(part('head', () => paint([[new SphereGeometry(0.118, 10, 8).scale(0.95, 1.1, 1).translate(0, 0.16, 0), W]])), capacity, false);
+    this.upper = make(part('upper', () => paint([[capsule(0.056, 0.22, -0.14), W]])), capacity * 2, false);
+    this.fore = make(part('fore', () => paint([[capsule(0.047, 0.19, -0.13), W]])), capacity * 2, false);
+    this.hand = make(part('hand', () => paint([[new SphereGeometry(0.047, 6, 5), W]])), capacity * 2, false);
+    this.thigh = make(part('thigh', () => paint([[capsule(0.078, 0.33, -0.22), W]])), capacity * 2);
+    this.shin = make(part('shin', () => paint([[capsule(0.062, 0.33, -0.21), W]])), capacity * 2);
     this.phone = make(paint([[box(0.085, 0.15, 0.016), '#15151c'], [box(0.074, 0.132, 0.004, 0, 0, -0.01), '#cfe4ff', 1.3]]), capacity, false);
     this.guitar = make(paint([
       [new CylinderGeometry(0.19, 0.19, 0.1, 12).rotateX(Math.PI / 2).translate(0.08, 0, 0), '#a8642c'], [new CylinderGeometry(0.14, 0.14, 0.102, 12).rotateX(Math.PI / 2).translate(-0.14, 0.02, 0), '#a8642c'],

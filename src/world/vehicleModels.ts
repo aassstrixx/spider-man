@@ -36,7 +36,9 @@ function dress(mesh: Mesh): { geometry: BufferGeometry; body: boolean } {
   out.setAttribute('position', g.getAttribute('position'));
   out.setAttribute('normal', g.getAttribute('normal'));
   out.setAttribute('color', new BufferAttribute(colours, 3));
-  out.setAttribute('aGlow', new BufferAttribute(new Float32Array(n).fill(head[0] === 'g' ? parseInt(head.slice(1), 10) / 2.5 : 0), 1));
+  // lamps shine; paint ('b') and glass or polished metal ('s') are marked for the shader (see materials.ts)
+  const mark = head[0] === 'g' ? parseInt(head.slice(1), 10) / 2.5 : head === 'b' ? -0.1 : head === 's' ? -0.25 : 0;
+  out.setAttribute('aGlow', new BufferAttribute(new Float32Array(n).fill(mark), 1));
   return { geometry: out, body: head === 'b' };
 }
 
@@ -58,7 +60,7 @@ export async function loadVehicles() {
     const body = mergeGeometries(p.body)!, lit = mergeGeometries(p.rest)!;
     const dark = lit.clone();
     const glow = dark.getAttribute('aGlow') as BufferAttribute;
-    for (let i = 0; i < glow.count; i++) glow.setX(i, glow.getX(i) * 0.06);
+    for (let i = 0; i < glow.count; i++) glow.setX(i, glow.getX(i) > 0 ? glow.getX(i) * 0.06 : glow.getX(i));
     for (const g of [body, lit, dark]) g.computeBoundingSphere();
     return { body, lit, dark };
   };
