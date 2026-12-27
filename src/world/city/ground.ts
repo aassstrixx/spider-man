@@ -118,6 +118,50 @@ export function landSheet(): Sheet {
   return sheet;
 }
 
+/**
+ * The timber along the water's edge: piles standing out from the quays and piers
+ * and a baulk to walk along on top, in patches so that only what is in view is drawn.
+ */
+export function pierWorks(): Sheet[] {
+  const PATCH = 600, STEP = 3.6;
+  const patches = new Map<string, Sheet>();
+  const wood: [number, number, number, number] = [Surface.Boards, 0, 0, 0];
+  for (const { ring } of data.index.land) {
+    for (let i = 0; i < ring.length; i++) {
+      const [ax, az] = ring[i], [bx, bz] = ring[(i + 1) % ring.length];
+      const L = Math.hypot(bx - ax, bz - az);
+      if (L < 2) continue;
+      const tx = (bx - ax) / L, tz = (bz - az) / L;
+      let nx = -tz, nz = tx;
+      const mx = (ax + bx) / 2, mz = (az + bz) / 2;
+      const one = onLand(mx + nx * 9, mz + nz * 9), other = onLand(mx - nx * 9, mz - nz * 9);
+      if (one === other) continue;
+      if (one) { nx = -nx; nz = -nz; }
+      const key = `${Math.floor(mx / PATCH)},${Math.floor(mz / PATCH)}`;
+      let sheet = patches.get(key);
+      if (!sheet) patches.set(key, (sheet = new Sheet()));
+      const quad = (p: number[][]) => {
+        const [a, b, c, d] = p.map(([x, y, z]) => sheet!.vertex(x, y, z, wood));
+        sheet!.face(a, b, c);
+        sheet!.face(a, c, d);
+      };
+      const at = (u: number, out: number, y: number) => [ax + tx * u + nx * out, y, az + tz * u + nz * out];
+      // the baulk
+      quad([at(0, 0.3, -0.35), at(L, 0.3, -0.35), at(L, 0.3, 0.3), at(0, 0.3, 0.3)]);
+      quad([at(0, 0.3, 0.3), at(L, 0.3, 0.3), at(L, -0.1, 0.3), at(0, -0.1, 0.3)]);
+      // the piles: a face to the water and two sides
+      for (let u = STEP / 2; u < L; u += STEP) {
+        const y0 = WATER_Y - 0.8, y1 = 0.55;
+        quad([at(u - 0.2, 0.62, y0), at(u + 0.2, 0.62, y0), at(u + 0.2, 0.62, y1), at(u - 0.2, 0.62, y1)]);
+        quad([at(u - 0.27, 0.05, y0), at(u - 0.2, 0.62, y0), at(u - 0.2, 0.62, y1), at(u - 0.27, 0.05, y1)]);
+        quad([at(u + 0.2, 0.62, y0), at(u + 0.27, 0.05, y0), at(u + 0.27, 0.05, y1), at(u + 0.2, 0.62, y1)]);
+        quad([at(u - 0.27, 0.05, y1), at(u - 0.2, 0.62, y1), at(u + 0.2, 0.62, y1), at(u + 0.27, 0.05, y1)]);
+      }
+    }
+  }
+  return [...patches.values()];
+}
+
 /** stone walls from the street down into the water, wherever land ends */
 export function quaySheet(): Sheet {
   const sheet = new Sheet();

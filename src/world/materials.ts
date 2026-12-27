@@ -430,10 +430,21 @@ export function facadeMaterial(merged = false): MeshToonMaterial {
             float within = step(0.0, g.x) * step(g.x, cols) * step(0.0, g.y) * step(first + (floor(g.y) + 1.0) * cell.y, vSize.y + 0.05);
             float cover = pulse(g.x, win.x, win.y, fw.x) * pulse(g.y, win.z, win.w, fw.y) * within;
             if (style == 15) cover *= step(mod(id.x, 4.0), 2.5);
-            float blur = smoothstep(0.35, 0.85, max(fw.x, fw.y));
+            float blur = smoothstep(0.16, 0.55, max(fw.x, fw.y));
             float share = mix(lit, chance, blur);
             vec3 farGlow = mix(reflection * 0.95, lampCol * 0.9 * mix(0.12, 1.0, NIGHT) + reflection * 0.8 * (1.0 - NIGHT), share);
             vec3 farWall = wall * (1.0 + 0.16 * (step(0.12, fract(g.y)) - 0.88) * (1.0 - blur));
+            // (the standing piers between bays, box filtered, and the crown and base of the block)
+            float pilaster = pulse(g.x / 3.0, 0.0, 0.11, fw.x / 3.0 + 1e-3);
+            farWall *= 1.0 + 0.5 * (pilaster - 0.11);
+            cover *= 1.0 - 0.75 * pilaster;
+            float crown = smoothstep(vSize.y - 2.6, vSize.y - 2.2, h) * step(9.0, vSize.y);
+            farWall = mix(farWall, trim, crown * 0.75);
+            cover *= 1.0 - crown;
+            farWall *= 1.0 - 0.2 * (1.0 - smoothstep(5.5, 7.0, h)) * step(12.0, vSize.y);
+            // whole floors of an office are lit or dark together
+            float storey = step(0.62, h21(vec2(floor(g.y), seed * 41.0 + face * 0.1)));
+            share = mix(share, curtainWall ? storey * 0.55 : share, smoothstep(0.3, 0.7, max(fw.x, fw.y)));
             col = mix(col, mix(farWall, pane, cover), far);
             glow = mix(glow, farGlow * cover, far);
           }

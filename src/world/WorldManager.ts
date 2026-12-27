@@ -13,7 +13,7 @@ import { buildBridge } from './bridge';
 import { Quads, roofAt, shellGeometry, trim } from './city/buildings';
 import { buildingsNear, CHUNK, chunksNear, data, inRing, onLand, ringArea, type CityChunk } from './city/data';
 import { dressChunk, roofSpot, kerbs } from './city/dress';
-import { landSheet, parkSheet, quaySheet, Sheet, streetSheets, surveySheets, WATER_Y } from './city/ground';
+import { landSheet, parkSheet, pierWorks, quaySheet, Sheet, streetSheets, surveySheets, WATER_Y } from './city/ground';
 import { landmarks } from './city/landmarks';
 import { cityMap } from './city/map';
 import { Solids } from './city/solid';
@@ -214,6 +214,7 @@ export class WorldManager {
       const material = cityGroundMaterial(0);
       material.side = DoubleSide;
       this.scene.add(new Mesh(quays.geometry(), material));
+      for (const sheet of pierWorks()) this.scene.add(new Mesh(sheet.geometry(), material));
     }
     this.add(parkSheet(), 1);
     const water = new Mesh(new PlaneGeometry(40000, 60000, 8, 12).rotateX(-Math.PI / 2), waterMaterial(-1, 1, 80));
