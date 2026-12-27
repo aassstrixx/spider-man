@@ -1,9 +1,11 @@
 // Every animation of the shared rig, written as key poses and baked into
 // AnimationClips by tools/anim.ts. All of it is hand-authored for this game.
-import type { AnimationClip } from 'three';
-import type { Vec3 } from '../src/character/rig';
+import { Euler, Quaternion, type AnimationClip } from 'three';
+import { bonePos, type Vec3 } from '../src/character/rig';
 import { GAITS, type Gait } from '../src/character/gait';
 import { ANKLE, P, bake, curve, keyed, type BakeOptions, type Keys, type Pose } from './anim';
+import { ROLL } from './mocap/roll';
+import { VAULT } from './mocap/vault';
 
 const TAU = Math.PI * 2;
 const sin = Math.sin, cos = Math.cos, max = Math.max, min = Math.min;
@@ -327,23 +329,35 @@ export function buildClips(): AnimationClip[] {
     [0.78, stand({ root: [0, -0.14, 0], hips: [0.2, -0.05, 0], spine: [0.14, 0, 0], head: [-0.18, 0, 0], kL: [0.2, ANKLE, 0.1], kR: [0.2, ANKLE, -0.14], aL: [0.45, -0.85, 0.2], aR: [0.4, -0.85, 0.35], fR: [0.1, -0.7, 0.7] })],
     [1, stand({})],
   ]);
-  // over one shoulder and up into a stride
+  // Two moves taken from Quaternius' CC0 animation library (ASSETS.md) and
+  // re-solved on the hero's own joints: the landing roll, hands first and over
+  // the back, and the vault over something low
   {
-    const turn = curve([[0, 0], [0.12, 0.06], [0.34, 0.3], [0.58, 0.66], [0.76, 0.93], [0.86, 1.01], [1, 1]]);
-    const shape = keyed([
-      [0, AIR({ spine: [0.25, 0, 0], head: [-0.35, 0, 0], aL: [0.3, -0.35, 0.9], fL: [0.05, -0.3, 0.95], aR: [0.3, -0.35, 0.9], fR: [0.05, -0.3, 0.95], tL: [0.15, -0.75, 0.65], sL: [0, -0.8, -0.6], tR: [0.15, -0.9, -0.4], sR: [0, -0.5, -0.86], gL: 0.1, gR: 0.1 })],
-      [0.3, { ...tuckShape, chest: [0.4, -0.35, 0], head: [0.3, 0.4, 0] }],
-      [0.6, tuckShape],
-      [0.82, AIR({ spine: [0.3, 0, 0], head: [-0.3, 0, 0], tL: [0.15, -0.1, 0.98], sL: [0, -0.98, -0.18], tR: [0.14, -0.9, -0.4], sR: [0, -0.3, -0.95], aL: [0.7, -0.6, 0.35], fL: [0.4, -0.4, 0.82], aR: [0.55, -0.75, 0.3], fR: [0.25, -0.55, 0.8] })],
-      [1, AIR({ hips: [0, 0, 0], spine: [0.2, 0, 0], head: [-0.25, 0, 0], tL: [0.12, -0.5, 0.86], sL: [0.02, -0.98, -0.2], tR: [0.1, -0.9, -0.42], sR: [0.02, -0.72, -0.7], aL: [0.3, -0.8, -0.5], fL: [0.1, -0.7, 0.7], aR: [0.3, -0.85, 0.4], fR: [0, -0.35, 0.94], gL: 0.9, gR: 0.9 })],
-    ]);
-    const height = curve([[0, -0.14], [0.14, -0.34], [0.34, -0.4], [0.47, -0.3], [0.62, -0.6], [0.8, -0.36], [1, -0.16]]);
-    clip('roll', 0.66, (t) => {
-      const p = shape(t);
-      p.hips = [TAU * turn(t), 0, -0.3 * sin(Math.PI * clamp01((t - 0.1) / 0.7))];
-      p.root = [0.05 * sin(Math.PI * t), height(t), 0];
-      return p;
-    }, { stiffness: 1.8, lag: 0.5 });
+    const height = bonePos('hips')[1];
+    const vec = (a: number[], b: number[], u: number) => a.map((x, i) => x + (b[i] - x) * u) as Vec3;
+    const turn = (a: number[], b: number[], u: number): Vec3 => {
+      const q = new Quaternion().fromArray(a).slerp(new Quaternion().fromArray(b), u);
+      const e = new Euler().setFromQuaternion(q, 'YXZ');
+      return [e.x, e.y, e.z];
+    };
+    const taken = (name: string, duration: number, data: typeof ROLL, fingers: (t: number) => number) => clip(name, duration, (t) => {
+      const x = clamp01(t) * (data.length - 1), i = Math.min(data.length - 2, Math.floor(x)), u = x - i;
+      const a = data[i], b = data[i + 1];
+      const [rx, ry, rz] = vec(a.root, b.root, u);
+      const foot = (k: number) => Math.min(1.2, Math.max(-0.6, k / 0.75));
+      return P({
+        // (physics carries him: the clip neither leaps nor sinks him into the roof)
+        root: [rx * height, Math.min(0.2, Math.max(-0.72, ry * height)), rz * height],
+        hips: turn(a.hips, b.hips, u), spine: turn(a.spine, b.spine, u), chest: turn(a.chest, b.chest, u),
+        neck: turn(a.neck, b.neck, u), head: turn(a.head, b.head, u),
+        aL: vec(a.aL, b.aL, u), fL: vec(a.fL, b.fL, u), aR: vec(a.aR, b.aR, u), fR: vec(a.fR, b.fR, u),
+        tL: vec(a.tL, b.tL, u), sL: vec(a.sL, b.sL, u), tR: vec(a.tR, b.tR, u), sR: vec(a.sR, b.sR, u),
+        pL: foot(a.pL + (b.pL - a.pL) * u), pR: foot(a.pR + (b.pR - a.pR) * u),
+        gL: fingers(t), gR: fingers(t),
+      });
+    }, { stiffness: 0, lag: 0 });
+    taken('roll', 0.66, ROLL, (t) => (t < 0.6 ? 0.1 : 0.7));
+    taken('vault', 0.6, VAULT, (t) => (t > 0.2 && t < 0.75 ? 0.15 : 0.6));
   }
   // a trick not finished in time: hits off balance, windmills, catches the feet
   keys('stumble', 0.85, [

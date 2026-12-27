@@ -26,6 +26,21 @@ weathered_brown_planks, gravel_road. Cooked by `tools/textures.py` into
 Trees, street furniture, vehicles, boats, townspeople and landmarks are built by the
 scripts in `tools/blender/` (see `docs/blender-pipeline.md`).
 
+## Movement
+
+Two of the hero's moves are re-solved onto his skeleton from animation by
+**Quaternius**, released under **CC0 1.0** (public domain;
+https://creativecommons.org/publicdomain/zero/1.0/). The licence was read on each
+page and in the `License.txt` of each download, 27 December 2026:
+
+- `roll` (landing roll): clip `Roll` of the Universal Animation Library,
+  https://opengameart.org/content/universal-animation-library
+- `vault` (over low obstacles): clip `ClimbUp_1m_RM` of Universal Animation
+  Library 2, https://opengameart.org/content/universal-animation-library-2
+
+Only the derived numbers are in the repository (`tools/mocap/`, made by
+`tools/mocap/retarget.mjs`). Every other movement is the game's own.
+
 ## Photographs
 
 Used for reference only, never copied into the game: see `docs/references.md`.

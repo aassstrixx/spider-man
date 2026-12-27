@@ -995,7 +995,8 @@ export class PlayerController {
       const h = top.point.y - this.pos.y;
       if (h > 0.45 && h < 1.7 && speed > 4) {
         this.jump(Math.sqrt(2 * GRAVITY * (h + 0.6)));
-        this.startAction('flip', 0.55, false);
+        // a hand down and over something low, a full turn over something tall
+        this.startAction(h < 1.15 ? 'vault' : 'flip', 0.55, false);
         return;
       }
     }
