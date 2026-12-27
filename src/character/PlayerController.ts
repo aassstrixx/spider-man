@@ -53,6 +53,9 @@ const SHAPES = [
   ['hang_catch', 'line_dangle', 'hang_long', 'line_stride_low', 'line_sit'],
   ['hang_catch', 'swing', 'line_lance', 'line_twirl', 'line_swan'],
 ];
+/** how near the crosshair a thing must be to count as what is being aimed at */
+const SAME_SPOT = 1.1;
+
 /** shapes that show off with the second hand free */
 const ONE_HANDED = new Set(['line_star', 'line_flag', 'line_dangle', 'line_sit', 'line_invert_split', 'line_surf']);
 const ramp = (v: number, from: number, to: number) => clamp((v - from) / (to - from), 0, 1);
@@ -297,9 +300,21 @@ export class PlayerController {
     if (!seen || seen.distance < 0.01) return null;
     const to = seen.point.clone().sub(chest);
     const reach = to.length();
-    // something in the way of the hand takes the line instead
+    // The player gets what is under the crosshair or nothing. Where something
+    // stands in the hand's way well short of the spot, the line cannot go there,
+    // and it is not moved onto whatever is in the way instead.
     const inWay: Aim | null = this.physics.raycast(chest, to.divideScalar(reach), reach - 0.05);
-    const hit = inWay && inWay.point.distanceTo(seen.point) > 0.3 ? inWay : seen;
+    let hit = seen;
+    if (inWay && inWay.point.distanceTo(seen.point) > 0.3) {
+      // (a lip or corner right beside the spot takes it: that is the same place)
+      if (inWay.point.distanceTo(seen.point) < SAME_SPOT) hit = inWay;
+      else {
+        const raised = chest.clone().setY(chest.y + 0.9);
+        const over = seen.point.clone().sub(raised);
+        const len = over.length();
+        if (this.physics.raycast(raised, over.divideScalar(len), len - 0.3)) return null;
+      }
+    }
     const distance = hit.point.distanceTo(chest);
     if (distance < 3 || distance > MAX_RANGE || playEdge(hit.point.x, hit.point.z).d < -1) return null;
     return hit;
@@ -609,9 +624,9 @@ export class PlayerController {
     this.zipKind = 'ground';
     if (Math.abs(hit.normal.y) < 0.5) {
       this.zipKind = 'wall';
-      // aimed just under the top of a wall: come to rest on the edge above it
-      const probe = hit.point.clone().addScaledVector(hit.normal, -0.6).add(new Vector3(0, 2.5, 0));
-      const top = this.physics.raycast(probe, new Vector3(0, -1, 0), 3);
+      // aimed right at the top of a wall: come to rest on the edge above it
+      const probe = hit.point.clone().addScaledVector(hit.normal, -0.3).add(new Vector3(0, SAME_SPOT, 0));
+      const top = this.physics.raycast(probe, new Vector3(0, -1, 0), SAME_SPOT + 0.4);
       if (top && top.distance > 0.05 && top.point.y >= hit.point.y - 0.2) {
         target.copy(top.point);
         this.zipKind = 'perch';
