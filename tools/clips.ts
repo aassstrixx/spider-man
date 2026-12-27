@@ -552,8 +552,8 @@ export function buildClips(): AnimationClip[] {
   // caught on all fours: folds into the wall, then pushes out to arm's length
   keys('wall_land', 0.42, [
     [0, AIR({ hips: [-0.5, 0, 0], spine: [0.1, 0, 0], head: [0.1, 0, 0], tL: [0.3, -0.2, 0.93], sL: [0.04, -0.9, 0.42], tR: [0.3, -0.34, 0.89], sR: [0.04, -0.93, 0.36], aL: [0.7, 0.15, 0.7], fL: [0.4, 0.5, 0.76], aR: [0.7, 0.05, 0.7], fR: [0.4, 0.4, 0.82], pL: -0.2, pR: -0.2, gL: 0.05, gR: 0.05, oL: 1.2, oR: 1.2 })],
-    [0.4, P({ root: [0, -0.66, -0.04], hips: [1.3, 0.08, 0], spine: [0.1, 0, 0], head: [-0.8, 0, 0], neck: [-0.2, 0, 0], hL: [0.36, 0.1, 0.5], hR: [0.4, 0.1, 0.36], kL: [0.34, 0.1, -0.3], kR: [0.32, 0.1, -0.48], gL: 0.05, gR: 0.05, oL: 1.2, oR: 1.2, pL: 0.6, pR: 0.6, yL: 0.8, yR: 0.8 })],
-    [1, P({ root: [0, -0.55, -0.02], hips: [1.38, 0, 0], neck: [-0.3, 0, 0], head: [-0.9, 0, 0], hL: [0.42, 0.1, 0.62], hR: [0.4, 0.1, 0.48], kL: [0.4, 0.1, -0.42], kR: [0.38, 0.1, -0.62], gL: 0.06, gR: 0.06, oL: 1.1, oR: 1.1, pL: 0.6, pR: 0.6, yL: 0.7, yR: 0.7 })],
+    [0.4, P({ root: [0, -0.69, -0.04], kneeOut: [0.85, -0.55, 0.25], flat: 1, hips: [1.4, 0.08, 0], spine: [0.1, 0, 0], head: [-0.8, 0, 0], neck: [-0.2, 0, 0], hL: [0.3, 0.075, 0.62], hR: [0.32, 0.075, 0.5], kL: [0.22, 0.165, -0.6], kR: [0.18, 0.165, -0.72], gL: 0.05, gR: 0.05, oL: 1.2, oR: 1.2, pL: 0.8, pR: 0.8, yL: 0.4, yR: 0.4 })],
+    [1, P({ root: [0, -0.73, -0.02], kneeOut: [0.85, -0.55, 0.25], flat: 1, hips: [1.54, 0, 0], spine: [-0.07, 0, 0], chest: [-0.07, 0, 0], neck: [-0.3, 0, 0], head: [-0.85, 0, 0], hL: [0.2, 0.075, 0.95], hR: [0.29, 0.075, 0.6], kL: [0.24, 0.165, -0.66], kR: [0.14, 0.165, -0.87], gL: 0.08, gR: 0.08, oL: 0.9, oR: 0.9, pL: 0.85, pR: 0.85, yL: 0.3, yR: 0.3 })],
   ], { stiffness: 1.5 });
 
   // ---------------------------------------------------------------- the dive
@@ -652,39 +652,60 @@ export function buildClips(): AnimationClip[] {
 
   // ---------------------------------------------------------------- walls
   // the wall is the floor of the model's frame here
-  loop('wallrun', GAITS.run.cycle * 0.95, gait(GAITS.run, { ...RUN, drop: 0.13, lean: 0.55, arm: 1.2, elbow: 1.1, armOut: 0.55, fist: 0.2, width: 0.16, lift: 0.28 }), { lag: 0.45, stiffness: 1.6 });
-  // crawling: hands and feet planted, diagonal pairs moving together
   {
-    const limb = (ph: number, x: number, z: number, span: number, lift = 0.14, duty = 0.62): Vec3 => {
+    // bent right along the face, long strides behind, the arms reaching up it in
+    // turn and drawing down past the ribs
+    const legs = gait(GAITS.run, { ...RUN, drop: 0.14, lean: 1.42, twist: 0.1, counter: 0.16, roll: 0.02, width: 0.08, lift: 0.22, fist: 0.15 });
+    const way = (a: Vec3, b: Vec3, k: number) => a.map((x, i) => x + (b[i] - x) * k) as Vec3;
+    loop('wallrun', GAITS.run.cycle * 0.95, (t) => {
+      const arm = (phase: number) => {
+        // (1 as the other foot lands: this arm is at full reach)
+        const k = smooth(0.5 + 0.55 * cos(TAU * (phase - 0.5)));
+        return { upper: way([0.2, -0.97, 0.05], [0.24, 0.78, 0.58], k), fore: way([0.1, -0.92, 0.38], [0.06, 0.94, 0.32], k) };
+      };
+      const l = arm(t), r = arm(t + 0.5), run = legs(t), [x, y, z] = run.root!;
+      // (hips carried low and up the face, so that the legs trail out long behind)
+      return { ...run, root: [x, y - 0.09, z + 0.22] as Vec3, aL: l.upper, fL: l.fore, aR: r.upper, fR: r.fore, gL: 0.15, gR: 0.15, oL: 0.8, oR: 0.8 };
+    }, { lag: 0.45, stiffness: 1.6 });
+  }
+  // crawling: drawn out long against the face, belly close, limbs reaching along
+  // it; hands laid flat, diagonal pairs moving together
+  {
+    const limb = (ph: number, x: number, z: number, span: number, y: number, lift: number, duty = 0.62): Vec3 => {
       ph -= Math.floor(ph);
-      if (ph < duty) return [x, 0.1, z + span * (0.5 - ph / duty)];
+      if (ph < duty) return [x, y, z + span * (0.5 - ph / duty)];
       const u = (ph - duty) / (1 - duty);
-      // lifted, swung a little wide and laid down again
-      return [x + 0.06 * sin(Math.PI * u), 0.1 + lift * sin(Math.PI * u), z - span / 2 + span * smooth(u)];
+      // peeled off, carried forward close over the face and laid down again
+      return [x + 0.02 * sin(Math.PI * u), y + lift * sin(Math.PI * u), z - span / 2 + span * smooth(u)];
     };
-    const climber: Pose = P({ root: [0, -0.68, -0.02], splay: 0.5, hips: [1.56, 0, 0], spine: [-0.04, 0, 0], neck: [-0.3, 0, 0], head: [-0.9, 0, 0], gL: 0.06, gR: 0.06, oL: 1.1, oR: 1.1, pL: 0.6, pR: 0.6, yL: 0.7, yR: 0.7 });
+    const climber: Pose = P({ root: [0, -0.73, -0.02], kneeOut: [0.85, -0.55, 0.25], flat: 1, hips: [1.54, 0, 0], spine: [-0.07, 0, 0], chest: [-0.07, 0, 0], neck: [-0.3, 0, 0], head: [-0.85, 0, 0], gL: 0.08, gR: 0.08, oL: 0.9, oR: 0.9, pL: 0.85, pR: 0.85, yL: 0.3, yR: 0.3 });
+    const HAND = 0.075, FOOT = 0.165;
     // the spine snakes from side to side, the shoulders and hips working against each other
-    loop('crawl', 1, (t) => {
+    // (hands and feet travel alike, so that none slides: span / (0.62 x length) = 0.85 m/s)
+    loop('crawl', 0.65, (t) => {
       const w = wave(t), c = wave(t, 1, 0.25);
       return {
-        ...climber, root: [0.06 * w, -0.66 + 0.035 * wave(t, 2, 0.1), -0.02 + 0.02 * wave(t, 2)], hips: [1.55, 0.24 * w, 0.1 * c], spine: [-0.06, -0.14 * w, -0.04 * c], chest: [0, -0.3 * w, -0.1 * c], neck: [-0.3, 0.1 * w, 0], head: [-0.9, 0.2 * w, 0.06 * c],
-        hL: limb(t, 0.42, 0.6, 0.52, 0.17), hR: limb(t + 0.5, 0.42, 0.6, 0.52, 0.17), kL: limb(t + 0.5, 0.4, -0.5, 0.46), kR: limb(t, 0.4, -0.5, 0.46),
+        ...climber, root: [0.03 * w, -0.728 + 0.012 * wave(t, 2, 0.1), -0.02 + 0.02 * wave(t, 2)], hips: [1.54, 0.17 * w, 0.06 * c], spine: [-0.07, -0.1 * w, -0.03 * c], chest: [-0.07, -0.2 * w, -0.07 * c], neck: [-0.3, 0.07 * w, 0], head: [-0.85, 0.14 * w, 0.04 * c],
+        hL: limb(t, 0.22, 0.8, 0.34, HAND, 0.1), hR: limb(t + 0.5, 0.22, 0.8, 0.34, HAND, 0.1), kL: limb(t + 0.5, 0.19, -0.74, 0.34, FOOT, 0.08), kR: limb(t, 0.19, -0.74, 0.34, FOOT, 0.08),
       };
     }, { lag: 0.5, stiffness: 1.4 });
-    // the scramble: low and quick, reaching further
-    loop('crawl_fast', 0.56, (t) => {
+    // the scramble: quicker, reaching further (0.4 / (0.52 x 0.33) = 2.33 m/s)
+    loop('crawl_fast', 0.33, (t) => {
       const w = wave(t), c = wave(t, 2, 0.2);
       return {
-        ...climber, root: [0.075 * w, -0.69 + 0.04 * c, 0.01], hips: [1.6, 0.3 * w, 0.12 * w], spine: [-0.1 + 0.08 * c, -0.18 * w, 0], chest: [-0.04, -0.36 * w, -0.14 * w], neck: [-0.34, 0.08 * w, 0], head: [-0.95, 0.2 * w, 0],
-        hL: limb(t, 0.44, 0.58, 0.68, 0.2, 0.52), hR: limb(t + 0.5, 0.44, 0.58, 0.68, 0.2, 0.52), kL: limb(t + 0.56, 0.44, -0.45, 0.62, 0.18, 0.52), kR: limb(t + 0.06, 0.44, -0.45, 0.62, 0.18, 0.52),
+        ...climber, root: [0.045 * w, -0.73 + 0.016 * c, 0], hips: [1.56, 0.22 * w, 0.08 * w], spine: [-0.1 + 0.05 * c, -0.13 * w, 0], chest: [-0.08, -0.26 * w, -0.1 * w], neck: [-0.34, 0.06 * w, 0], head: [-0.9, 0.14 * w, 0],
+        hL: limb(t, 0.22, 0.76, 0.4, HAND, 0.11, 0.52), hR: limb(t + 0.5, 0.22, 0.76, 0.4, HAND, 0.11, 0.52), kL: limb(t + 0.56, 0.2, -0.72, 0.4, FOOT, 0.09, 0.52), kR: limb(t + 0.06, 0.2, -0.72, 0.4, FOOT, 0.09, 0.52),
       };
     }, { lag: 0.35, stiffness: 1.8 });
+    // holding still: one arm long up the face, the other leg long down it, the
+    // other pair drawn in close
+    const rest = { ...climber, hL: [0.2, HAND, 0.95] as Vec3, hR: [0.29, HAND, 0.6] as Vec3, kL: [0.24, FOOT, -0.66] as Vec3, kR: [0.14, FOOT, -0.87] as Vec3 };
     cycle('cling', 4.4, [
-      [0, { ...climber, hL: [0.42, 0.1, 0.62], hR: [0.4, 0.1, 0.48], kL: [0.4, 0.1, -0.42], kR: [0.38, 0.1, -0.62] }],
-      [0.3, { ...climber, root: [0.03, -0.64, -0.02], head: [-0.95, 0.55, 0.1], chest: [0, 0.16, 0], hL: [0.42, 0.1, 0.62], hR: [0.4, 0.1, 0.48], kL: [0.4, 0.1, -0.42], kR: [0.38, 0.1, -0.62] }],
-      [0.55, { ...climber, root: [0, -0.68, -0.03], head: [-0.75, 0.1, 0], hL: [0.42, 0.1, 0.62], hR: [0.4, 0.1, 0.48], kL: [0.4, 0.1, -0.42], kR: [0.38, 0.1, -0.62] }],
-      [0.78, { ...climber, root: [-0.03, -0.65, -0.02], head: [-0.95, -0.6, -0.1], chest: [0, -0.18, 0], hL: [0.42, 0.1, 0.62], hR: [0.4, 0.1, 0.48], kL: [0.4, 0.1, -0.42], kR: [0.38, 0.1, -0.62] }],
-      [1, { ...climber, hL: [0.42, 0.1, 0.62], hR: [0.4, 0.1, 0.48], kL: [0.4, 0.1, -0.42], kR: [0.38, 0.1, -0.62] }],
+      [0, rest],
+      [0.3, { ...rest, root: [0.02, -0.72, -0.02], head: [-0.9, 0.5, 0.09], chest: [-0.07, 0.12, 0] }],
+      [0.55, { ...rest, root: [0, -0.735, -0.03], head: [-0.72, 0.1, 0] }],
+      [0.78, { ...rest, root: [-0.02, -0.725, -0.02], head: [-0.9, -0.55, -0.09], chest: [-0.07, -0.14, 0] }],
+      [1, rest],
     ]);
   }
   // meeting a wall at speed: feet hit, knees fold, legs fire and throw the body away

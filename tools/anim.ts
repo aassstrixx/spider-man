@@ -2,7 +2,7 @@
 // given small delays so they never move in unison, limbs follow through on
 // damped springs, and feet and hands can be planted with inverse kinematics.
 import { AnimationClip, Euler, Matrix4, Quaternion, QuaternionKeyframeTrack, Vector3, VectorKeyframeTrack } from 'three';
-import { BONES, FINGERS, bonePos, clavicle, fingerQuat, type Vec3 } from '../src/character/rig';
+import { BONES, FINGERS, HAND_FRAME, bonePos, clavicle, fingerQuat, type Vec3 } from '../src/character/rig';
 
 /** Limb directions are given in the parent torso's frame: x = left, y = up, z = forward.
  *  Values are written for the LEFT limb's "outward" sense on both sides (x>0 = away from body). */
@@ -15,6 +15,8 @@ export interface Pose {
   kL?: Vec3; kR?: Vec3; hL?: Vec3; hR?: Vec3;
   yL?: number; yR?: number; // planted foot turned out
   splay?: number; // knees of planted legs pushed apart
+  kneeOut?: Vec3; // the way a planted leg's knee bends (x outward), in place of the usual
+  flat?: number; // planted hands laid palm down, fingers ahead (0 or 1)
   pL?: number; pR?: number; // foot pitch (>0 toes down)
   gL?: number; gR?: number; // finger curl: 0 flat, 0.3 relaxed, 1.4 fist
   oL?: number; oR?: number; // finger spread
@@ -160,7 +162,7 @@ export function solvePose(p: Pose): { q: Record<string, Quaternion>; hips: Vecto
     if (hand) {
       const clav = chest.clone().add(v(bonePos(`shoulder${S}`)).sub(v(bonePos('chest'))).applyQuaternion(chestW));
       const root = at(clav, chestW, shoulderRest, bonePos(`shoulder${S}`));
-      const pole = new Vector3(0.7 * s, -0.1, -0.7).applyQuaternion(chestW);
+      const pole = new Vector3((p.flat ? 0.45 : 0.7) * s, -0.1, -0.7).applyQuaternion(chestW);
       const k = twoBone(root, v(side(hand, s)), pole, ru.length(), rl.length());
       // back into the chest's frame, where the directions below are expressed
       const inv = chestW.clone().invert();
@@ -171,6 +173,15 @@ export function solvePose(p: Pose): { q: Record<string, Quaternion>; hips: Vecto
     const arm = elbowJoints(ru, rl, upperDir, lowerDir);
     q[`upperArm${S}`].copy(arm.upper);
     q[`foreArm${S}`].copy(arm.fore);
+    // a hand laid on the floor: palm down, fingers ahead and a little out
+    if (hand && p.flat) {
+      const d = new Vector3(HAND_FRAME.d[0] * s, HAND_FRAME.d[1], HAND_FRAME.d[2]).normalize();
+      const out = new Vector3(HAND_FRAME.out[0] * s, HAND_FRAME.out[1], HAND_FRAME.out[2]).normalize();
+      const frame = (a: Vector3, b: Vector3) => new Matrix4().makeBasis(a, b, a.clone().cross(b));
+      const to = frame(new Vector3(0.28 * s, 0, 1).normalize(), Y.clone()).multiply(frame(d, out).transpose());
+      const forearm = chestW.clone().multiply(arm.upper).multiply(arm.fore);
+      q[`hand${S}`].copy(forearm.invert().multiply(new Quaternion().setFromRotationMatrix(to)));
+    }
     // the collarbone follows the arm
     q[`shoulder${S}`].setFromEuler(new Euler(...clavicle([upperDir.x, upperDir.y, upperDir.z], s), 'YXZ'));
     q[`upperArm${S}`].premultiply(q[`shoulder${S}`].clone().invert());
@@ -193,7 +204,7 @@ export function solvePose(p: Pose): { q: Record<string, Quaternion>; hips: Vecto
       const ahead = new Vector3(0, line.z, -line.y);
       if (ahead.lengthSq() < 0.05) ahead.set(0, 0.55, 1);
       ahead.normalize().x = (0.015 + (p.splay ?? 0)) * s;
-      const pole = ahead.lerp(new Vector3(0.45 * s, -1, 0.5), over).applyQuaternion(yaw);
+      const pole = p.kneeOut ? v(side(p.kneeOut, s)).normalize() : ahead.lerp(new Vector3(0.45 * s, -1, 0.5), over).applyQuaternion(yaw);
       const k = twoBone(root, v(side(plant, s)), pole, tu.length(), tl.length());
       const leg = legJoints(tu, tl, s, k.mid.clone().sub(root).applyQuaternion(toHips), k.end.clone().sub(k.mid).applyQuaternion(toHips));
       q[`thigh${S}`].copy(leg.thigh);
@@ -227,8 +238,8 @@ export function solvePose(p: Pose): { q: Record<string, Quaternion>; hips: Vecto
 }
 
 // ---------------------------------------------------------------- key splines
-const VEC = ['root', 'hips', 'spine', 'chest', 'neck', 'head', 'aL', 'fL', 'aR', 'fR', 'tL', 'sL', 'tR', 'sR', 'kL', 'kR', 'hL', 'hR'] as const;
-const NUM = { pL: 0, pR: 0, gL: 0.3, gR: 0.3, oL: 0.15, oR: 0.15, yL: 0.08, yR: 0.08, roll: 0, splay: 0 } as const;
+const VEC = ['root', 'hips', 'spine', 'chest', 'neck', 'head', 'aL', 'fL', 'aR', 'fR', 'tL', 'sL', 'tR', 'sR', 'kL', 'kR', 'hL', 'hR', 'kneeOut'] as const;
+const NUM = { pL: 0, pR: 0, gL: 0.3, gR: 0.3, oL: 0.15, oR: 0.15, yL: 0.08, yR: 0.08, roll: 0, splay: 0, flat: 0 } as const;
 type VecName = (typeof VEC)[number];
 type NumName = keyof typeof NUM;
 
@@ -311,7 +322,7 @@ export function lerpPose(a: Pose, b: Pose, t: number): Pose {
 // ---------------------------------------------------------------- baking
 /** how long each part trails behind the hips, in seconds */
 const LAG: [readonly (VecName | NumName)[], number][] = [
-  [['root', 'hips', 'roll', 'tL', 'sL', 'tR', 'sR', 'kL', 'kR', 'pL', 'pR', 'yL', 'yR', 'splay'], 0],
+  [['root', 'hips', 'roll', 'tL', 'sL', 'tR', 'sR', 'kL', 'kR', 'pL', 'pR', 'yL', 'yR', 'splay', 'kneeOut', 'flat'], 0],
   [['spine'], 0.008], [['chest'], 0.018], [['neck'], 0.034], [['head'], 0.05],
   [['aL', 'aR', 'hL', 'hR'], 0.014], [['fL', 'fR'], 0.042], [['gL', 'gR', 'oL', 'oR'], 0.075],
 ];
@@ -387,6 +398,7 @@ export function bake(name: string, duration: number, sample: (t: number) => Pose
   const rot: Record<string, Quaternion[]> = {};
   const pos: Vector3[] = [];
   for (const b of BONES) rot[b.name] = [];
+  const laid: boolean[] = [];
   for (let i = 0; i < n; i++) {
     const t = i / (n - 1);
     times.push(t * duration);
@@ -397,6 +409,7 @@ export function bake(name: string, duration: number, sample: (t: number) => Pose
       const from = sample(u) as Record<string, unknown>;
       for (const k of names) if (from[k] !== undefined) pose[k] = from[k];
     }
+    laid.push(!!(pose as Pose).flat);
     const s = solvePose(pose as Pose);
     for (const b of BONES) rot[b.name].push(s.q[b.name]);
     pos.push(s.hips);
@@ -408,8 +421,10 @@ export function bake(name: string, duration: number, sample: (t: number) => Pose
     }
   }
   for (const S of ['L', 'R']) {
-    // wrists trail the swing of the forearm
+    // wrists trail the swing of the forearm (a hand laid flat stays where it is laid)
+    const posed = rot[`hand${S}`];
     rot[`hand${S}`] = rot[`foreArm${S}`].map((q, i) => {
+      if (laid[i]) return posed[i];
       const all = rot[`foreArm${S}`];
       const a = i > 0 ? i : loop ? all.length - 1 : 1;
       const turn = rotvec(q.clone().multiply(all[a - 1].clone().invert())).divideScalar(dt);
