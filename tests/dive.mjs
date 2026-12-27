@@ -56,6 +56,9 @@ const record = async (name, setups, keys, frames, line = false) => {
     g.world.solidify?.(p.pos, undefined, undefined, undefined, true);
     g.camera.snap(p);
     p.mode = 'air'; p.vel.set(0, setup[4] ?? 0, setup[5] ?? 0); p.airTime = 0.5;
+    // (the down stroke being checked is the plain one, with no turn done on it)
+    if (line) p.catchTrick = () => {};
+    else delete p.catchTrick;
     const dive = g.settings.data.bindings.dive;
     const out = [];
     let falling = 0;

@@ -51,7 +51,7 @@ if (q.get('sheet')) {
       const ch = new Character(q.get('m') || 'hero');
       if (!ch.has(clip)) { console.log('missing clip ' + clip); break; }
       ch.play(clip, { once: true, fade: 0 });
-      ch.update((i / Math.max(1, cols - (q.get('loop') ? 0 : 1))) * ch.duration(clip) * 0.999);
+      ch.update(Math.max(1e-4, (i / Math.max(1, cols - (q.get('loop') ? 0 : 1))) * ch.duration(clip) * 0.999));
       const wrap = new THREE.Group();
       wrap.add(ch.root);
       ch.root.rotation.y = +yaw;
