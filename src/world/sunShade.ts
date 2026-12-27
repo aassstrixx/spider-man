@@ -52,15 +52,17 @@ function* baking(at_: { x: number; z: number }): Generator<void, void> {
   const x0 = at_.x - HALF, z0 = at_.z - HALF;
   height.fill(0);
   const xs: number[] = [];
+  let done = 0;
   for (const b of buildingsNear(at_.x, at_.z, HALF)) {
+    if (++done % 400 === 0) yield;
     const ring = b.ring;
     const from = Math.max(0, Math.round((b.z0 - z0) / CELL)), to = Math.min(H, Math.round((b.z1 - z0) / CELL));
     for (let j = from; j < to; j++) {
       const at = z0 + (j + 0.5) * CELL;
       xs.length = 0;
       for (let i = 0, k = ring.length - 1; i < ring.length; k = i++) {
-        const [ax, az] = ring[i], [bx, bz] = ring[k];
-        if ((az > at) !== (bz > at)) xs.push(ax + ((at - az) / (bz - az)) * (bx - ax));
+        const a = ring[i], c = ring[k];
+        if ((a[1] > at) !== (c[1] > at)) xs.push(a[0] + ((at - a[1]) / (c[1] - a[1])) * (c[0] - a[0]));
       }
       xs.sort((p, q) => p - q);
       for (let n = 0; n + 1 < xs.length; n += 2) {

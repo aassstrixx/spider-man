@@ -2,7 +2,7 @@
 // light and use the crossings, stroll and gather on the closed plazas, stop to
 // look up at whoever swings overhead, and hurry when it rains.
 import { Vector3 } from 'three';
-import { clamp, rng } from '../core/math';
+import { clamp, dist, rng } from '../core/math';
 import { buildingsNear, chunksNear, data, inRing, onRoadway, type Block, type P } from './city/data';
 import { Kind, type Street } from './city/format';
 import { crossing } from './city/ground';
@@ -54,7 +54,7 @@ function legsOf(street: Street): Leg[] {
   list = [];
   if (street.kind === Kind.Street && street.width >= 6 && street.points.length > 1 && !((street.marks ?? 0) & Marks.Closed)) {
     const run = [0];
-    for (let i = 1; i < street.points.length; i++) run.push(run[i - 1] + Math.hypot(street.points[i][0] - street.points[i - 1][0], street.points[i][1] - street.points[i - 1][1]));
+    for (let i = 1; i < street.points.length; i++) run.push(run[i - 1] + dist(street.points[i][0] - street.points[i - 1][0], street.points[i][1] - street.points[i - 1][1]));
     const [a, b] = crossing(street);
     const from = a ? a + 2.3 : 0, to = run[run.length - 1] - (b ? b + 2.3 : 0);
     if (to - from > 4) for (const side of [-1, 1] as const) list.push({ street, side, run, from, to, offset: side * (street.width / 2 + 2.1) + (street.shift ?? 0) });
@@ -81,15 +81,19 @@ function junctions(): Map<string, Corner[]> {
   return corners;
 }
 
-function pointOn(leg: Leg, s: number, across: number): { x: number; z: number; dx: number; dz: number } {
+function pointOn(leg: Leg, s: number, across: number, out = { x: 0, z: 0, dx: 0, dz: 0 }) {
   const { street, run } = leg;
   const u = clamp(s, 0, run[run.length - 1]);
   let i = 1;
   while (i < run.length - 1 && run[i] < u) i++;
-  const [ax, az] = street.points[i - 1], [bx, bz] = street.points[i];
+  const from = street.points[i - 1], to = street.points[i], ax = from[0], az = from[1], bx = to[0], bz = to[1];
   const L = run[i] - run[i - 1] || 1, t = (u - run[i - 1]) / L, dx = (bx - ax) / L, dz = (bz - az) / L;
   const off = leg.offset + across;
-  return { x: ax + (bx - ax) * t - dz * off, z: az + (bz - az) * t + dx * off, dx, dz };
+  out.x = ax + (bx - ax) * t - dz * off;
+  out.z = az + (bz - az) * t + dx * off;
+  out.dx = dx;
+  out.dz = dz;
+  return out;
 }
 
 export class Walkers {
@@ -101,6 +105,7 @@ export class Walkers {
   private scan = 0;
   private focus = new Vector3(1e9, 0, 1e9);
   private around: Leg[] = [];
+  private walked = { x: 0, z: 0, dx: 0, dz: 0 };
   private plazas: Patch[] = [];
   private walls: Block[] = [];
   private filled = new Set<Patch>();
@@ -148,7 +153,7 @@ export class Walkers {
     const ring = patch.rings[0], r = this.r;
     let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
     for (const [x, z] of ring) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
-    if (Math.hypot((x0 + x1) / 2 - this.focus.x, (z0 + z1) / 2 - this.focus.z) > REACH + 30) return;
+    if (dist((x0 + x1) / 2 - this.focus.x, (z0 + z1) / 2 - this.focus.z) > REACH + 30) return;
     this.filled.add(patch);
     const busy = inSquare((x0 + x1) / 2, (z0 + z1) / 2) ? 1 / 16 : 1 / 70;
     let want = Math.min(90, Math.round((x1 - x0) * (z1 - z0) * 0.6 * busy * (0.5 + this.crowdedness() / 2)));
@@ -183,7 +188,7 @@ export class Walkers {
     const leg = this.around[(r() * this.around.length) | 0];
     const s = leg.from + r() * (leg.to - leg.from), across = (r() - 0.5) * 1.6;
     const p = pointOn(leg, s, across);
-    const d = Math.hypot(p.x - this.focus.x, p.z - this.focus.z);
+    const d = dist(p.x - this.focus.x, p.z - this.focus.z);
     if (d > REACH || (!near && d < 45) || this.inWall(p.x, p.z) || onRoadway(p.x, p.z)) return false;
     const w = this.fresh('street', p.x, p.z);
     w.leg = leg;
@@ -203,7 +208,7 @@ export class Walkers {
     for (const c of list) {
       if (c.leg === leg) continue;
       const p = pointOn(c.leg, c.dir > 0 ? c.leg.from : c.leg.to, w.across);
-      const d = Math.hypot(p.x - w.x, p.z - w.z);
+      const d = dist(p.x - w.x, p.z - w.z);
       // (round the corner, or straight over one roadway: never across the middle)
       if (d > 36 || (d > 8 && Math.min(Math.abs(p.x - w.x), Math.abs(p.z - w.z)) > 6)) continue;
       if (this.inWall((p.x + w.x) / 2, (p.z + w.z) / 2)) continue;
@@ -229,7 +234,7 @@ export class Walkers {
         if (signal(signalClock.t, w.light.x, w.light.z, w.light.avenue) !== 2) { w.mood = 'stand'; return; }
         w.light = null;
       }
-      const dx = w.goal[0] - w.x, dz = w.goal[1] - w.z, d = Math.hypot(dx, dz);
+      const dx = w.goal[0] - w.x, dz = w.goal[1] - w.z, d = dist(dx, dz);
       if (d < 0.3) {
         w.goal = null;
         if (w.after) {
@@ -247,7 +252,7 @@ export class Walkers {
     } else if (w.leg) {
       w.s += w.dir * speed * dt;
       if (w.s > w.leg.to || w.s < w.leg.from) { w.s = clamp(w.s, w.leg.from, w.leg.to); this.turn(w); return; }
-      const p = pointOn(w.leg, w.s, w.across);
+      const p = pointOn(w.leg, w.s, w.across, this.walked);
       w.x = p.x;
       w.z = p.z;
       w.yaw = Math.atan2(p.dx * w.dir, p.dz * w.dir);
@@ -256,7 +261,7 @@ export class Walkers {
   }
 
   update(dt: number, focus: Vector3, panic: Vector3 | null) {
-    const jumped = Math.hypot(focus.x - this.focus.x, focus.z - this.focus.z) > 80;
+    const jumped = dist(focus.x - this.focus.x, focus.z - this.focus.z) > 80;
     if (jumped) { this.list = []; this.filled.clear(); }
     this.focus.copy(focus);
     this.scan -= dt;
@@ -264,7 +269,7 @@ export class Walkers {
       this.scan = 1;
       this.survey();
       // those left far behind go home
-      this.list = this.list.filter((w) => Math.hypot(w.x - focus.x, w.z - focus.z) < REACH + 25);
+      this.list = this.list.filter((w) => dist(w.x - focus.x, w.z - focus.z) < REACH + 25);
       for (const patch of this.filled) if (!this.list.some((w) => w.home === patch)) this.filled.delete(patch);
       for (const patch of this.plazas) if (!this.filled.has(patch)) this.fill(patch);
       const street = this.list.filter((w) => w.kind === 'street').length;
@@ -275,12 +280,12 @@ export class Walkers {
     const above = focus.y > 5 && focus.y < 70;
     this.onRoad.length = 0;
     for (const w of this.list) {
-      const dx = focus.x - w.x, dz = focus.z - w.z, d = Math.hypot(dx, dz);
+      const dx = focus.x - w.x, dz = focus.z - w.z, d = dist(dx, dz);
       w.up = 0;
       const seen = (above && d < 42) || (focus.y <= 5 && d < 7);
       // a fight: get away from it
-      if (panic && Math.hypot(panic.x - w.x, panic.z - w.z) < 24) {
-        const ax = w.x - panic.x, az = w.z - panic.z, l = Math.hypot(ax, az) || 1;
+      if (panic && dist(panic.x - w.x, panic.z - w.z) < 24) {
+        const ax = w.x - panic.x, az = w.z - panic.z, l = dist(ax, az) || 1;
         const nx = w.x + (ax / l) * 4 * dt, nz = w.z + (az / l) * 4 * dt;
         if (!this.inWall(nx, nz)) { w.x = nx; w.z = nz; }
         w.yaw = Math.atan2(ax, az);
