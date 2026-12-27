@@ -5,6 +5,8 @@ import type { Physics } from '../physics/Physics';
 import type { PlayerController } from '../character/PlayerController';
 import { angleDiff, clamp, damp, smoothstep } from '../core/math';
 
+const UP = new Vector3(0, 1, 0);
+
 interface Shot { from: Vector3; to: Vector3; look: () => Vector3; t: number; dur: number; fov: number }
 
 /** Third-person orbit camera with speed-aware framing, collision and cinematic shots. */
@@ -28,6 +30,14 @@ export class CameraController {
   /** how far the framing has gone over from the close one on foot to the wide one in flight */
   private fly = 0;
   private height = 0;
+  // the way a flight is filmed, on top of where the player looks: where the line
+  // leans, the float at the top of an arc, and a swing round him as he lets go
+  private lean = 0;
+  private apex = 0;
+  private orbitT = 9;
+  private orbitSide = 1;
+  private orbit = 0;
+  private wasSwinging = false;
   private shots: Shot[] = [];
   private onShotsDone: (() => void) | null = null;
   combat = false;
@@ -35,11 +45,18 @@ export class CameraController {
   constructor(private input: Input, private settings: Settings, private physics: Physics) {}
 
   get forward() { return this.camera.getWorldDirection(new Vector3()); }
+  // where the player is aiming: the sweep on release is for the picture only,
+  // so the web goes where it would have without it
+  get aim() { return this.forward.applyAxisAngle(UP, -this.orbit); }
+  get aimFrom() { return this.camera.position.clone().sub(this.focus).applyAxisAngle(UP, -this.orbit).add(this.focus); }
   get cinematic() { return this.shots.length > 0; }
 
   snap(player: PlayerController) {
     this.yaw = player.yaw;
     this.fall = this.punch = this.fly = 0;
+    this.lean = this.apex = this.orbit = 0;
+    this.orbitT = 9;
+    this.wasSwinging = false;
     this.focus.copy(player.pos).y += 1.5;
   }
 
@@ -81,6 +98,8 @@ export class CameraController {
     const cam = this.camera;
     if (this.shots.length) {
       this.input.consumeMouse();
+      this.orbit = 0;
+      this.orbitT = 9;
       const s = this.shots[0];
       s.t += dt;
       const u = clamp(s.t / s.dur, 0, 1), e = u * u * (3 - 2 * u);
@@ -130,6 +149,31 @@ export class CameraController {
       : mode === 'air' ? smoothstep(9, 24, speed) : mode === 'wallrun' && speed > 14 ? 0.6 : 0;
     this.fly += (flying - this.fly) * damp(flying > this.fly ? 1.8 : mode === 'ground' ? 4 : 2.2, dt);
     const fly = this.fly;
+
+    // the eye behind the camera: it stops the moment the mouse takes over
+    const free = this.combat ? 0 : smoothstep(0.2, 1.1, this.idle) * fly;
+    // which side the line is on, -1 (left) to 1 (right)
+    let toSide = 0;
+    if (mode === 'swing' && player.anchor) {
+      const ax = player.anchor.point.x - player.pos.x, az = player.anchor.point.z - player.pos.z;
+      toSide = clamp((-Math.cos(this.yaw) * ax + Math.sin(this.yaw) * az) / Math.max(6, Math.hypot(ax, az)), -1, 1);
+    }
+    this.lean += (toSide * free - this.lean) * damp(2.2, dt);
+    // the weightless moment at the top: hold back and rise a little
+    const floating = mode === 'air' ? smoothstep(12, 2, Math.abs(player.vel.y)) * smoothstep(10, 22, speed) : 0;
+    this.apex += (floating * free - this.apex) * damp(2.5, dt);
+    // letting go at speed, the camera sweeps round to see the move from the side,
+    // one way and then the other
+    const swinging = mode === 'swing';
+    if (this.wasSwinging && !swinging && mode === 'air' && speed > 20 && this.orbitT > 2) {
+      this.orbitT = 0;
+      this.orbitSide = -this.orbitSide;
+    }
+    this.wasSwinging = swinging;
+    this.orbitT += dt;
+    const sweep = this.orbitT < 1.5 && mode === 'air' ? Math.sin(Math.PI * this.orbitT / 1.5) ** 2 : 0;
+    this.orbit += (sweep * this.orbitSide * 0.32 * free - this.orbit) * damp(5, dt);
+
     const k = damp(14 - fly * 6, dt), kv = damp(mode === 'swing' || mode === 'air' ? 11 - fly * 4 : 14, dt);
     this.focus.x += (head.x - this.focus.x) * k;
     this.focus.z += (head.z - this.focus.z) * k;
@@ -148,29 +192,32 @@ export class CameraController {
     if (mode === 'wall' || mode === 'wallrun' || mode === 'ceiling') want = 3.1;
     want += (5.1 + clamp((speed - 22) * 0.025, 0, 0.8) - want) * fly;
     want -= this.fall * 0.5;
+    // the frame breathes with the arc: in close under load, out wide at the top
+    want += this.apex * 0.7 - (swinging ? 0.55 * player.load * free : 0);
     if (this.combat) want = 4.6;
     this.dist += (want - this.dist) * damp(3, dt);
     // which shoulder: standing, the right one; in a turn he drifts to the far side of the frame
     const spin = speed > 12 && mode !== 'ground' ? angleDiff(Math.atan2(player.vel.x, player.vel.z), this.heading) / Math.max(dt, 1e-3) : 0;
-    const side = this.combat ? 0.35 : mode === 'ground' ? 0.8 : clamp(0.55 - 0.3 * fly - spin * (0.5 + 0.4 * fly), -0.9 - 0.6 * fly, 0.9 + 0.6 * fly);
+    const side = this.combat ? 0.35 : mode === 'ground' ? 0.8 : clamp(0.55 - 0.3 * fly - spin * (0.5 + 0.4 * fly) + this.lean * 0.9, -0.9 - 0.6 * fly, 0.9 + 0.6 * fly);
     this.side += (side - this.side) * damp(mode === 'ground' ? 6 : 2.2, dt);
     // at the foot of an arc, bearing hard, the view sinks and opens
     const up = (mode === 'ground' ? 0.22 : 0.3) + 0.55 * fly - (mode === 'swing' ? 0.6 * player.load : 0);
     this.height += (up - this.height) * damp(4, dt);
 
-    const direction = (pitch: number) => new Vector3(Math.sin(this.yaw) * Math.cos(pitch), -Math.sin(pitch), Math.cos(this.yaw) * Math.cos(pitch));
+    const yaw = this.yaw + this.orbit;
+    const direction = (pitch: number) => new Vector3(Math.sin(yaw) * Math.cos(pitch), -Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
     let lift = 0;
     const probeFrom = player.pos.clone().add(new Vector3(0, 1.8, 0));
     while (lift < 1.0 && this.physics.raycast(probeFrom, direction(this.pitch + lift).negate(), 3)) lift += 0.25;
     this.lift += (lift - this.lift) * damp(6, dt);
     const dir = direction(Math.min(1.35, this.pitch + this.lift));
-    const right = new Vector3(-Math.cos(this.yaw), 0, Math.sin(this.yaw));
+    const right = new Vector3(-Math.cos(yaw), 0, Math.sin(yaw));
     // the shoulder offset never pushes the lens into a wall beside him
     let off = this.side;
     const reachSide = this.physics.raycast(this.focus, right.clone().multiplyScalar(Math.sign(off) || 1), Math.abs(off) + 0.35);
     if (reachSide) off = Math.sign(off) * Math.max(0, reachSide.distance - 0.35);
     const pivot = this.focus.clone().addScaledVector(right, off);
-    pivot.y += this.height - this.dip - this.fall * 0.3;
+    pivot.y += this.height + this.apex * 0.3 - this.dip - this.fall * 0.3;
 
     // keep the lens out of buildings
     const back = dir.clone().negate();
@@ -201,9 +248,9 @@ export class CameraController {
     const heading = Math.atan2(player.vel.x, player.vel.z);
     const turning = speed > 16 && mode !== 'ground' ? angleDiff(heading, this.heading) / Math.max(dt, 1e-3) : 0;
     this.heading = heading;
-    this.roll += (clamp(turning * (0.09 + 0.05 * fly), -0.14 - 0.09 * fly, 0.14 + 0.09 * fly) - this.roll) * damp(3, dt);
+    this.roll += (clamp(turning * (0.09 + 0.05 * fly) - this.lean * 0.13, -0.14 - 0.14 * fly, 0.14 + 0.14 * fly) - this.roll) * damp(3, dt);
     cam.rotateZ(this.roll);
-    const fov = 62 + clamp((speed - 12) * 0.28, 0, 13) + fly * clamp((speed - 20) * 0.3, 0, 8) + this.fall * 5 + player.load * 4 + this.punch;
+    const fov = 62 + clamp((speed - 12) * 0.28, 0, 13) + fly * clamp((speed - 20) * 0.3, 0, 8) + this.fall * 5 + player.load * (4 + 3 * fly) - this.apex * 3 + this.punch;
     cam.fov += (fov - cam.fov) * damp(6, dt);
     cam.updateProjectionMatrix();
   }

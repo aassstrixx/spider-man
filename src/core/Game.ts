@@ -302,8 +302,8 @@ export class Game {
     const h = dt * scale;
 
     const cam = this.camera.camera;
-    p.aimDir.copy(this.camera.forward);
-    p.aimOrigin.copy(cam.position);
+    p.aimDir.copy(this.camera.aim);
+    p.aimOrigin.copy(this.camera.aimFrom);
     p.camYaw = this.camera.yaw;
     p.camPitch = this.camera.pitch;
     if (input.hit('zip') && !p.frozen && !p.action?.lock && this.combat.tetherStrike()) input.simulate(this.settings.data.bindings.zip, false);
