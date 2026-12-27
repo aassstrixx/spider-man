@@ -118,7 +118,7 @@ export class SettingsSheet {
   private picture(s: Element) {
     const set = this.settings, d = set.data;
     this.choice<Quality>(s, 'Качество графики', d.quality, [['low', 'Низкое'], ['medium', 'Среднее'], ['high', 'Высокое']], (v) => set.set('quality', v));
-    this.choice<Comic>(s, 'Стиль картинки', d.comic, [['full', 'Комикс'], ['light', 'Комикс + реализм'], ['off', 'Реализм']], (v) => set.set('comic', v));
+    this.choice<Comic>(s, 'Стиль картинки', d.comic, [['full', 'Комикс'], ['light', 'Комикс + реализм'], ['off', 'Реализм'], ['toon', 'Мультфильм']], (v) => set.set('comic', v));
     const full = this.choice<'0' | '1'>(s, 'Полный экран', '0', [['0', 'Нет'], ['1', 'Да']], (v) => setFullscreen(v === '1'));
     watchFull = (on) => full.set(on ? '1' : '0');
     if (!watching) { watching = true; onFullscreen((on) => watchFull?.(on)); }

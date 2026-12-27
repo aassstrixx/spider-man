@@ -1,5 +1,8 @@
 # Graphics work: handoff (2026-12-27)
 
+Since this was written a fourth style, «Мультфильм», was added for the user to
+judge: see `spiderverse-look.md`.
+
 Branch `worktree-agent-ab6f2c43ed2eb97a1`. Nothing pushed, nothing merged into
 `claude/gifted-hypatia-honqv9`: the user has not yet agreed to include these
 graphics in the game. It contains main up to `c202435` (merged in `410e6e0`).

@@ -104,6 +104,10 @@ export class PlayerController {
   private hookBuffer = 0;
   /** the trick under way began by itself (no speed bonus, dropped early if room runs out) */
   private selfTrick = false;
+  /** the trick now turning was a flourish on a fresh line */
+  private quiet = false;
+  /** the line just caught has not yet had its trick */
+  private catchDue = false;
   private trickWait = 0;
   /** the button is asking for a line and there is nothing to take */
   noHook = false;
@@ -158,7 +162,7 @@ export class PlayerController {
   private phase = 0;
   private surge = 0;
   private hsWas = 0;
-  private tricks = new Variety();
+  private tricks = new Variety(7);
   private styles = new Variety();
   private clipNow = '';
   private clipClock = 0;
@@ -509,6 +513,7 @@ export class PlayerController {
     this.diving = false;
     this.action = null;
     this.swingAge = 0;
+    this.catchDue = true;
     this.arc = -1;
     // never one of the last sets of shapes again
     this.shapes = +this.sets.pick(SHAPES.map((_, n) => String(n)));
@@ -545,14 +550,16 @@ export class PlayerController {
     if (!this.input.held('dive') && this.clearance() < CLEARANCE + 2) off.y = Math.max(off.y, 11);
     this.swerve(off, 0.16);
     this.sinceRelease = 0;
+    // (a trick still turning on the line carries on into the air rather than being cut)
+    const carried = !!this.action && this.selfTrick && isTrick(this.action.name) && this.action.t / this.action.dur < 0.85;
     this.anchor = null;
     this.mode = 'air';
     this.airTime = 0.3;
-    this.action = null;
+    if (!carried) this.action = null;
     this.clipNow = '';
     this.events.release(this.speed);
-    this.trickDue = true;
-    this.trickSpent = false;
+    this.trickDue = !carried;
+    this.trickSpent = carried;
     this.trickWait = 0;
     if (flip) this.autoTrick();
     if (!this.action) this.startAction(this.styles.pick(['release', 'release_b', 'release_c']), 0.5, false);
@@ -602,7 +609,8 @@ export class PlayerController {
     const onLine = this.mode === 'swing';
     if ((this.mode !== 'air' && !onLine) || this.trickSpent) return;
     const a = this.action;
-    if (a && (a.lock || isTrick(a.name))) return;
+    // (a flourish he made of his own gives way to one that is called for)
+    if (a && (a.lock || (isTrick(a.name) && !this.quiet))) return;
     if (!onLine && this.clearance(0.3) < 3) return;
     const i = this.input;
     const x = (i.held('right') ? 1 : 0) - (i.held('left') ? 1 : 0), y = (i.held('forward') ? 1 : 0) - (i.held('back') ? 1 : 0);
@@ -612,10 +620,12 @@ export class PlayerController {
 
   private turn(name: string, self: boolean) {
     this.selfTrick = self;
+    this.quiet = false;
     this.trickDue = false;
     this.trickSpent = true;
     this.diving = false;
-    this.startAction(name, this.model.duration(name), false);
+    // (his own turns are quick enough to be over before the next line takes him)
+    this.startAction(name, Math.min(this.model.duration(name), self ? 1.1 : 9), false);
     this.events.trick();
   }
 
@@ -667,6 +677,30 @@ export class PlayerController {
   }
 
   /**
+   * Once a new line has taken him up, and there is air under the whole of its
+   * arc, he turns on it by himself: what he turns suits whether he is rising,
+   * racing or dropping. Only the figure moves: the line, his course and the
+   * camera are as they would be without it.
+   */
+  private catchTrick(a: Anchor) {
+    if (this.catchDue && this.swingAge > 0.95) this.catchDue = false;
+    if (!this.catchDue || this.swingAge < 0.32 || this.action || this.diving || this.input.held('dive') || this.input.held('stunt')) return;
+    // how far the bottom of the arc will pass over what is below
+    const floor = this.pos.y - this.clearance(0.6);
+    if (this.clearance(0.6) < 7 || a.pivot.y - a.length - 1 - floor < 4) return;
+    this.catchDue = false;
+    const vy = this.vel.y, fast = Math.hypot(this.vel.x, this.vel.z) > 30;
+    const list: readonly string[] = vy > 3 ? ['line_flip', 'line_fan', 'line_scissor', 'line_heron', 'line_overhead']
+      : fast ? ['line_whirl', 'line_cork', 'line_stag', 'line_overhead', 'line_pretzel']
+        : ['line_spin', 'line_stag', 'line_pretzel', 'line_knees', 'line_scissor'];
+    // decoration only: it earns nothing and joins no chain
+    const name = this.tricks.pick(list);
+    this.selfTrick = true;
+    this.quiet = true;
+    this.startAction(name, Math.min(this.model.duration(name), 0.95), false);
+  }
+
+  /**
    * After letting go of a line the hero turns one trick without being asked, to
    * suit how he is flying: a long one if there is room, a quick one if not.
    */
@@ -676,9 +710,9 @@ export class PlayerController {
     const headfirst = this.diving || this.input.held('dive') || vy < -17;
     const list: readonly string[] = headfirst ? TRICKS.dive
       : Math.abs(this.turning) > 0.7 ? (this.turning > 0 ? [...TRICKS.left] : [...TRICKS.right])
-        : vy > 8 ? ['backflip', 'layout', 'double', 'flip', 'gainer', 'full_out', 'eagle', 'webster', 'arabian', 'cannonball', 'lotus']
-          : vy < -22 ? ['swan', 'layout', 'star', 'screw', 'scorpion', 'eagle', 'butterfly']
-            : flat > 28 ? ['barrel_l', 'barrel_r', 'corkscrew_l', 'corkscrew_r', 'torpedo', 'rodeo', 'flare', 'butterfly', 'grab', 'kickout']
+        : vy > 8 ? ['backflip', 'double', 'flip', 'gainer', 'full_out', 'eagle', 'webster', 'arabian', 'cannonball', 'lotus', 'straddle', 'knee_grab', 'heron', 'split_flip', 'pir_attitude', 'pir_close']
+          : vy < -22 ? ['swan', 'star', 'screw', 'scorpion', 'eagle', 'butterfly', 'pir_layback', 'pir_camel', 'stag_l', 'stag_r']
+            : flat > 28 ? ['coil_l', 'coil_r', 'corkscrew_l', 'corkscrew_r', 'reach_flip', 'rodeo', 'flare', 'butterfly', 'grab', 'kickout', 'axel_l', 'axel_r', 'stag_l', 'stag_r', 'hurdle_twist']
               : [...TRICKS.none, ...TRICKS.forward, ...TRICKS.back];
     let name = this.tricks.pick(list);
     if (!this.room(this.model.duration(name) + 0.1)) {
@@ -765,7 +799,7 @@ export class PlayerController {
       if (this.action.t >= this.action.dur) {
         const done = this.action.name;
         this.action = null;
-        if (isTrick(done) && (this.mode === 'air' || this.mode === 'swing')) this.trickFinished();
+        if (isTrick(done) && !this.quiet && (this.mode === 'air' || this.mode === 'swing')) this.trickFinished();
       }
     }
     if (this.frozen) { this.animate(dt); return; }
@@ -788,7 +822,10 @@ export class PlayerController {
       this.retry -= dt;
       // a press is answered at once; a held line lets the rise and the trick play out first
       const a = this.action;
-      const showing = !!a && isTrick(a.name) && a.t / a.dur < 0.7 && this.vel.y > -14 && this.clearance(0.6) > 14;
+      // (after letting go the rise lasts long enough for a turn, whether or not
+      // one is being turned: what he does of his own never changes his course)
+      const called = !!a && !this.selfTrick && isTrick(a.name) && a.t / a.dur < 0.7;
+      const showing = (called || this.sinceRelease < 0.8) && this.vel.y > -14 && this.clearance(0.6) > 14;
       const due = this.mode !== 'air' || this.airTime > 1.4 || (!showing && this.vel.y < 7) || (this.vel.y < 4 && this.clearance(0.6) < 12);
       if (this.retry <= 0 && (this.fresh || due)) {
         this.retry = 0.07;
@@ -1221,7 +1258,8 @@ export class PlayerController {
    */
   private fallIntoDive() {
     const vy = this.vel.y, held = this.input.held('dive');
-    const busy = !!this.action && (this.action.lock || isTrick(this.action.name));
+    // (a turn of his own gives way at once to a dive that is asked for)
+    const busy = !!this.action && (this.action.lock || (isTrick(this.action.name) && !(held && this.selfTrick)));
     if (!this.diving) {
       if (busy || this.airTime < 0.2) return;
       if ((vy < -17 && this.clearance(0.8) > 20) || (held && vy < -6 && this.clearance(0.8) > 9)) {
@@ -1239,7 +1277,8 @@ export class PlayerController {
   private touchDown(fall: number, hspeed: number) {
     this.webbed = false;
     const a = this.action;
-    const botched = !!a && isTrick(a.name) && a.t / a.dur < 0.72;
+    // (only a trick he called for can be botched: one he turned by himself never costs him)
+    const botched = !!a && !this.selfTrick && isTrick(a.name) && a.t / a.dur < 0.72;
     this.mode = 'ground';
     this.vel.y = 0;
     this.action = null;
@@ -1379,6 +1418,7 @@ export class PlayerController {
       || (this.swingAge > 0.6 && hang < 0.2) || this.swingAge > 3.4
       || (this.swingAge > 1.4 && this.vel.lengthSq() < 64);
     if (spent || rope.y < -3) { this.release(true, true); this.retry = 0.2; }
+    else this.catchTrick(a);
   }
 
   /**
@@ -2105,7 +2145,9 @@ export class PlayerController {
     // the second hand takes hold below the first as soon as the line has bitten
     const gripping = onLine && !(this.action && (this.action.lock || isTrick(this.action.name)));
     const flourish = this.oneHanded * ramp(this.arc, 0.35, 0.8);
-    this.grip2 += ((gripping ? ramp(this.swingAge, 0.14, 0.3) * (1 - flourish) : 0) - this.grip2) * damp(gripping ? 14 : 18, dt);
+    // (coming back to the line after a turn on it, the free arm has a long way to
+    // travel, and takes it more gently than just after the catch)
+    this.grip2 += ((gripping ? ramp(this.swingAge, 0.14, 0.3) * (1 - flourish) : 0) - this.grip2) * damp(gripping ? (this.swingAge > 0.7 ? 9 : 14) : 18, dt);
 
     // the next hand comes up, ready for the shot (not in a dive: there the arms stay back until it goes)
     const ready = this.mode === 'air' && this.tetherWanted && !this.diving && !this.input.held('dive') && this.vel.y > -12 && this.vel.y < 9 && this.sinceRelease > 0.18 && !(this.action && (this.action.lock || isTrick(this.action.name)));

@@ -42,10 +42,12 @@ await page.evaluate(() => {
     run(n, each) { for (let i = 0; i < n; i++) { g.step(1 / 60); if (each && each(i) === false) break; } },
     /** a tall flat facade with clear air in front of it */
     wall() {
-      const boxes = g.world.city.sectors.flatMap((s) => s.boxes);
+      const boxes = g.world.boxesNear(0, 0, 700);
       for (const b of boxes) {
         const x = b.x - b.w / 2, at = new V(x - 9, 14, b.z);
-        if (b.w < 6 || b.d < 10) continue;
+        if (b.w < 6 || b.d < 10 || b.h < 30) continue;
+        g.world.solidify(at, undefined, undefined, undefined, true);
+        g.physics.step();
         const hit = g.physics.raycast(at, new V(1, 0, 0), 14);
         if (!hit || Math.abs(hit.distance - 9) > 1 || Math.abs(hit.normal.x) < 0.9) continue;
         if (g.physics.raycast(hit.point.clone().add(new V(-0.5, 14, 0)), new V(1, 0, 0), 2) === null) continue;
@@ -150,7 +152,7 @@ const drop = await page.evaluate(() => {
 check('letting go of Shift keeps hold, Space jumps off', drop.mode === 'air', JSON.stringify(drop));
 
 // one turn for each flight: after a release, after a launch, and never a string of them
-const TRICK_NAMES = 'twist|screw|spin|star|scissor|butterfly|grab|lotus|scorpion|flare|windmill|flip|pike|double|swan|webster|arabian|cannonball|backflip|layout|jackknife|gainer|full_out|eagle|kickout|torpedo|rodeo|barrel_[lr]|cartwheel_[lr]|corkscrew_[lr]|wallflip|wallspin|snap_\\w+|line_(spin|flip|scissor|fan|whirl|overhead|cork)';
+const TRICK_NAMES = 'twist|screw|spin|star|scissor|butterfly|grab|lotus|scorpion|flare|windmill|flip|pike|double|swan|webster|arabian|cannonball|backflip|layout|jackknife|gainer|full_out|eagle|kickout|rodeo|pir_\\w+|axel_[lr]|straddle|stag_[lr]|coil_[lr]|split_flip|knee_grab|heron|reach_flip|hurdle_twist|corkscrew_[lr]|wallflip|wallspin|snap_\\w+|line_(spin|flip|scissor|fan|whirl|overhead|cork|stag|pretzel|heron|knees)';
 const flights = await page.evaluate((names) => {
   const g = window.__game, T = window.T, p = g.player, TRICK = new RegExp(`^(${names})$`);
   // open ground in the square (the story itself starts on a roof above it)

@@ -35,7 +35,22 @@ const SKY_FRAGMENT = `
     vec4 w = districtW(cameraPosition.xz + d.xz * 420.0);
     // the washes of the sky are not quite level: broad strokes drag through them
     float stroke = (fbm(vec2(atan(d.z, d.x) * 2.6, d.y * 17.0)) - 0.5) * (1.0 - PHOTO);
-    vec3 col = skyGradient(normalize(d + vec3(0.0, stroke * 0.07, 0.0)), cameraPosition.xz);
+    vec3 col = skyGradient(normalize(d + vec3(0.0, stroke * (0.07 + 0.09 * PAINTED), 0.0)), cameraPosition.xz);
+    if (PAINTED > 0.0) {
+      // flat patches of paint, and here and there a thin stroke dragged across them
+      vec2 sky_ = vec2(atan(d.z, d.x) * 5.0, d.y * 17.0);
+      float patch_ = fbm(sky_ * vec2(1.0, 1.6) + fbm(sky_ * 2.0) * 1.3);
+      col *= 1.0 + (smoothstep(0.4, 0.45, patch_) + smoothstep(0.56, 0.61, patch_) - 1.0) * 0.07 * PAINTED;
+      vec2 cell_ = vec2(atan(d.z, d.x) * 7.0, d.y * 16.0), id_ = floor(cell_), at_ = fract(cell_) - 0.5;
+      float pick_ = nightHash(id_ + 31.0);
+      if (pick_ > 0.93) {
+        float slant = (nightHash(id_ + 7.0) - 0.5) * 1.3;
+        float off_ = abs(at_.y - at_.x * slant) / max(fwidth(cell_.y), 1e-4);
+        float along_ = 1.0 - smoothstep(0.18, 0.42, abs(at_.x));
+        col = mix(col, mix(vec3(1.0, 0.86, 0.9), vec3(0.16, 0.1, 0.34), step(0.965, pick_)),
+          (1.0 - smoothstep(0.5, 1.3, off_)) * along_ * 0.5 * PAINTED * (1.0 - smoothstep(0.55, 0.9, NIGHT)) * step(0.02, d.y) * step(d.y, 0.55));
+      }
+    }
     vec3 sun = SUNDIR;
     float md = max(dot(d, sun), 0.0), t = duskward(d);
     // stars, fewer near the glow of the streets

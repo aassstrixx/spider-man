@@ -1,6 +1,7 @@
 // node looks.mjs plan.json
 // plan = { url, quality, size: [w,h], out, shots: [{ file, view, cond, style, set }] }
-// view = name in VIEWS, "hero", or [x,y,z, tx,ty,tz]; set = overrides of the look's switches
+// view = name in VIEWS, "hero", "fly" (played: off the start roof and into a swing, the game's
+// own camera), or [x,y,z, tx,ty,tz]; set = overrides of the look's switches
 import { createRequire } from 'node:module';
 import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
 const require = createRequire(import.meta.url);
@@ -36,16 +37,37 @@ const stats = existsSync(statsFile) ? JSON.parse(readFileSync(statsFile)) : {};
 for (const shot of plan.shots) {
   t0 = Date.now();
   const [time, weather] = shot.cond.split('/');
-  await page.evaluate(async ({ time, weather, style, set }) => {
+  await page.evaluate(async ({ time, weather, style, set, hour }) => {
     const g = window.__game;
     g.settings.set('comic', style);
     if (set) { const { look, publishLook } = await import('/src/render/look.ts'); Object.assign(look, set); publishLook(); g.applyLook(); }
     g.sky.setTime(time); g.sky.setWeather(weather);
     for (let i = 0; i < 20; i++) g.sky.advance(0.25);
-  }, { time, weather, style: shot.style, set: shot.set });
-  const view = typeof shot.view === 'string' && shot.view !== 'hero' ? VIEWS[shot.view] : shot.view;
+    if (hour !== undefined) { g.sky.hour = hour; g.sky.apply(); }
+  }, { time, weather, style: shot.style, set: shot.set, hour: shot.hour });
+  const view = typeof shot.view === 'string' && !['hero', 'fly'].includes(shot.view) ? VIEWS[shot.view] : shot.view;
   // hold: the very same frame again (traffic, people and camera untouched), only the look changes
   if (shot.hold) await page.evaluate(() => { const g = window.__game, c = g.camera.camera; g.env.update(window.__focus, c.position); if (g.post.mirrors) g.post.mirrors.haveProbe = false; g.render(); });
+  else if (view === 'fly') await page.evaluate(({ frames }) => {
+    const g = window.__game, p = g.player, V = p.pos.constructor;
+    p.teleport(new V(...window.__start.toArray()), 0);
+    g.camera.snap(p);
+    g.world.prewarm(p.pos);
+    const run = (n, keys) => {
+      for (const k of keys) g.input.simulate(k, true);
+      for (let i = 0; i < n; i++) g.step(1 / 60);
+      for (const k of keys) g.input.simulate(k, false);
+    };
+    run(72, ['KeyW', 'ShiftLeft']);
+    for (let i = 0; i < 2; i++) { run(54, ['KeyW', 'Mouse0']); run(15, ['KeyW']); }
+    run(frames, ['KeyW', 'Mouse0']);
+    window.__focus = p.pos.clone();
+    g.env.update(p.pos, g.camera.camera.position);
+    g.post.uniforms.uStreak.value = 0;
+    g.post.uniforms.uDanger.value = 0;
+    if (g.post.mirrors) g.post.mirrors.haveProbe = false;
+    g.render();
+  }, { frames: shot.frames ?? 34 });
   else await page.evaluate(({ view, hero }) => {
     const g = window.__game, p = g.player, V = p.pos.constructor, cam = g.camera.camera;
     let at, to, fov = 62;
