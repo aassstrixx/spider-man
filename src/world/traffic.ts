@@ -1,6 +1,7 @@
 // Road traffic on the real street network: cars keep their lanes and their
 // distance, obey one-way streets and the lights, turn at junctions, pull up at
 // bus stops and wait (hooting) for whoever stands in the road.
+import { parkHeight } from './city/park';
 import { Color, Matrix4, Quaternion, Vector3 } from 'three';
 import { rng, clamp } from '../core/math';
 import type { Grapple } from '../traversal/Grapple';
@@ -43,6 +44,8 @@ export function roads(): Network {
   for (const chunk of data.chunks) {
     for (const street of chunk.streets) {
       if (street.kind !== Kind.Street || street.points.length < 2 || street.width < 6) continue;
+      // (the drives of the big park are closed to cars; its sunk crossroads are not)
+      if (street.points.some((p) => parkHeight(p[0], p[1]) > 0.3)) continue;
       const run = [0];
       for (let i = 1; i < street.points.length; i++) run.push(run[i - 1] + Math.hypot(street.points[i][0] - street.points[i - 1][0], street.points[i][1] - street.points[i - 1][1]));
       const length = run[run.length - 1];

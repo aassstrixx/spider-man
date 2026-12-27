@@ -36,6 +36,11 @@ export class Physics {
     if (yaw) desc.setRotation({ x: 0, y: Math.sin(yaw / 2), z: 0, w: Math.cos(yaw / 2) });
     return this.world.createCollider(desc);
   }
+  /** uneven ground: a static shell of triangles */
+  addTrimesh(vertices: Float32Array, indices: Uint32Array) {
+    return this.world.createCollider(RAPIER.ColliderDesc.trimesh(vertices, indices));
+  }
+
   /** a convex solid from its corners, given in world space */
   addHull(points: Float32Array) {
     const desc = RAPIER.ColliderDesc.convexHull(points);

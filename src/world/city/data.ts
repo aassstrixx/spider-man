@@ -51,6 +51,8 @@ export interface CityData {
   square: Layers;
   chunks: CityChunk[];
   chunk(i: number, j: number): CityChunk | undefined;
+  /** make sure a square exists, for what is put there besides the survey's buildings and streets */
+  ensure(i: number, j: number): void;
 }
 
 export let data: CityData;
@@ -85,7 +87,15 @@ export async function loadCity(): Promise<CityData> {
     map.set(key(i, j), chunk);
     return chunk;
   });
-  data = { index: head.index, park: head.park, square: head.square, chunks, chunk: (i, j) => map.get(key(i, j)) };
+  data = {
+    index: head.index, park: head.park, square: head.square, chunks, chunk: (i, j) => map.get(key(i, j)),
+    ensure: (i, j) => {
+      if (map.has(key(i, j))) return;
+      const chunk: CityChunk = { i, j, x: (i + 0.5) * CHUNK, z: (j + 0.5) * CHUNK, buildings: [], streets: [], trees: [], patches: [] };
+      map.set(key(i, j), chunk);
+      chunks.push(chunk);
+    },
+  };
   return data;
 }
 
