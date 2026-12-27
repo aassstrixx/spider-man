@@ -38,7 +38,7 @@ function canvasTexture(w: number, h: number, draw: (g: CanvasRenderingContext2D)
   draw(c.getContext('2d')!);
   const t = new CanvasTexture(c);
   t.colorSpace = SRGBColorSpace;
-  t.anisotropy = 4;
+  t.anisotropy = 8;
   return t;
 }
 

@@ -69,6 +69,7 @@ export class SpeedFX {
     }));
     this.air.frustumCulled = false;
     this.air.renderOrder = 3;
+    this.air.userData.noReflect = true;
     scene.add(this.air);
 
     const dustGeo = quad();
@@ -102,6 +103,7 @@ export class SpeedFX {
         }`,
     }));
     dust.frustumCulled = false;
+    dust.userData.noReflect = true;
     scene.add(dust);
   }
 

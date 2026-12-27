@@ -46,6 +46,7 @@ export class PerchMarker {
 
   constructor(scene: Scene) {
     this.sprite = new Sprite(new SpriteMaterial({ map: shards(), depthTest: false, depthWrite: false, transparent: true, sizeAttenuation: false }));
+    this.sprite.userData.noReflect = true;   // a mark for the player's eye, not a thing in the street
     this.sprite.renderOrder = 20;
     this.sprite.visible = false;
     scene.add(this.sprite);

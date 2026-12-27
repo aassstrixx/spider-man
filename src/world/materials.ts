@@ -2,6 +2,7 @@ import { Color, DataTexture, DoubleSide, FrontSide, LinearFilter, MeshToonMateri
 import './atmosphere';
 import { GLSL_SKY } from './sky';
 import { GLSL_PALETTE } from './palette';
+import { useReflections } from '../render/reflections';
 import { GLSL_SHADE, shadeUniforms } from './sunShade';
 import { GLSL_SURFACES, surfaceUniforms } from './surfaces';
 
@@ -183,7 +184,7 @@ export function facadeMaterial(merged = false): MeshToonMaterial {
             if (FALL > 0.01 && seen > 0.01) ring = ripples(vWorld.xz, uTime) * seen * FALL;
             // the moon in a ripple must not flare into a ball of light
             glow += min(envCity(vec3(V.x + ring.x * 0.12, -V.y, V.z + ring.y * 0.12), vWorld.xz) * fres * puddle * (0.6 + 0.2 * uRain), vec3(0.32, 0.36, 0.52));
-            glow += vec3(0.05, 0.065, 0.11) * ring.z * puddle;
+            glow += vec3(0.05, 0.065, 0.11) * ring.z * puddle * (1.0 - 0.7 * PHOTO);   // (a bright crest reads as a printed ring)
             roof *= 1.0 - 0.6 * puddle;
           }
           roof = mix(roof, base * 0.14 + vec3(0.036, 0.034, 0.038), 1.0 - smoothstep(0.5, 0.6, edge));
@@ -342,11 +343,11 @@ export function facadeMaterial(merged = false): MeshToonMaterial {
           float fres = pow(1.0 - clamp(abs(dot(V, N)), 0.0, 1.0), 3.0);
           float mirror = curtainWall ? 0.32 + 0.68 * fres : 0.12 + 0.68 * fres;   // faint head on, bright at a glance
           vec3 tint = curtainWall ? mix(vec3(0.75), base * 2.0 + 0.2, 0.5) : vec3(0.85, 0.9, 1.0);
-          vec3 reflection = envCity(normalize(R), vWorld.xz) * tint * mirror;
+          vec3 reflection = glassMirror(envCity(normalize(R), vWorld.xz), vWorld, normalize(R)) * tint * mirror;
           vec3 pane = curtainWall ? base * 0.1 : vec3(0.012, 0.015, 0.03);
           // whole bays of glass catch the moon where they throw it towards the eye
           float gleam = pow(max(dot(normalize(R), SUNDIR), 0.0), 40.0) * gSun * (1.0 - OVERCAST);
-          reflection += mix(SUNCOL * 1.4, vec3(0.5, 0.62, 1.0), NIGHT) * gleam * (0.25 + 0.4 * h21(id.yx + seed)) * (curtainWall ? 1.0 : 0.5)
+          reflection += mix(SUNCOL * 1.4, vec3(0.5, 0.62, 1.0), NIGHT) * gleam * (0.25 + 0.4 * h21(id.yx + seed)) * (curtainWall ? 1.0 : 0.5) * (1.0 - 0.75 * PHOTO)
             * (1.0 - 0.8 * smoothstep(60.0, 340.0, distance(cameraPosition, vWorld)));
 
           vec2 wuv = clamp((f - win.xz) / max(win.yw - win.xz, vec2(0.001)), 0.0, 1.0);
@@ -368,9 +369,10 @@ export function facadeMaterial(merged = false): MeshToonMaterial {
             // drawn blinds in dark rooms
             pane += vec3(0.07, 0.045, 0.09) * step(0.55, blindR) * step(1.0 - (blindR - 0.55) * 1.8, wuv.y);
           }
-          float power = 0.6 + 0.55 * h21(id + 9.0);
+          // (in a photograph offices are not all equally bright)
+          float power = (0.6 + 0.55 * h21(id + 9.0)) * mix(1.0, 0.3 + 0.75 * h21(id.yx + seed * 3.0), PHOTO);
           // by daylight a lit room hardly shows behind the sky in the glass
-          float dayLit = mix(0.14, 1.0, NIGHT);
+          float dayLit = mix(0.035, 1.0, mix(NIGHT, smoothstep(0.3, 1.0, NIGHT), PHOTO));
           vec3 paneGlow = mix(reflection, room * power * dayLit + reflection * mix(0.9, 0.15, NIGHT), lit);
           if (lit < 0.5) {
             // a few televisions flicker in the dark
@@ -432,7 +434,7 @@ export function facadeMaterial(merged = false): MeshToonMaterial {
             if (style == 15) cover *= step(mod(id.x, 4.0), 2.5);
             float blur = smoothstep(0.16, 0.55, max(fw.x, fw.y));
             float share = mix(lit, chance, blur);
-            vec3 farGlow = mix(reflection * 0.95, lampCol * 0.9 * mix(0.12, 1.0, NIGHT) + reflection * 0.8 * (1.0 - NIGHT), share);
+            vec3 farGlow = mix(reflection * 0.95, lampCol * mix(0.9, 0.5, PHOTO) * mix(0.12, 1.0, mix(NIGHT, smoothstep(0.3, 1.0, NIGHT), PHOTO)) + reflection * 0.8 * (1.0 - NIGHT), share);
             vec3 farWall = wall * (1.0 + 0.16 * (step(0.12, fract(g.y)) - 0.88) * (1.0 - blur));
             // (the standing piers between bays, box filtered, and the crown and base of the block)
             float pilaster = pulse(g.x / 3.0, 0.0, 0.11, fw.x / 3.0 + 1e-3);
@@ -507,12 +509,15 @@ export function facadeMaterial(merged = false): MeshToonMaterial {
             float reach = 0.8 * exp(-h / 5.5) * scallop + 0.14 * exp(-h / 28.0);
             glow += vec3(1.0, 0.8, 0.55) * (col * 0.85 + 0.012) * reach * (1.0 - glass * 0.7) * NIGHT;
           }
-          col *= mix(0.7, 1.0, clamp(wy / 10.0, 0.0, 1.0));
+          col *= mix(mix(0.7, 0.86, PHOTO), 1.0, clamp(wy / 10.0, 0.0, 1.0));
           col *= 1.0 - 0.16 * smoothstep(vSize.y - 2.6, vSize.y - 0.4, h);
           // the street lamps light the lower storeys
           glow += streetColor(dw) * col * 0.42 * exp(-max(wy - 3.0, 0.0) / 9.0) * (1.0 - glass) * NIGHT;
           diffuseColor.rgb = col;
+          // glass takes a sharp glint of the sun, stone and brick do not
+          gRough = mix(clamp(relief.z + 0.1, 0.4, 0.95), 0.12, glass * (1.0 - frames));
         }
+        gEnv = 0.0;   // windows and puddles here bring their own reflections
         totalEmissiveRadiance += glow;
       }`);
   };
@@ -521,6 +526,7 @@ export function facadeMaterial(merged = false): MeshToonMaterial {
     build.call(m, s, r);
     // test just outside the wall so a building does not shade its own sunny face
     shaded(s, 'vWorld + vec3(vN.x, 0.0, vN.z) * 3.0 + vec3(0.0, vN.y * 1.8, 0.0)');
+    useReflections(s);
   };
   m.customProgramCacheKey = () => (merged ? 'facade-merged' : 'facade');
   return m;
@@ -683,6 +689,7 @@ export function cityGroundMaterial(layer: number): MeshToonMaterial {
         if (stuff >= 0) {
           vec3 lie = surfRelief(stuff, st, span);
           if (kind == 7) lie.xy = lie.yx;
+          gRough = clamp(lie.z + 0.1, 0.45, 0.95);
           vec3 lean = kind == 6 ? vec3(0.0) : vec3(lie.x, 0.0, lie.y);
           normal = normalize(normal + (viewMatrix * vec4(lean, 0.0)).xyz * (1.0 - puddle) * (1.0 - smoothstep(20.0, 60.0, reach)));
         }
@@ -700,16 +707,19 @@ export function cityGroundMaterial(layer: number): MeshToonMaterial {
           n = normalize(n + vec3(ring.x, 0.0, ring.y) * 0.3);
           vec3 R = reflect(V, n);
           float fres = 0.04 + 0.96 * pow(1.0 - clamp(-V.y, 0.0, 1.0), 4.0);
-          glow += envCity(R, p) * fres * wet * (0.02 + 0.5 * puddle + 0.14 * uRain) * (1.0 - SNOW * 0.9);
-          glow += vec3(0.05, 0.065, 0.11) * ring.z * puddle;
+          glow += groundMirror(envCity(R, p), vW, V, R, fres, puddle, wet, wet * (0.02 + 0.5 * puddle + 0.14 * uRain)) * (1.0 - SNOW * 0.9) * WETLOOK;
+          glow += vec3(0.05, 0.065, 0.11) * ring.z * puddle * (1.0 - 0.7 * PHOTO);   // (a bright crest reads as a printed ring)
         }
         vec3 lampTint = mix(vec3(1.0, 0.74, 0.46), streetColor(dw), 0.2);
         glow += lampTint * (col * 1.5 + 0.02 + 0.05 * uRain) * lampPool * uNight;
         // the general spill of the street's light on the ground at night
         glow += streetColor(dw) * col * 0.16 * NIGHT;
+        gRough = mix(gRough, 0.2, max(puddle, uRain * wet * 0.5) * WETLOOK);
+        gEnv = 0.0;   // the wet film's reflections are drawn above
         totalEmissiveRadiance += glow;
       }`);
     shaded(s, 'vW + vec3(0.0, 0.4, 0.0)');
+    useReflections(s);
   };
   m.customProgramCacheKey = () => 'cityground';
   return m;
@@ -733,10 +743,10 @@ export function waterMaterial(riverHalf: number, halfZ: number, pitch: number): 
         float ringFade = FALL * (1.0 - smoothstep(20.0, 60.0, length(vW - cameraPosition)));
         if (ringFade > 0.01) ring = ripples(vW.xz * 0.7, uTime) * ringFade;
         vec3 R = reflect(V, normalize(n + vec3(ring.x, 0.0, ring.y) * 0.35));
-        totalEmissiveRadiance += vec3(0.04, 0.055, 0.1) * ring.z;
+        totalEmissiveRadiance += vec3(0.04, 0.055, 0.1) * ring.z * (1.0 - 0.7 * PHOTO);
         R.y = abs(R.y);
         vec4 dw = districtW(vW.xz);
-        vec3 refl = envCity(R, vW.xz);
+        vec3 refl = waterMirror(envCity(R, vW.xz), vW, V, R);
         // trace to the towers lining the banks so their windows run down the water
         float side = sign(R.x);
         float t = (side * ${(riverHalf + 10.4).toFixed(1)} - vW.x) / (abs(R.x) < 0.02 ? 0.02 * side : R.x);
@@ -758,13 +768,19 @@ export function waterMaterial(riverHalf: number, halfZ: number, pitch: number): 
           // the promenade lamps along the quay
           refl = mix(refl, streetColor(bank) * 0.65, (1.0 - smoothstep(1.0, 5.0, y)) * (0.3 + 0.7 * pow(abs(cos(z * 0.2417)), 8.0)) * NIGHT);
         }
-        float fres = 0.3 + 0.7 * pow(1.0 - clamp(-V.y, 0.0, 1.0), 3.0);
+        float fres = mix(0.3 + 0.7 * pow(1.0 - clamp(-V.y, 0.0, 1.0), 3.0), 0.08 + 0.92 * pow(1.0 - clamp(-V.y, 0.0, 1.0), 4.0), PHOTO);
         totalEmissiveRadiance += refl * fres;
+        if (PHOTO > 0.5) {
+          // deep, silty river water, and the sun broken up by the chop
+          diffuseColor.rgb = vec3(0.012, 0.022, 0.022);
+          normal = normalize((viewMatrix * vec4(n, 0.0)).xyz);
+          gRough = 0.2; gEnv = 0.0;
+        }
         // the moon's broken road across the water
         float crest = smoothstep(0.7, 0.86, n3) * smoothstep(0.4, 0.75, n2) * fade;
         float toMoon = max(dot(R, SUNDIR), 0.0);
         totalEmissiveRadiance += mix(SUNCOL, vec3(0.45, 0.58, 1.0), NIGHT) * (pow(toMoon, 24.0) * 0.12 + pow(toMoon, 90.0) * smoothstep(0.55, 0.8, n3) * 1.4) * gSun * (1.0 - OVERCAST);
-        totalEmissiveRadiance += vec3(0.3, 0.38, 0.6) * crest * 0.05;
+        totalEmissiveRadiance += vec3(0.3, 0.38, 0.6) * crest * 0.05 * (1.0 - PHOTO);
         // far out, the low sun or the moon scatters into a road of hard flecks
         vec2 sa = normalize(SUNDIR.xz + 1e-4);
         vec2 flat_ = vW.xz - cameraPosition.xz;
@@ -782,6 +798,7 @@ export function waterMaterial(riverHalf: number, halfZ: number, pitch: number): 
   m.onBeforeCompile = (s, r) => {
     build.call(m, s, r);
     shaded(s, 'vW + vec3(0.0, 0.3, 0.0)');
+    useReflections(s);
   };
   m.customProgramCacheKey = () => 'water';
   return m;
@@ -828,7 +845,11 @@ export function partMaterial(foliage = false): MeshToonMaterial {
     Object.assign(s.uniforms, worldUniforms, surfaceUniforms);
     s.fragmentShader = GLSL_SKY + GLSL_SURFACES + `uniform float uRain; varying vec2 vLeaf; varying float vCrown; varying vec3 vAcross; varying vec3 vUp; varying float vGloss; varying float vBark; varying vec3 vGlow; varying vec3 vPart; varying vec3 vOwn; varying vec3 vOwnN;
     ` + s.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-      totalEmissiveRadiance += diffuseColor.rgb * 0.2 * vBark;
+      totalEmissiveRadiance += diffuseColor.rgb * mix(0.2, 0.02, PHOTO) * vBark;
+      // vehicle paint is glossy, its glass and polished metal nearly a mirror, the rest dull
+      gRough = vGloss > 1.5 ? 0.07 : vGloss > 0.5 ? 0.24 : mix(0.82, 0.5, FALL);
+      gF0 = vec3(vGloss > 1.5 ? 0.09 : vGloss > 0.5 ? 0.055 : 0.04);
+      gCel = vBark > 0.5 || vCrown > 0.5 ? 0.0 : 1.0;
       {
         if (dot(vGlow, vGlow) < 0.0001) {
           // the grain of what it is made of, and grime towards the foot
@@ -861,13 +882,16 @@ export function partMaterial(foliage = false): MeshToonMaterial {
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.62, 0.68, 0.8), SNOW * smoothstep(0.55, 0.85, upward) * step(length(vGlow), 0.01) * (1.0 - 0.55 * vCrown));
         #ifdef USE_FOG
           float rim = pow(1.0 - clamp(abs(dot(normal, normalize(vViewPosition))), 0.0, 1.0), 3.0);
-          totalEmissiveRadiance += diffuseColor.rgb * streetColor(districtW(vFogWorld.xz)) * 0.55 * exp(-max(vPart.y, 0.0) / 5.0) * NIGHT;
+          // (in a photograph lamp light falls from above, no brighter on a figure than on the ground at its feet)
+          float lampward = mix(0.55, 0.1 + 0.16 * max(dot(normal, normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz)), 0.0), PHOTO);
+          totalEmissiveRadiance += diffuseColor.rgb * streetColor(districtW(vFogWorld.xz)) * lampward * exp(-max(vPart.y, 0.0) / 5.0) * NIGHT;
           // wet paint, metal and cloth shine along their edges and where they face the sky
           float sky = max(dot(normal, normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz)), 0.0);
-          totalEmissiveRadiance += vec3(0.028, 0.042, 0.085) * rim * (1.0 + 1.6 * uRain) * NIGHT;
-          totalEmissiveRadiance += vec3(0.02, 0.028, 0.05) * pow(sky, 3.0) * uRain;
+          totalEmissiveRadiance += vec3(0.028, 0.042, 0.085) * rim * (1.0 + 1.6 * uRain) * NIGHT * (1.0 - PHOTO);
+          totalEmissiveRadiance += vec3(0.02, 0.028, 0.05) * pow(sky, 3.0) * uRain * (1.0 - PHOTO);
           // paint and glass hold the sky and the city in them, and flash where they throw the sun
-          if (vGloss > 0.5) {
+          // (the drawn page only: a photograph gets all this from its own lights)
+          if (vGloss > 0.5 && PHOTO < 0.5) {
             vec3 Vw = normalize(vPart - cameraPosition);
             vec3 Nw = inverseTransformDirection(normal, viewMatrix);
             vec3 Rw = reflect(Vw, Nw);

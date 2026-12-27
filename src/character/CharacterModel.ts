@@ -6,6 +6,7 @@ import {
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { toonGradient } from '../fx/toon';
+import { heroAfter, heroPhoto, PHOTO_SURFACES } from '../render/heroPhoto';
 import heroUrl from '../assets/models/hero.glb?url';
 import echoUrl from '../assets/models/echo.glb?url';
 import gruntUrl from '../assets/models/grunt.glb?url';
@@ -211,7 +212,8 @@ const SHADING: Record<Exclude<Surface, 'glow'>, string> = {
     ${GLOSS}
     // far from the camera the rim widens and brightens, or he would sink into dark walls
     float far = smoothstep(5.0, 14.0, length(vViewPosition));
-    painted += smoothstep(0.62 - 0.14 * far, 0.95, 1.0 - nv) * uRim * (0.1 + 0.22 * far);
+    // (the style can switch this edge of light off, see render/look.ts)
+    painted += smoothstep(0.62 - 0.14 * far, 0.95, 1.0 - nv) * uRim * (0.1 + 0.22 * far) * (PHOTO > 0.5 ? RIMLIGHT : 1.0);
     // rain: thin runs creeping down the latex and beads that catch the light
     float run = paintNoise(vec3(vRest.x * 70.0, vRest.y * 11.0 + uTime * 0.7, vRest.z * 70.0));
     float bead = paintNoise(vRest * 130.0 + vec3(0.0, uTime * 0.25, 0.0));
@@ -286,8 +288,10 @@ export class Character {
         Object.assign(s.uniforms, this.uniforms, { uView: view, uDots: comic.dots, uSoak: soak, uFilm: comic.film, uSuit: { value: this.kind === 'hero' ? 1 : 0 } });
         s.vertexShader = 'varying vec3 vRest;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvRest = position;');
         s.fragmentShader = 'uniform vec3 uRim; uniform float uCamo; uniform float uTime; uniform float uFlash; uniform vec2 uView; uniform float uDots; uniform float uSoak; uniform float uFilm; uniform float uSuit; varying vec3 vRest;\n' + NOISE + CLOTH +
-          s.fragmentShader.replace('#include <opaque_fragment>', `
-            ${surface === 'glow' ? '' : `{${SHADING[surface]}}`}
+          s.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+            ${heroPhoto(surface)}`).replace('#include <opaque_fragment>', `
+            ${surface === 'glow' ? '' : PHOTO_SURFACES.has(surface) ? `if (PHOTO < 0.5) {${SHADING[surface]}}` : `{${SHADING[surface]}}`}
+            ${heroAfter(surface)}
             outgoingLight = mix(outgoingLight, vec3(1.0, 0.96, 0.85), uFlash);
             if (uCamo > 0.001) {
               float band = sin(vRest.y * 70.0 - uTime * 7.0 + sin(vRest.x * 30.0 + uTime * 2.0) * 2.0);

@@ -12,6 +12,8 @@ import { placeName } from '../world/layout';
 import { prepareLandmarks } from '../world/city/landmarks';
 import { loadCity } from '../world/city/data';
 import { Character, loadCharacters, comic } from '../character/CharacterModel';
+import { look, publishLook, setStyle } from '../render/look';
+import { Resolution } from '../render/resolution';
 import { PlayerController } from '../character/PlayerController';
 import { CameraController } from '../camera/CameraController';
 import { CombatSystem } from '../combat/CombatSystem';
@@ -57,6 +59,8 @@ export class Game {
   private hadLock = false;
   /** automated tests drive the simulation themselves */
   manual = false;
+  /** how many pixels the picture is drawn with */
+  private sharpness = new Resolution();
   fps = 60;
 
   constructor(private canvas: HTMLCanvasElement) {
@@ -162,12 +166,19 @@ export class Game {
     const s = this.settings.data;
     this.audio.setVolumes(s.sfx, s.music);
     this.applyQuality(s.quality);
-    const print = s.comic === 'off' ? 0 : s.comic === 'light' ? 0.55 : 1;
-    this.post.uniforms.uComic.value = print;
-    // no drawn outlines or printed dots on characters either
+    setStyle(s.comic);
+    this.applyLook();
+  }
+
+  /** hand the switches of the look to whatever draws outside the post pass */
+  applyLook() {
+    publishLook();
+    const { ink, halftone, cel, offset } = look;
+    this.post.uniforms.uComic.value = Math.max(ink, halftone, cel, offset);
+    // the figures carry no outline of their own; skin and hair keep the printed dots
     comic.ink.value = 0;
-    comic.dots.value = 0;
-    comic.film.value = print;
+    comic.dots.value = halftone * 0.6;
+    comic.film.value = offset;
   }
 
   private quality: Quality | null = null;
@@ -185,7 +196,7 @@ export class Game {
 
   private resize() {
     const q = this.settings.data.quality;
-    const ratio = Math.min(devicePixelRatio, q === 'high' ? 2 : q === 'medium' ? 1.25 : 1) * (q === 'low' ? 0.75 : 1);
+    const ratio = this.sharpness.ratio(q, devicePixelRatio, innerWidth, innerHeight);
     this.renderer.setPixelRatio(ratio);
     this.renderer.setSize(innerWidth, innerHeight);
     this.camera.camera.aspect = innerWidth / innerHeight;
@@ -394,7 +405,7 @@ export class Game {
   private edgeClock = 0;
 
   private jolt(amount: number) {
-    if (this.settings.data.comic !== 'off') this.post.uniforms.uJolt.value = amount;
+    if (look.offset > 0) this.post.uniforms.uJolt.value = amount;
   }
 
   /** how far to the right of the view a point lies, -1..1 */
@@ -429,6 +440,7 @@ export class Game {
     this.last = now;
     this.fps += (1 / Math.max(dt, 1e-3) - this.fps) * 0.05;
     if (this.state === 'playing') {
+      if (this.sharpness.watch(dt)) this.resize();
       // Each frame lives through the whole of its own time, in steps of a sixtieth at most, so motion
       // is as smooth as the screen is fast and never shows a frame with nothing moved, or two moves in one.
       // (capped: a machine too slow to keep up slows down instead)

@@ -48,19 +48,19 @@ const dawn: Look = {
 };
 const morning: Look = {
   top: '#2456b8', mid: '#5c94e0', low: '#f6c0a4', after: '#ffc486', haze: '#aab4da', horizon: '#ffd0ac', wash: 0.75,
-  sun: '#ffd4a4', sunI: 2.3, fill: '#8a98e0', fillI: 0.6, hemiSky: '#b0c4ff', hemiGround: '#c89478', hemiI: 1.45,
+  sun: '#ffd4a4', sunI: 2.5, fill: '#98a0e0', fillI: 0.95, hemiSky: '#bccaff', hemiGround: '#d8a084', hemiI: 2.2,
   night: 0.14, dir: 0, disc: '#fff0c8', cloud: '#d8a8b8', cloudLit: '#fff0dc', grey: '#98a0b4', murk: '#d6ccc8',
   shade: [0.94, 0.98, 1.14], light: [1.08, 1.0, 0.9], sat: 1.22, bloom: 0.34,
 };
 const day: Look = {
   top: '#0c4cc4', mid: '#2e8ae8', low: '#9cdcf8', after: '#d8f4ff', haze: '#94bce8', horizon: '#cce8fa', wash: 0.82,
-  sun: '#fff0d8', sunI: 2.7, fill: '#98b0e8', fillI: 0.66, hemiSky: '#c0dcff', hemiGround: '#b89c84', hemiI: 1.5,
+  sun: '#fff0d8', sunI: 3.0, fill: '#a8b8e8', fillI: 1.3, hemiSky: '#cfe2ff', hemiGround: '#e0bc98', hemiI: 2.9,
   night: 0, dir: 1, disc: '#fffbe8', cloud: '#a8c4ea', cloudLit: '#ffffff', grey: '#a2acbc', murk: '#c6ced8',
-  shade: [0.9, 0.97, 1.16], light: [1.05, 1.0, 0.94], sat: 1.2, bloom: 0.22,
+  shade: [0.95, 0.98, 1.09], light: [1.05, 1.0, 0.94], sat: 1.2, bloom: 0.22,
 };
 const sunset: Look = {
   top: '#1e1668', mid: '#6626a0', low: '#ee4a6c', after: '#ffa030', haze: '#923a80', horizon: '#ff7c48', wash: 0.7,
-  sun: '#ff9448', sunI: 2.25, fill: '#6c4cc8', fillI: 0.6, hemiSky: '#8c70dc', hemiGround: '#d86a40', hemiI: 1.35,
+  sun: '#ff9448', sunI: 2.5, fill: '#7458c8', fillI: 0.78, hemiSky: '#9c80e0', hemiGround: '#e07a48', hemiI: 1.75,
   night: 0.55, dir: 2, disc: '#ffd27a', cloud: '#7a2c86', cloudLit: '#ff9a50', grey: '#5c4866', murk: '#a47c8c',
   shade: [0.95, 0.92, 1.2], light: [1.15, 0.99, 0.82], sat: 1.3, bloom: 0.58,
 };
@@ -73,6 +73,48 @@ const dusk: Look = {
 
 const TIMELINE: [number, Look][] = [
   [0, night], [4.6, night], [5.7, dawn], [7.4, morning], [9.8, day], [16.4, day], [18.4, sunset], [19.7, dusk], [21, night], [24, night],
+];
+
+// The same hours as a camera would see them: a plain sky, one hue of haze, warm
+// sun and cool shade, and the orange-grey glow of a city after dark.
+const clearNight: Look = {
+  top: '#070b17', mid: '#0d1426', low: '#1d2234', after: '#2c2224', haze: '#272833', horizon: '#4e403d', wash: 1,
+  sun: '#a9bcdc', sunI: 1.05, fill: '#666e94', fillI: 0.36, hemiSky: '#55668e', hemiGround: '#7e6048', hemiI: 1.9,
+  night: 1, dir: 3, disc: '#eef2ff', cloud: '#1a1d2a', cloudLit: '#3c363c', grey: '#20232c', murk: '#2e2e36',
+  shade: [1, 1, 1], light: [1, 1, 1], sat: 1, bloom: 0.62,
+};
+const clearDawn: Look = {
+  top: '#25395c', mid: '#4d678e', low: '#c49c90', after: '#f09a6c', haze: '#8d8690', horizon: '#d4a794', wash: 1,
+  sun: '#ffc39a', sunI: 2.0, fill: '#8090b4', fillI: 0.26, hemiSky: '#8c9cc4', hemiGround: '#80675c', hemiI: 1.6,
+  night: 0.65, dir: 0, disc: '#ffd8b8', cloud: '#5c5870', cloudLit: '#f2b4a0', grey: '#5c6070', murk: '#8c8a92',
+  shade: [1, 1, 1], light: [1, 1, 1], sat: 1, bloom: 0.45,
+};
+const clearMorning: Look = {
+  top: '#3566a6', mid: '#6b97c8', low: '#d6cdc0', after: '#ffd0a0', haze: '#b4bbc6', horizon: '#e2d2c0', wash: 1,
+  sun: '#ffddb4', sunI: 3.4, fill: '#a8bcdc', fillI: 0.3, hemiSky: '#bccee8', hemiGround: '#9a8470', hemiI: 2.3,
+  night: 0.12, dir: 0, disc: '#fff0d0', cloud: '#b8bcc8', cloudLit: '#fff2e2', grey: '#98a2ae', murk: '#c2c4c6',
+  shade: [1, 1, 1], light: [1, 1, 1], sat: 1, bloom: 0.26,
+};
+const clearDay: Look = {
+  top: '#2a62ab', mid: '#558ccc', low: '#a2c3e4', after: '#cadcec', haze: '#a4b9d0', horizon: '#c6d6e4', wash: 1,
+  sun: '#fff1de', sunI: 4.2, fill: '#bccce8', fillI: 0.32, hemiSky: '#d0daea', hemiGround: '#b0a08e', hemiI: 3.0,
+  night: 0, dir: 1, disc: '#fff8ea', cloud: '#b6c1d2', cloudLit: '#ffffff', grey: '#9ca6b2', murk: '#bcc2c8',
+  shade: [1, 1, 1], light: [1, 1, 1], sat: 1, bloom: 0.18,
+};
+const clearSunset: Look = {
+  top: '#2c4270', mid: '#5e6c98', low: '#d89a7c', after: '#f68c48', haze: '#a48a88', horizon: '#eaa474', wash: 1,
+  sun: '#ffa862', sunI: 3.6, fill: '#8494c4', fillI: 0.3, hemiSky: '#a0acd0', hemiGround: '#96745e', hemiI: 2.0,
+  night: 0.45, dir: 2, disc: '#ffd494', cloud: '#6e6480', cloudLit: '#ffb47c', grey: '#5e5a6a', murk: '#9c8a88',
+  shade: [1, 1, 1], light: [1, 1, 1], sat: 1, bloom: 0.36,
+};
+const clearDusk: Look = {
+  top: '#131f3e', mid: '#243457', low: '#57506a', after: '#b26a52', haze: '#3e3e52', horizon: '#7e605e', wash: 1,
+  sun: '#98a8d0', sunI: 1.0, fill: '#6872a0', fillI: 0.36, hemiSky: '#6272a2', hemiGround: '#765a46', hemiI: 1.8,
+  night: 0.9, dir: 3, disc: '#eef0ff', cloud: '#262c44', cloudLit: '#8c5c60', grey: '#2a2c3a', murk: '#40404e',
+  shade: [1, 1, 1], light: [1, 1, 1], sat: 1, bloom: 0.55,
+};
+const PHOTO_TIMELINE: [number, Look][] = [
+  [0, clearNight], [4.6, clearNight], [5.7, clearDawn], [7.4, clearMorning], [9.8, clearDay], [16.4, clearDay], [18.4, clearSunset], [19.7, clearDusk], [21, clearNight], [24, clearNight],
 ];
 
 /** what the weather adds: each 0..1 */
@@ -96,7 +138,7 @@ function saved(): Saved {
 }
 
 /** the size of the uniform array; the meaning of each slot is in `GLSL_SKY` */
-const SLOTS = 20;
+const SLOTS = 21;
 export const skyData = new Float32Array(SLOTS * 3);
 export const skyUniform = { value: skyData };
 
@@ -111,6 +153,11 @@ uniform vec3 uSky[${SLOTS}];
 #define FOGGY uSky[14].z
 #define SNOW uSky[15].x
 #define FALL uSky[15].y
+/* the switches of the look, see render/look.ts */
+#define PHOTO uSky[19].x
+#define CEL uSky[19].y
+#define WETLOOK uSky[19].z
+#define RIMLIGHT uSky[20].x
 #endif
 `;
 // every built-in material gets the array, so that the fog of all of them can read it
@@ -186,9 +233,11 @@ export const sky = {
   /** work out every colour for the hour and the weather and hand them to the shaders */
   apply() {
     const h = this.hour;
+    // (the photographic styles have skies of their own, see render/look.ts)
+    const hours = skyData[19 * 3] > 0.5 ? PHOTO_TIMELINE : TIMELINE;
     let i = 0;
-    while (i < TIMELINE.length - 2 && TIMELINE[i + 1][0] <= h) i++;
-    const [h0, a] = TIMELINE[i], [h1, b] = TIMELINE[i + 1];
+    while (i < hours.length - 2 && hours[i + 1][0] <= h) i++;
+    const [h0, a] = hours[i], [h1, b] = hours[i + 1];
     const raw = Math.min(1, Math.max(0, (h - h0) / Math.max(0.001, h1 - h0)));
     const t = raw * raw * (3 - 2 * raw);
     lookAt = [a, b, t];
