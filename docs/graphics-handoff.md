@@ -1,19 +1,25 @@
-# Graphics work: handoff (paused 2026-12-27)
+# Graphics work: handoff (2026-12-27)
 
 Branch `worktree-agent-ab6f2c43ed2eb97a1`. Nothing pushed, nothing merged into
-`claude/gifted-hypatia-honqv9`. It already contains the city checkpoint
-`7453fc1` (merged in `daf1bee`), which was the head of that branch at the pause.
+`claude/gifted-hypatia-honqv9`: the user has not yet agreed to include these
+graphics in the game. It contains main up to `c202435` (merged in `410e6e0`).
+`docs/wip/graphics-paused.patch` is main's backup of the earlier pause and is
+now out of date.
 
 ## State
 
-- `npx tsc --noEmit` passes on the last code commit (`708403c`).
-- The game loads. On `708403c` three of the six A views rendered and look
-  right (Times Square day and night, residential street).
-- Not checked on `708403c`: the river, the rain night and the hero close-up
-  (so the hero's new edge of light and soft steps have never been looked at).
-  The run was stopped before the harness printed its console errors.
-- `npm test` and `tests/e2e.mjs` have **never** been run on this branch.
-- Frame rate has never been measured (software rendering only).
+- `npx tsc --noEmit` passes.
+- Tests `line`, `smooth`, `dive`, `hookfaults`, `noassist`, `zip` pass.
+- `tests/e2e.mjs` fails the same two checks as main ("hero stands on a high
+  roof", "chase can be completed") and then crashes because the chase never
+  ended. With the story fights and the wall run (which reads a field the city no
+  longer has) left out, the later checks give the same results as main; one of
+  them, "chained swings travel far", fails on both. The fights themselves were
+  not exercised.
+- `vite build --mode single` builds, and the file opens from disk and starts
+  free play with no errors.
+- Frame rate has never been measured: rendering here is in software. The
+  resolution governor (`resolution.ts`) has never run in real time.
 
 ## What is done
 
@@ -27,90 +33,85 @@ mirrors for wet streets and water, a panorama for glass, quality levels
 | value | menu label | what it is |
 |---|---|---|
 | `light` | Мягкий | **A, comic + realism. The default.** |
-| `off` | Выключен | B, pure realism. Works; not to be polished further. |
+| `off` | Выключен | B, pure realism |
 | `full` | Полный | the old drawn comic look |
 
-Realism underneath A and B: physically based light on every toon material
-(`photoLight.ts`), natural skies per hour (`sky.ts`, `PHOTO_TIMELINE`), ACES
-tone curve, photographic hero surfaces (`heroPhoto.ts`), scanned materials from
-the city agent with their relief and roughness.
+Suggested labels (`src/ui/SettingsSheet.ts`, not edited): «Комикс»,
+«Комикс + реализм», «Реализм».
 
-Switches, numbered as they are to be shown to the user:
+Switches, numbered as on the sheet for the user:
 
-| # | switch | A | B |
-|---|---|---|---|
-| 1 | `ink` outlines | 0 | 0 |
-| 2 | `halftone` dots and hatching | 0 | 0 |
-| 3 | `cel` soft light steps (figures and objects only) | 0.6 | 0 |
-| 4 | `offset` colour plates out of register | 0 | 0 |
-| 5 | `bloom` | on | on |
-| 6 | `volumetric` | on | on |
-| 7 | `wet` reflections | on | on |
-| 8 | `grading` | on | on |
-| 9 | `colour` printed-story colour | 1 | 0 |
-| 10 | `rim` edge of light on figures | 1 | 0 |
+| # | switch | A | B | visible? |
+|---|---|---|---|---|
+| 1 | `ink` outlines | 0 | 0 | clearly |
+| 2 | `halftone` dots and hatching | 0 | 0 | up close |
+| 3 | `cel` soft light steps | 0.6 | 0 | barely |
+| 4 | `offset` colour plates out of register | 0 | 0 | barely |
+| 5 | `bloom` | on | on | clearly |
+| 6 | `volumetric` | on | on | clearly in fog |
+| 7 | `wet` reflections | on | on | clearly |
+| 8 | `grading` | on | on | moderately |
+| 9 | `colour` printed-story colour | 1 | 0 | moderately |
+| 10 | `rim` edge of light on figures | 1 | 0 | barely |
 
 `Settings.ts` has `rev: 2`: older saves lose their stored `comic` once, so they
 get the new default.
 
-## The user's latest requests
+## The hero
 
-1. **Look A, comic + realism, is the game's style.** Default is A. Not done:
-   finishing and judging all views; the menu labels are unchanged. Suggested
-   (`src/ui/SettingsSheet.ts`, not edited): «Комикс», «Комикс + реализм»,
-   «Реализм».
-2. **Remove ink outlines.** Off by default for the world and the characters
-   (no ink, halo or colour fringe meshes on screen); kept as switch 1. Not
-   done: looking at the river at sunset and the hero close-up, where the user
-   saw them.
-3. **Nothing that reads as pixels.** Halftone, hatching and print offset are off
-   by default; screen-wide cel banding is off in A and B; the 12-times-a-second
-   boil of the hero's ink line and smear strokes is gone. Not done: zoomed
-   crops to look for grain from occlusion, air light, shadow edges, the mirrors
-   (0.35 of screen on medium) and the knit on the suit. Asphalt grain, the
-   taxi's mottle and distant building models belong to the city agent.
-4. **Render sharp.** `resolution.ts`: starts at native pixels within a budget
-   (medium about 1440p, high 4K) and follows the frame time, never below the
-   window's own size except on low. 4x MSAA on medium, 2x on low, anisotropy 8,
-   shadow maps 2048 (medium) and 4096 (high). Not done: any test of the
-   governor (the harness drives frames by hand) or of the cost on a real GPU.
-5. **No stepped or low-frame-rate effect.** Done for the look. The pose holding
-   (`onTwos` in `CharacterModel.ts`) is still there, active only in `full`; the
-   hero agent owns it.
+Main's suit, anatomy, animation and latex shading are unchanged by day, apart
+from the sky and lights around them. After dark, in A and B, `heroAfter()` in
+`heroPhoto.ts` adds a dim fill and a broad edge of light to latex and emblem, or
+the black suit disappears into the roof. `heroPhoto()` replaces the painted
+shading of skin and hair with physical light in A and B.
 
-Still owed to the coordinator: the A renders of all six views, and the numbered
-on/off sheet of the elements.
+## Seen in the renders, not fixed
 
-## Seen in the renders, not yet fixed
-
-- At night in Times Square the man on the bench, the bench and passers-by look
-  strongly orange, as if lit from inside (lamp spill in `partMaterial` plus the
-  colour grade).
-- Lit office windows are still a very regular grid of white blocks.
-- Shaded day streets are a little dull.
-- The night tree bark leaning mauve (reported earlier) was not checked.
+- The hero is still darker at night than on main, and the roofs away from street
+  lamps are close to black.
+- The noon sky low over the roofs is pale, nearly white.
+- Sunset over the river turns the brick blocks a flat orange.
+- Lit office windows are still a regular grid of white blocks.
+- A thin light edge runs along parts of the latex (main's own gloss and rim).
+  The user has rejected outlines, so it is worth asking about.
 
 ## Edits in files other agents own (for merging)
 
-- `CharacterModel.ts`: import and call of `heroPhoto(surface)`; the cel shading
-  wrapped in `if (PHOTO < 0.5)`; halo and ink hidden when off; time removed from
-  the ink pen line and fringe strokes. `heroPhoto.ts` calls `suitCut()` and
-  `knit()` from there: if the suit work renames them, update it.
-- `materials.ts`: reflections hooks, photo branches, `gRough` / `gF0` / `gEnv` /
-  `gCel` per material (vehicle paint and glass follow the city agent's
-  `vGloss`).
+- `CharacterModel.ts`: import of `heroPhoto`, `heroAfter`, `PHOTO_SURFACES`;
+  `heroPhoto` injected at `emissivemap_fragment`; skin and hair shading wrapped
+  in `if (PHOTO < 0.5)`; `heroAfter` after the shading; main's latex rim
+  multiplied by the `rim` switch in A and B.
+- `materials.ts`: reflection hooks, photo branches, `gRough` / `gF0` / `gEnv` /
+  `gCel` per material; in A and B lamp light on people and props comes from above
+  and is much weaker (the cause of the orange glow at night); rain rings have a
+  fainter crest.
 - `Game.ts`: `applyLook()`, `Resolution`.
 - `Settings.ts`: default look and `rev`.
-- `surfaces.ts`, `textures.ts`: anisotropy 4 to 8.
-- `SpeedFX.ts`, `weather.ts`: `userData.noReflect`.
+- `textures.ts`: anisotropy 4 to 8.
+- `PerchMarker.ts`, `SpeedFX.ts`, `weather.ts`: `userData.noReflect`.
 
-## Cost at medium (960x540 harness)
+## Cost per frame (1280x720, Times Square, software renderer)
 
-Scene target 4x MSAA; mirrors two at 0.35 of screen plus a 384x192 panorama with
-96px probe faces; 12 full-screen passes (low 6, high 14). Square by day: 366
-draw calls, 3.0M triangles; by night 531 and 4.6M (mirror and probe frames);
-residential street 303 and 3.7M. These include the city checkpoint's people and
-trees.
+Averaged over six frames. Draw calls / triangles in millions / full-screen
+passes / render targets; "main" is `c202435`.
+
+| | main | this branch |
+|---|---|---|
+| low, day | 389 / 2.3 / 1 / 1 | 394 / 2.3 / 6 / 4 |
+| low, night rain | 398 / 2.3 / 1 / 1 | 405 / 2.3 / 6 / 4 |
+| medium, day | 525 / 3.5 / 6 / 6 | 596 / 4.0 / 12 / 11 |
+| medium, night rain | 535 / 3.6 / 6 / 6 | 766 / 5.8 / 12 / 12 |
+| high, day | 591 / 3.8 / 8 / 8 | 683 / 4.7 / 14 / 12 |
+| high, night rain | 593 / 3.9 / 8 / 8 | 891 / 6.5 / 14 / 14 |
+
+Scene target: low none to 2x MSAA; medium 2x to 4x; high 4x on both. Shadow map:
+medium 1024 to 2048, high 2048 to 4096.
+
+Memory of the whole headless browser (sum of process RSS, single-file build,
+one run each): peak during load 2.7 GB on main, 3.2 GB here (+0.5); settled at
+medium 2.2 to 2.5 GB, at high 2.4 to 2.8 GB. Software rendering keeps textures
+and targets in main memory, so on a real GPU part of this is video memory.
+Textures 20 to 28, programs 34 to 39 at medium.
 
 ## How to render and check
 
@@ -119,26 +120,20 @@ npm install
 npx tsc --noEmit
 node_modules/.bin/vite --config tools/gfx/vite.gfx.mjs --port 5401 --strictPort &
 export GFX_OUT=/tmp/gfx
-python3 tools/gfx/a.py  && node tools/gfx/looks.mjs $GFX_OUT/a.json    # six views of A
-python3 tools/gfx/ab.py && node tools/gfx/looks.mjs $GFX_OUT/ab.json && python3 tools/gfx/make_ab.py
+python3 tools/gfx/a.py  && node tools/gfx/looks.mjs $GFX_OUT/A.json      # seven views of A
+python3 tools/gfx/el.py && node tools/gfx/looks.mjs $GFX_OUT/el.json && python3 tools/gfx/el.py sheet
 ```
 
 - `looks.mjs` needs Playwright at `/opt/node-tools`. A shot with `hold: true`
   redraws the same frame with other switches.
-- `shots.mjs` renders the older fixed views; `probe.mjs` evaluates an
-  expression in the loaded game (port 5401).
-- `el.py` is out of date: it still compares 8 elements against B. It needs base
-  style `light`, rows 9 (`colour`) and 10 (`rim`), and a sheet script.
-- Six views take about 3 minutes. The scripts were moved here from a scratch
-  folder with their paths changed and have not been run from this place.
+- `a.py light main` with `GFX_URL` set to a server of another checkout renders
+  the same views there.
+- `ab.py` and `make_ab.py` (A against B) are from before the outlines were
+  removed. `shots.mjs` and `probe.mjs` are older helpers.
 
-## Next steps, in order
+## Next steps
 
-1. Start the server, render the six A views, read the console output, and judge
-   them with zoomed crops (pixels, outlines, the hero).
-2. Fix what that shows, starting with the orange figures at night.
-3. Update `el.py`, render and compose the numbered sheet; send both to the
-   coordinator.
-4. Run `npm test` and `tests/e2e.mjs`; fix what they report.
-5. Try the resolution governor in real time (not `manual`).
-6. Merge the latest city and hero checkpoints and check the suit still draws.
+1. Show the user the views and the numbered sheet; turn elements on or off.
+2. Try it on a real GPU: frame rate, the resolution governor, memory.
+3. Fix from the list above what the user cares about.
+4. Edit the three menu labels in `SettingsSheet.ts` once names are agreed.
