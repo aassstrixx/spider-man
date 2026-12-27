@@ -694,8 +694,8 @@ export class WorldManager {
     }
   }
 
-  /** `eye` is the camera the city is drawn for */
-  update(dt: number, focus: Vector3, eye: PerspectiveCamera) {
+  /** `eye` is the camera the city is drawn for; without one the fittings stay as they were last filled */
+  update(dt: number, focus: Vector3, eye?: PerspectiveCamera) {
     worldUniforms.uTime.value += dt;
     this.rain.update(dt, focus, this.detailRadius);
     this.harbour.update(dt, focus);
@@ -704,7 +704,7 @@ export class WorldManager {
     this.show(focus, eye);
   }
 
-  private show(focus: Vector3, eye: PerspectiveCamera) {
+  private show(focus: Vector3, eye?: PerspectiveCamera) {
     const k = this.detailRadius / 260;
     const view = this.detailRadius < 200 ? VIEW.low : this.detailRadius < 300 ? VIEW.medium : VIEW.high;
     this.nightLights.update(focus, view, worldUniforms.uNight.value);
@@ -724,7 +724,7 @@ export class WorldManager {
       if (n.lamps) n.lamps.visible = d < 120;
     }
     // (the crowns fold away just where the trees stand in leaf, so both are settled together)
-    if (this.scatter.update(eye, focus, k, LEAF_RANGE * k)) this.leafAt.value.set(focus.x, focus.z, LEAF_RANGE * k);
+    if (eye && this.scatter.update(eye, focus, k, LEAF_RANGE * k)) this.leafAt.value.set(focus.x, focus.z, LEAF_RANGE * k);
     this.fleet.begin();
     const reach = (RANGE.car ?? 300) * k;
     for (const n of this.near.values()) {
