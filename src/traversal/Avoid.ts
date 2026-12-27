@@ -15,6 +15,12 @@ function blocked(physics: Physics, pos: Vector3, dir: Vector3, dist: number): Hi
   return best;
 }
 
+/** how far a body can go toward `dir` (flat, unit) before a wall, and that wall's face */
+export function room(physics: Physics, pos: Vector3, dir: Vector3, dist: number): { free: number; normal: Vector3 | null } {
+  const hit = blocked(physics, pos, dir, dist);
+  return { free: hit?.distance ?? dist, normal: hit?.normal ?? null };
+}
+
 /**
  * Turns `velocity` away from anything it is about to hit. Returns the angle it
  * was turned by (so a rope can be turned with it). When there is no way round,

@@ -1,4 +1,4 @@
-// Wires the systems together and runs the fixed-step loop.
+// Wires the systems together and runs the frame loop.
 import { PCFShadowMap, Scene, Vector2, Vector3, WebGLRenderer } from 'three';
 import { Settings, type Quality } from './Settings';
 import { Input } from './Input';
@@ -402,8 +402,8 @@ export class Game {
     const p = this.player;
     if (p.mode === 'swing' && p.anchor) {
       const hand = p.tetherHand === 'L' ? 0 : 1;
-      // the real state of the rope: spare length when the body is not on it, stretch when it is
-      this.fx.tether(hand, p.grip(p.tetherHand), p.anchor.point, p.anchor.normal, Math.max(0, p.slack), Math.max(0, -p.slack));
+      // always a taut straight line; it draws thinner as the load on it grows
+      this.fx.tether(hand, p.grip(p.tetherHand), p.anchor.point, p.anchor.normal, 0, Math.max(0, p.load) * 1.4);
       this.fx.tether(hand === 0 ? 1 : 0, null, null);
     } else if (p.mode === 'zip') {
       this.fx.tether(1, p.grip('R'), p.zipPoint, p.zipFace);
@@ -423,10 +423,16 @@ export class Game {
     this.last = now;
     this.fps += (1 / Math.max(dt, 1e-3) - this.fps) * 0.05;
     if (this.state === 'playing') {
-      this.acc += dt;
-      let n = 0;
-      while (this.acc >= STEP && n++ < 4) { this.step(STEP); this.acc -= STEP; }
-      if (n >= 4) this.acc = 0;
+      // Each frame lives through the whole of its own time, in steps of a sixtieth at most, so motion
+      // is as smooth as the screen is fast and never shows a frame with nothing moved, or two moves in one.
+      // (capped: a machine too slow to keep up slows down instead)
+      this.acc = Math.min(this.acc + dt, STEP * 4);
+      const n = Math.ceil(this.acc / STEP - 0.1);
+      if (n > 0) {
+        const h = this.acc / n;
+        for (let i = 0; i < n; i++) this.step(h);
+        this.acc = 0;
+      }
     } else if (this.state === 'title') { this.menu.update(dt); this.input.endStep(); }
     this.render();
   }

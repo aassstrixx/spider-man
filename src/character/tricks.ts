@@ -11,6 +11,8 @@ export const TRICKS = {
   diagonalRight: ['corkscrew_r', 'cartwheel_r', 'screw', 'arabian'],
   line: ['line_spin', 'line_flip', 'line_scissor', 'line_fan', 'line_whirl', 'line_overhead', 'line_cork'],
   wall: ['wallflip', 'wallspin'],
+  /** while diving: the arms stay swept back */
+  dive: ['dive_twist', 'dive_screw'],
   /** quick ones, when there is no room for anything longer */
   snap: ['snap_twist', 'snap_tuck', 'snap_roll'],
 } as const;
