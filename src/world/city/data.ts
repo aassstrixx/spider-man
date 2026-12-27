@@ -119,29 +119,64 @@ export function ringArea(ring: P[]): number {
   return a / 2;
 }
 
+const drops: (() => void)[] = [];
+/** to be called when buildings or paving have been taken away or added */
+export const reindex = () => drops.forEach((d) => d());
+
+/**
+ * Things filed by the squares of ground their bounds touch, so that asking what
+ * is near a point does not mean going through the thousands round about.
+ */
+function filed<T>(list: () => [T, number, number, number, number][], cell: number) {
+  let grid: Map<number, number[]> | null = null, items: [T, number, number, number, number][] = [], seen = new Uint32Array(0), stamp = 0;
+  const key = (i: number, j: number) => (i + 8192) * 16384 + j + 8192;
+  drops.push(() => { grid = null; });
+  return (x0: number, x1: number, z0: number, z1: number): T[] => {
+    if (!grid) {
+      grid = new Map();
+      items = list();
+      seen = new Uint32Array(items.length);
+      items.forEach(([, a, b, c, d], n) => {
+        for (let i = Math.floor(a / cell); i <= Math.floor(b / cell); i++) {
+          for (let j = Math.floor(c / cell); j <= Math.floor(d / cell); j++) (grid!.get(key(i, j)) ?? grid!.set(key(i, j), []).get(key(i, j))!).push(n);
+        }
+      });
+    }
+    const found: number[] = [];
+    stamp++;
+    for (let i = Math.floor(x0 / cell); i <= Math.floor(x1 / cell); i++) {
+      for (let j = Math.floor(z0 / cell); j <= Math.floor(z1 / cell); j++) {
+        for (const n of grid.get(key(i, j)) ?? []) {
+          if (seen[n] === stamp) continue;
+          seen[n] = stamp;
+          const [, a, b, c, d] = items[n];
+          if (a < x1 && b > x0 && c < z1 && d > z0) found.push(n);
+        }
+      }
+    }
+    // (kept in the order of filing, so that "the first of them" is always the same one)
+    return found.sort((p, q) => p - q).map((n) => items[n][0]);
+  };
+}
+/** the order the squares are gone through in */
+const ordered = () => [...data.chunks].sort((a, b) => a.i - b.i || a.j - b.j);
+
+const pavings = filed<Patch>(() => ordered().flatMap((c) => c.patches.map((p): [Patch, number, number, number, number] => {
+  let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+  for (const [x, z] of p.rings[0]) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
+  return [p, x0, x1, z0, z1];
+})), 40);
+
 /** is a point on the surveyed roadway (and not on a median or a closed plaza)? */
 export function onRoadway(x: number, z: number): boolean {
   let road = false;
-  const ci = Math.floor(x / CHUNK), cj = Math.floor(z / CHUNK);
-  // (a piece of roadway is filed under the square its middle is in, and may reach into the next)
-  for (let i = ci - 1; i <= ci + 1; i++) {
-    for (let j = cj - 1; j <= cj + 1; j++) {
-      for (const p of data.chunk(i, j)?.patches ?? []) {
-        let b = bounds.get(p);
-        if (!b) {
-          b = [Infinity, -Infinity, Infinity, -Infinity];
-          for (const [px, pz] of p.rings[0]) b = [Math.min(b[0], px), Math.max(b[1], px), Math.min(b[2], pz), Math.max(b[3], pz)];
-          bounds.set(p, b);
-        }
-        if (x < b[0] || x > b[1] || z < b[2] || z > b[3] || !inRing(x, z, p.rings[0]) || p.rings.some((h, n) => n && inRing(x, z, h))) continue;
-        if (p.kind !== Paving.Road) return false;
-        road = true;
-      }
-    }
+  for (const p of pavings(x - 0.01, x + 0.01, z - 0.01, z + 0.01)) {
+    if (!inRing(x, z, p.rings[0]) || p.rings.some((h, n) => n && inRing(x, z, h))) continue;
+    if (p.kind !== Paving.Road) return false;
+    road = true;
   }
   return road;
 }
-const bounds = new WeakMap<Patch, [number, number, number, number]>();
 
 /** the chunks whose squares come within `reach` of a point */
 export function chunksNear(x: number, z: number, reach: number): CityChunk[] {
@@ -155,14 +190,11 @@ export function chunksNear(x: number, z: number, reach: number): CityChunk[] {
   return out;
 }
 
+const footprints = filed<Block>(() => ordered().flatMap((c) => c.buildings.map((b): [Block, number, number, number, number] => [b, b.x0, b.x1, b.z0, b.z1])), 40);
+
 /** the buildings whose bounds come within `reach` of a point */
 export function buildingsNear(x: number, z: number, reach: number): Block[] {
-  const out: Block[] = [];
-  // (the widest footprints reach a couple of hundred metres from their middle)
-  for (const c of chunksNear(x, z, reach + 200)) {
-    for (const b of c.buildings) if (b.x0 < x + reach && b.x1 > x - reach && b.z0 < z + reach && b.z1 > z - reach) out.push(b);
-  }
-  return out;
+  return footprints(x - reach, x + reach, z - reach, z + reach);
 }
 
 /** the building standing over a point, if any */

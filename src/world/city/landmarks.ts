@@ -9,7 +9,7 @@ import { loadStreetModels } from '../streetModels';
 import { loadVehicles } from '../vehicleModels';
 import { loadBoats } from '../boats';
 import { BELVEDERE, parkHeight } from './park';
-import { data, inRing, type Block, type CityData } from './data';
+import { data, inRing, reindex, type Block, type CityData } from './data';
 
 export interface Landmark {
   id: string;
@@ -39,6 +39,7 @@ export function clearGround(city: CityData) {
     return reach > 0 && Math.hypot(b.x - s.x, b.z - s.z) < reach;
   });
   for (const c of city.chunks) c.buildings = c.buildings.filter((b) => !under(b));
+  reindex();
 }
 
 /** how one mesh's material name reads */

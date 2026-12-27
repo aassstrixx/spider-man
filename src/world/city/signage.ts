@@ -47,8 +47,21 @@ const core = (x: number, z: number) => x > -620 && x < 920 && z > -980 && z < 96
 
 export interface Facing { front: Front; /** width of the street in front, 0 if there is none */ road: number; /** from the wall to the kerb */ walk: number; /** the height of whatever is built against this wall */ against: number }
 
+/** what each wall was found to face: several hands ask, and the answer does not change */
+const faced = new WeakMap<Block, Map<number, [number, number, number, number, Facing]>>();
+
 /** what a wall from a to b faces, and so what belongs at its foot */
 export function facing(b: Block, k: number, ax: number, az: number, bx: number, bz: number): Facing {
+  let walls = faced.get(b);
+  if (!walls) faced.set(b, (walls = new Map()));
+  const known = walls.get(k);
+  if (known && known[0] === ax && known[1] === az && known[2] === bx && known[3] === bz) return known[4];
+  const found = faces(b, k, ax, az, bx, bz);
+  walls.set(k, [ax, az, bx, bz, found]);
+  return found;
+}
+
+function faces(b: Block, k: number, ax: number, az: number, bx: number, bz: number): Facing {
   const L = Math.hypot(bx - ax, bz - az);
   const nx = -(bz - az) / L, nz = (bx - ax) / L, mx = (ax + bx) / 2, mz = (az + bz) / 2;
   const r = rng(b.seed * 997 + k * 31 + Math.round(mx) * 7 + Math.round(mz));
