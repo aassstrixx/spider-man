@@ -1,25 +1,31 @@
 diff --git a/docs/graphics-handoff.md b/docs/graphics-handoff.md
 new file mode 100644
-index 0000000..49f2b30
+index 0000000..1911c4c
 --- /dev/null
 +++ b/docs/graphics-handoff.md
-@@ -0,0 +1,144 @@
-+# Graphics work: handoff (paused 2026-12-27)
+@@ -0,0 +1,139 @@
++# Graphics work: handoff (2026-12-27)
 +
 +Branch `worktree-agent-ab6f2c43ed2eb97a1`. Nothing pushed, nothing merged into
-+`claude/gifted-hypatia-honqv9`. It already contains the city checkpoint
-+`7453fc1` (merged in `daf1bee`), which was the head of that branch at the pause.
++`claude/gifted-hypatia-honqv9`: the user has not yet agreed to include these
++graphics in the game. It contains main up to `c202435` (merged in `410e6e0`).
++`docs/wip/graphics-paused.patch` is main's backup of the earlier pause and is
++now out of date.
 +
 +## State
 +
-+- `npx tsc --noEmit` passes on the last code commit (`708403c`).
-+- The game loads. On `708403c` three of the six A views rendered and look
-+  right (Times Square day and night, residential street).
-+- Not checked on `708403c`: the river, the rain night and the hero close-up
-+  (so the hero's new edge of light and soft steps have never been looked at).
-+  The run was stopped before the harness printed its console errors.
-+- `npm test` and `tests/e2e.mjs` have **never** been run on this branch.
-+- Frame rate has never been measured (software rendering only).
++- `npx tsc --noEmit` passes.
++- Tests `line`, `smooth`, `dive`, `hookfaults`, `noassist`, `zip` pass.
++- `tests/e2e.mjs` fails the same two checks as main ("hero stands on a high
++  roof", "chase can be completed") and then crashes because the chase never
++  ended. With the story fights and the wall run (which reads a field the city no
++  longer has) left out, the later checks give the same results as main; one of
++  them, "chained swings travel far", fails on both. The fights themselves were
++  not exercised.
++- `vite build --mode single` builds, and the file opens from disk and starts
++  free play with no errors.
++- Frame rate has never been measured: rendering here is in software. The
++  resolution governor (`resolution.ts`) has never run in real time.
 +
 +## What is done
 +
@@ -33,90 +39,85 @@ index 0000000..49f2b30
 +| value | menu label | what it is |
 +|---|---|---|
 +| `light` | Мягкий | **A, comic + realism. The default.** |
-+| `off` | Выключен | B, pure realism. Works; not to be polished further. |
++| `off` | Выключен | B, pure realism |
 +| `full` | Полный | the old drawn comic look |
 +
-+Realism underneath A and B: physically based light on every toon material
-+(`photoLight.ts`), natural skies per hour (`sky.ts`, `PHOTO_TIMELINE`), ACES
-+tone curve, photographic hero surfaces (`heroPhoto.ts`), scanned materials from
-+the city agent with their relief and roughness.
++Suggested labels (`src/ui/SettingsSheet.ts`, not edited): «Комикс»,
++«Комикс + реализм», «Реализм».
 +
-+Switches, numbered as they are to be shown to the user:
++Switches, numbered as on the sheet for the user:
 +
-+| # | switch | A | B |
-+|---|---|---|---|
-+| 1 | `ink` outlines | 0 | 0 |
-+| 2 | `halftone` dots and hatching | 0 | 0 |
-+| 3 | `cel` soft light steps (figures and objects only) | 0.6 | 0 |
-+| 4 | `offset` colour plates out of register | 0 | 0 |
-+| 5 | `bloom` | on | on |
-+| 6 | `volumetric` | on | on |
-+| 7 | `wet` reflections | on | on |
-+| 8 | `grading` | on | on |
-+| 9 | `colour` printed-story colour | 1 | 0 |
-+| 10 | `rim` edge of light on figures | 1 | 0 |
++| # | switch | A | B | visible? |
++|---|---|---|---|---|
++| 1 | `ink` outlines | 0 | 0 | clearly |
++| 2 | `halftone` dots and hatching | 0 | 0 | up close |
++| 3 | `cel` soft light steps | 0.6 | 0 | barely |
++| 4 | `offset` colour plates out of register | 0 | 0 | barely |
++| 5 | `bloom` | on | on | clearly |
++| 6 | `volumetric` | on | on | clearly in fog |
++| 7 | `wet` reflections | on | on | clearly |
++| 8 | `grading` | on | on | moderately |
++| 9 | `colour` printed-story colour | 1 | 0 | moderately |
++| 10 | `rim` edge of light on figures | 1 | 0 | barely |
 +
 +`Settings.ts` has `rev: 2`: older saves lose their stored `comic` once, so they
 +get the new default.
 +
-+## The user's latest requests
++## The hero
 +
-+1. **Look A, comic + realism, is the game's style.** Default is A. Not done:
-+   finishing and judging all views; the menu labels are unchanged. Suggested
-+   (`src/ui/SettingsSheet.ts`, not edited): «Комикс», «Комикс + реализм»,
-+   «Реализм».
-+2. **Remove ink outlines.** Off by default for the world and the characters
-+   (no ink, halo or colour fringe meshes on screen); kept as switch 1. Not
-+   done: looking at the river at sunset and the hero close-up, where the user
-+   saw them.
-+3. **Nothing that reads as pixels.** Halftone, hatching and print offset are off
-+   by default; screen-wide cel banding is off in A and B; the 12-times-a-second
-+   boil of the hero's ink line and smear strokes is gone. Not done: zoomed
-+   crops to look for grain from occlusion, air light, shadow edges, the mirrors
-+   (0.35 of screen on medium) and the knit on the suit. Asphalt grain, the
-+   taxi's mottle and distant building models belong to the city agent.
-+4. **Render sharp.** `resolution.ts`: starts at native pixels within a budget
-+   (medium about 1440p, high 4K) and follows the frame time, never below the
-+   window's own size except on low. 4x MSAA on medium, 2x on low, anisotropy 8,
-+   shadow maps 2048 (medium) and 4096 (high). Not done: any test of the
-+   governor (the harness drives frames by hand) or of the cost on a real GPU.
-+5. **No stepped or low-frame-rate effect.** Done for the look. The pose holding
-+   (`onTwos` in `CharacterModel.ts`) is still there, active only in `full`; the
-+   hero agent owns it.
++Main's suit, anatomy, animation and latex shading are unchanged by day, apart
++from the sky and lights around them. After dark, in A and B, `heroAfter()` in
++`heroPhoto.ts` adds a dim fill and a broad edge of light to latex and emblem, or
++the black suit disappears into the roof. `heroPhoto()` replaces the painted
++shading of skin and hair with physical light in A and B.
 +
-+Still owed to the coordinator: the A renders of all six views, and the numbered
-+on/off sheet of the elements.
++## Seen in the renders, not fixed
 +
-+## Seen in the renders, not yet fixed
-+
-+- At night in Times Square the man on the bench, the bench and passers-by look
-+  strongly orange, as if lit from inside (lamp spill in `partMaterial` plus the
-+  colour grade).
-+- Lit office windows are still a very regular grid of white blocks.
-+- Shaded day streets are a little dull.
-+- The night tree bark leaning mauve (reported earlier) was not checked.
++- The hero is still darker at night than on main, and the roofs away from street
++  lamps are close to black.
++- The noon sky low over the roofs is pale, nearly white.
++- Sunset over the river turns the brick blocks a flat orange.
++- Lit office windows are still a regular grid of white blocks.
++- A thin light edge runs along parts of the latex (main's own gloss and rim).
++  The user has rejected outlines, so it is worth asking about.
 +
 +## Edits in files other agents own (for merging)
 +
-+- `CharacterModel.ts`: import and call of `heroPhoto(surface)`; the cel shading
-+  wrapped in `if (PHOTO < 0.5)`; halo and ink hidden when off; time removed from
-+  the ink pen line and fringe strokes. `heroPhoto.ts` calls `suitCut()` and
-+  `knit()` from there: if the suit work renames them, update it.
-+- `materials.ts`: reflections hooks, photo branches, `gRough` / `gF0` / `gEnv` /
-+  `gCel` per material (vehicle paint and glass follow the city agent's
-+  `vGloss`).
++- `CharacterModel.ts`: import of `heroPhoto`, `heroAfter`, `PHOTO_SURFACES`;
++  `heroPhoto` injected at `emissivemap_fragment`; skin and hair shading wrapped
++  in `if (PHOTO < 0.5)`; `heroAfter` after the shading; main's latex rim
++  multiplied by the `rim` switch in A and B.
++- `materials.ts`: reflection hooks, photo branches, `gRough` / `gF0` / `gEnv` /
++  `gCel` per material; in A and B lamp light on people and props comes from above
++  and is much weaker (the cause of the orange glow at night); rain rings have a
++  fainter crest.
 +- `Game.ts`: `applyLook()`, `Resolution`.
 +- `Settings.ts`: default look and `rev`.
-+- `surfaces.ts`, `textures.ts`: anisotropy 4 to 8.
-+- `SpeedFX.ts`, `weather.ts`: `userData.noReflect`.
++- `textures.ts`: anisotropy 4 to 8.
++- `PerchMarker.ts`, `SpeedFX.ts`, `weather.ts`: `userData.noReflect`.
 +
-+## Cost at medium (960x540 harness)
++## Cost per frame (1280x720, Times Square, software renderer)
 +
-+Scene target 4x MSAA; mirrors two at 0.35 of screen plus a 384x192 panorama with
-+96px probe faces; 12 full-screen passes (low 6, high 14). Square by day: 366
-+draw calls, 3.0M triangles; by night 531 and 4.6M (mirror and probe frames);
-+residential street 303 and 3.7M. These include the city checkpoint's people and
-+trees.
++Averaged over six frames. Draw calls / triangles in millions / full-screen
++passes / render targets; "main" is `c202435`.
++
++| | main | this branch |
++|---|---|---|
++| low, day | 389 / 2.3 / 1 / 1 | 394 / 2.3 / 6 / 4 |
++| low, night rain | 398 / 2.3 / 1 / 1 | 405 / 2.3 / 6 / 4 |
++| medium, day | 525 / 3.5 / 6 / 6 | 596 / 4.0 / 12 / 11 |
++| medium, night rain | 535 / 3.6 / 6 / 6 | 766 / 5.8 / 12 / 12 |
++| high, day | 591 / 3.8 / 8 / 8 | 683 / 4.7 / 14 / 12 |
++| high, night rain | 593 / 3.9 / 8 / 8 | 891 / 6.5 / 14 / 14 |
++
++Scene target: low none to 2x MSAA; medium 2x to 4x; high 4x on both. Shadow map:
++medium 1024 to 2048, high 2048 to 4096.
++
++Memory of the whole headless browser (sum of process RSS, single-file build,
++one run each): peak during load 2.7 GB on main, 3.2 GB here (+0.5); settled at
++medium 2.2 to 2.5 GB, at high 2.4 to 2.8 GB. Software rendering keeps textures
++and targets in main memory, so on a real GPU part of this is video memory.
++Textures 20 to 28, programs 34 to 39 at medium.
 +
 +## How to render and check
 +
@@ -125,73 +126,46 @@ index 0000000..49f2b30
 +npx tsc --noEmit
 +node_modules/.bin/vite --config tools/gfx/vite.gfx.mjs --port 5401 --strictPort &
 +export GFX_OUT=/tmp/gfx
-+python3 tools/gfx/a.py  && node tools/gfx/looks.mjs $GFX_OUT/a.json    # six views of A
-+python3 tools/gfx/ab.py && node tools/gfx/looks.mjs $GFX_OUT/ab.json && python3 tools/gfx/make_ab.py
++python3 tools/gfx/a.py  && node tools/gfx/looks.mjs $GFX_OUT/A.json      # seven views of A
++python3 tools/gfx/el.py && node tools/gfx/looks.mjs $GFX_OUT/el.json && python3 tools/gfx/el.py sheet
 +```
 +
 +- `looks.mjs` needs Playwright at `/opt/node-tools`. A shot with `hold: true`
 +  redraws the same frame with other switches.
-+- `shots.mjs` renders the older fixed views; `probe.mjs` evaluates an
-+  expression in the loaded game (port 5401).
-+- `el.py` is out of date: it still compares 8 elements against B. It needs base
-+  style `light`, rows 9 (`colour`) and 10 (`rim`), and a sheet script.
-+- Six views take about 3 minutes. The scripts were moved here from a scratch
-+  folder with their paths changed and have not been run from this place.
++- `a.py light main` with `GFX_URL` set to a server of another checkout renders
++  the same views there.
++- `ab.py` and `make_ab.py` (A against B) are from before the outlines were
++  removed. `shots.mjs` and `probe.mjs` are older helpers.
 +
-+## Next steps, in order
++## Next steps
 +
-+1. Start the server, render the six A views, read the console output, and judge
-+   them with zoomed crops (pixels, outlines, the hero).
-+2. Fix what that shows, starting with the orange figures at night.
-+3. Update `el.py`, render and compose the numbered sheet; send both to the
-+   coordinator.
-+4. Run `npm test` and `tests/e2e.mjs`; fix what they report.
-+5. Try the resolution governor in real time (not `manual`).
-+6. Merge the latest city and hero checkpoints and check the suit still draws.
++1. Show the user the views and the numbered sheet; turn elements on or off.
++2. Try it on a real GPU: frame rate, the resolution governor, memory.
++3. Fix from the list above what the user cares about.
++4. Edit the three menu labels in `SettingsSheet.ts` once names are agreed.
 diff --git a/src/character/CharacterModel.ts b/src/character/CharacterModel.ts
-index a67061a..0972418 100644
+index c2ede88..a183ba2 100644
 --- a/src/character/CharacterModel.ts
 +++ b/src/character/CharacterModel.ts
-@@ -5,6 +5,7 @@ import {
- } from 'three';
+@@ -6,6 +6,7 @@ import {
  import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
  import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js';
-+import { heroPhoto } from '../render/heroPhoto';
  import { toonGradient } from '../fx/toon';
- import { GLSL_SKY, skyUniform } from '../world/sky';
++import { heroAfter, heroPhoto, PHOTO_SURFACES } from '../render/heroPhoto';
  import heroUrl from '../assets/models/hero.glb?url';
-@@ -91,10 +92,11 @@ function inkMaterial(uniforms: Record<string, { value: unknown }>, weight: numbe
-         inkDir /= max(length(inkDir), 1e-4);
-         // about 2.3 px at 1080p, thinning only when the figure is far away
-         float inkPx = min(uView.y * 0.0021, 0.022 * projectionMatrix[1][1] * uView.y * 0.5 / max(gl_Position.w, 0.1)) * uWeight * uInk;
--        ${drawn ? `// a pen line: swelling and thinning along the contour, redrawn twelve times a second
--        float pen = sin(position.x * 31.0 + position.y * 17.0 + floor(uTime * 12.0) * 2.4) * sin(position.y * 23.0 - position.z * 29.0 + floor(uTime * 12.0) * 1.7);
-+        ${drawn ? `// a pen line: swelling and thinning along the contour (it stays put from frame to frame)
-+        float pen = sin(position.x * 31.0 + position.y * 17.0) * sin(position.y * 23.0 - position.z * 29.0);
-         inkPx *= 1.0 + uFilm * (0.15 + 1.1 * pen);` : ''}
-         gl_Position.xy += inkDir * max(inkPx, 0.0) * 2.0 / uView * gl_Position.w;
-+        if (uInk <= 0.0) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
-       #endif`);
-     s.fragmentShader = 'uniform float uCamo; uniform vec3 uRim;\n' + s.fragmentShader.replace('#include <opaque_fragment>', `
-       outgoingLight = mix(outgoingLight, uRim * 0.6, uCamo);
-@@ -122,6 +124,7 @@ function haloMaterial(uniforms: Record<string, { value: unknown }>): MeshBasicMa
-         float inkPx = min(uView.y * 0.0021, near) * uInk;
-         float edgePx = min(uView.y * 0.0024, near * 1.2) * mix(0.8, 1.2, smoothstep(5.0, 14.0, gl_Position.w));
-         gl_Position.xy += haloDir * (inkPx + edgePx) * 2.0 / uView * gl_Position.w;
-+        if (uInk < 0.5) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
-       #endif`);
-     s.fragmentShader = GLSL_SKY + 'uniform float uCamo;\n' + s.fragmentShader.replace('#include <opaque_fragment>', `
-       if (uCamo > 0.3) discard;
-@@ -150,7 +153,7 @@ function fringeMaterial(uniforms: Record<string, { value: unknown }>, color: str
-         // smear: what trails the motion is pulled back in uneven strokes
-         vec3 way = (viewMatrix * vec4(uSmear, 0.0)).xyz;
-         float behind = max(0.0, -dot(-transformedNormal, way));
--        float stroke = step(0.45, fract(sin(dot(floor(position * vec3(22.0, 14.0, 22.0)), vec3(12.99, 78.23, 37.72)) + floor(uTime * 12.0)) * 43758.5));
-+        float stroke = step(0.45, fract(sin(dot(floor(position * vec3(22.0, 14.0, 22.0)), vec3(12.99, 78.23, 37.72))) * 43758.5));
-         shift -= way.xy * behind * stroke * (19.0 + uSide * 4.0);
-         // the strokes lie behind the figure, never across him
-         vec4 deeper = projectionMatrix * (mvPosition - vec4(0.0, 0.0, 0.3 + 0.6 * step(0.05, behind * stroke), 0.0));
-@@ -407,8 +410,9 @@ export class Character {
+ import echoUrl from '../assets/models/echo.glb?url';
+ import gruntUrl from '../assets/models/grunt.glb?url';
+@@ -211,7 +212,8 @@ const SHADING: Record<Exclude<Surface, 'glow'>, string> = {
+     ${GLOSS}
+     // far from the camera the rim widens and brightens, or he would sink into dark walls
+     float far = smoothstep(5.0, 14.0, length(vViewPosition));
+-    painted += smoothstep(0.62 - 0.14 * far, 0.95, 1.0 - nv) * uRim * (0.1 + 0.22 * far);
++    // (the style can switch this edge of light off, see render/look.ts)
++    painted += smoothstep(0.62 - 0.14 * far, 0.95, 1.0 - nv) * uRim * (0.1 + 0.22 * far) * (PHOTO > 0.5 ? RIMLIGHT : 1.0);
+     // rain: thin runs creeping down the latex and beads that catch the light
+     float run = paintNoise(vec3(vRest.x * 70.0, vRest.y * 11.0 + uTime * 0.7, vRest.z * 70.0));
+     float bead = paintNoise(vRest * 130.0 + vec3(0.0, uTime * 0.25, 0.0));
+@@ -286,8 +288,10 @@ export class Character {
          Object.assign(s.uniforms, this.uniforms, { uView: view, uDots: comic.dots, uSoak: soak, uFilm: comic.film, uSuit: { value: this.kind === 'hero' ? 1 : 0 } });
          s.vertexShader = 'varying vec3 vRest;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvRest = position;');
          s.fragmentShader = 'uniform vec3 uRim; uniform float uCamo; uniform float uTime; uniform float uFlash; uniform vec2 uView; uniform float uDots; uniform float uSoak; uniform float uFilm; uniform float uSuit; varying vec3 vRest;\n' + NOISE + CLOTH +
@@ -199,12 +173,13 @@ index a67061a..0972418 100644
 -            ${surface === 'glow' ? '' : `{${SHADING[surface]}}`}
 +          s.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
 +            ${heroPhoto(surface)}`).replace('#include <opaque_fragment>', `
-+            ${surface === 'glow' ? '' : `if (PHOTO < 0.5) {${SHADING[surface]}}`}
++            ${surface === 'glow' ? '' : PHOTO_SURFACES.has(surface) ? `if (PHOTO < 0.5) {${SHADING[surface]}}` : `{${SHADING[surface]}}`}
++            ${heroAfter(surface)}
              outgoingLight = mix(outgoingLight, vec3(1.0, 0.96, 0.85), uFlash);
              if (uCamo > 0.001) {
                float band = sin(vRest.y * 70.0 - uTime * 7.0 + sin(vRest.x * 30.0 + uTime * 2.0) * 2.0);
 diff --git a/src/core/Game.ts b/src/core/Game.ts
-index 9e2747c..117fd7e 100644
+index 5bb2e30..909ade6 100644
 --- a/src/core/Game.ts
 +++ b/src/core/Game.ts
 @@ -12,6 +12,8 @@ import { placeName } from '../world/layout';
@@ -225,12 +200,13 @@ index 9e2747c..117fd7e 100644
    fps = 60;
  
    constructor(private canvas: HTMLCanvasElement) {
-@@ -161,13 +165,20 @@ export class Game {
+@@ -162,12 +166,19 @@ export class Game {
      const s = this.settings.data;
      this.audio.setVolumes(s.sfx, s.music);
      this.applyQuality(s.quality);
 -    const print = s.comic === 'off' ? 0 : s.comic === 'light' ? 0.55 : 1;
 -    this.post.uniforms.uComic.value = print;
+-    // no drawn outlines or printed dots on characters either
 +    setStyle(s.comic);
 +    this.applyLook();
 +  }
@@ -240,12 +216,10 @@ index 9e2747c..117fd7e 100644
 +    publishLook();
 +    const { ink, halftone, cel, offset } = look;
 +    this.post.uniforms.uComic.value = Math.max(ink, halftone, cel, offset);
-     // characters draw their own lines and dots; the screen-wide pass adds a hairline
-     // around them, so their own line is drawn thinner to match
--    comic.ink.value = print * 0.62;
--    comic.dots.value = print * 0.6;
++    // the figures carry no outline of their own; skin and hair keep the printed dots
+     comic.ink.value = 0;
+-    comic.dots.value = 0;
 -    comic.film.value = print;
-+    comic.ink.value = ink * 0.62;
 +    comic.dots.value = halftone * 0.6;
 +    comic.film.value = offset;
    }
@@ -260,7 +234,7 @@ index 9e2747c..117fd7e 100644
      this.renderer.setPixelRatio(ratio);
      this.renderer.setSize(innerWidth, innerHeight);
      this.camera.camera.aspect = innerWidth / innerHeight;
-@@ -393,7 +404,7 @@ export class Game {
+@@ -394,7 +405,7 @@ export class Game {
    private edgeClock = 0;
  
    private jolt(amount: number) {
@@ -269,16 +243,16 @@ index 9e2747c..117fd7e 100644
    }
  
    /** how far to the right of the view a point lies, -1..1 */
-@@ -428,6 +439,7 @@ export class Game {
+@@ -429,6 +440,7 @@ export class Game {
      this.last = now;
      this.fps += (1 / Math.max(dt, 1e-3) - this.fps) * 0.05;
      if (this.state === 'playing') {
 +      if (this.sharpness.watch(dt)) this.resize();
-       this.acc += dt;
-       let n = 0;
-       while (this.acc >= STEP && n++ < 4) { this.step(STEP); this.acc -= STEP; }
+       // Each frame lives through the whole of its own time, in steps of a sixtieth at most, so motion
+       // is as smooth as the screen is fast and never shows a frame with nothing moved, or two moves in one.
+       // (capped: a machine too slow to keep up slows down instead)
 diff --git a/src/core/Settings.ts b/src/core/Settings.ts
-index 6f9b37d..4e17bda 100644
+index d32ad90..4dc3bca 100644
 --- a/src/core/Settings.ts
 +++ b/src/core/Settings.ts
 @@ -3,8 +3,10 @@ export type Comic = 'off' | 'light' | 'full';
@@ -313,8 +287,20 @@ index 6f9b37d..4e17bda 100644
    }
  
    set<K extends keyof SettingsData>(k: K, v: SettingsData[K]) {
+diff --git a/src/fx/PerchMarker.ts b/src/fx/PerchMarker.ts
+index 3301433..6a4da92 100644
+--- a/src/fx/PerchMarker.ts
++++ b/src/fx/PerchMarker.ts
+@@ -46,6 +46,7 @@ export class PerchMarker {
+ 
+   constructor(scene: Scene) {
+     this.sprite = new Sprite(new SpriteMaterial({ map: shards(), depthTest: false, depthWrite: false, transparent: true, sizeAttenuation: false }));
++    this.sprite.userData.noReflect = true;   // a mark for the player's eye, not a thing in the street
+     this.sprite.renderOrder = 20;
+     this.sprite.visible = false;
+     scene.add(this.sprite);
 diff --git a/src/fx/PostPipeline.ts b/src/fx/PostPipeline.ts
-index 08f1a4f..6f436c7 100644
+index 87e0fa4..6f436c7 100644
 --- a/src/fx/PostPipeline.ts
 +++ b/src/fx/PostPipeline.ts
 @@ -1,70 +1,79 @@
@@ -466,7 +452,7 @@ index 08f1a4f..6f436c7 100644
            if (rimM > 0.01) {
              // thin lines of light racing outwards, never the same twice in a row
              float spoke = atan(away.y, away.x) * 38.197;           // 240 spokes a turn
-@@ -101,21 +115,25 @@ export class PostPipeline {
+@@ -101,23 +115,25 @@ export class PostPipeline {
              float thin = 1.0 - smoothstep(0.08, 0.5, abs(fract(spoke) - 0.5));
              col += vec3(0.82, 0.88, 1.0) * dash * thin * step(0.7, k) * rimM * rimM * 0.2;
            }
@@ -500,13 +486,15 @@ index 08f1a4f..6f436c7 100644
            vec3 p = pow(col, vec3(1.0 / 2.2));
 -          p = mix(p, p * p * (3.0 - 2.0 * p), 0.28);
 -          if (uComic > 0.0) {
+-            // ink lines and dot screens are switched off: they read as outlines and pixels
+-            const float INK = 0.0, DOTS = 0.0;
 +          p = mix(p, p * p * (3.0 - 2.0 * p), uContrast);
 +          p += uLift * (1.0 - p) * (1.0 - p);
 +          if (uInk + uDots + uBands > 0.0) {
              // one screen pixel of the drawing, whatever the resolution
              float unit = max(1.0, uRes.y / 760.0);
              vec2 px = unit / uRes;
-@@ -124,110 +142,125 @@ export class PostPipeline {
+@@ -126,110 +142,125 @@ export class PostPipeline {
              float closest = max(w0, max(max(wl, wr), max(wd, wu)));
              float dist = uPlanes.y * uPlanes.x / (uPlanes.y - uPlanes.x) / max(closest, 1e-7);
              bool sky = texture2D(tDepth, uv).x >= 0.999999;
@@ -529,14 +517,14 @@ index 08f1a4f..6f436c7 100644
              if (sky) {
 -              float amount = 1.0 - smoothstep(0.34, 0.72, l);
 -              float r = 0.3 * sqrt(amount);
--              p += vec3(0.042, 0.03, 0.055) * (1.0 - smoothstep(r - 0.1, r + 0.1, spot)) * amount * uComic;
+-              p += vec3(0.042, 0.03, 0.055) * (1.0 - smoothstep(r - 0.1, r + 0.1, spot)) * amount * uComic * DOTS;
 +              float amount = (1.0 - smoothstep(0.3, 0.6, l)) * (1.0 - smoothstep(0.55, 0.95, uv.y));
 +              float r = 0.26 * sqrt(amount);
 +              p += vec3(0.028, 0.02, 0.04) * (1.0 - smoothstep(r - 0.1, r + 0.1, spot)) * amount * uDots;
              } else {
 -              float shade = (1.0 - smoothstep(0.1, 0.34, l)) * fine;
 -              float r = 0.36 * sqrt(shade);
--              p *= 1.0 - 0.12 * (1.0 - smoothstep(r - 0.13, r + 0.13, spot)) * step(0.01, shade) * uComic;
+-              p *= 1.0 - 0.12 * (1.0 - smoothstep(r - 0.13, r + 0.13, spot)) * step(0.01, shade) * uComic * DOTS;
 +              float shade = smoothstep(0.025, 0.09, l) * (1.0 - smoothstep(mix(0.16, 0.28, uPhoto), mix(0.36, 0.52, uPhoto), l)) * (1.0 - smoothstep(60.0, 190.0, dist)) * (1.0 - glows);
 +              float r = 0.34 * sqrt(shade);
 +              p *= 1.0 - mix(0.09, 0.16, uPhoto) * (1.0 - smoothstep(r - 0.13, r + 0.13, spot)) * step(0.02, shade) * uDots;
@@ -544,7 +532,7 @@ index 08f1a4f..6f436c7 100644
 -              float deep = (1.0 - smoothstep(0.05, 0.14, l)) * (1.0 - smoothstep(25.0, 70.0, dist));
 +              float deep = (1.0 - smoothstep(0.05, 0.14, l)) * (1.0 - smoothstep(18.0, 50.0, dist));
                float stroke = abs(fract(dot(gl_FragCoord.xy, vec2(0.766, 0.643)) / (6.2 * unit)) - 0.5);
--              p *= 1.0 - 0.12 * smoothstep(0.32, 0.44, stroke) * deep * uComic;
+-              p *= 1.0 - 0.12 * smoothstep(0.32, 0.44, stroke) * deep * uComic * DOTS;
 +              p *= 1.0 - 0.1 * smoothstep(0.32, 0.44, stroke) * deep * uDots;
              }
  
@@ -553,7 +541,7 @@ index 08f1a4f..6f436c7 100644
              float lx = (wl + wr - 2.0 * w0) / max(closest, 1e-7), ly = (wu + wd - 2.0 * w0) / max(closest, 1e-7);
 -            float ink = smoothstep(0.035, 0.11, max(lx, ly)) * (1.0 - smoothstep(170.0, 620.0, dist));
 -            ink = max(ink, smoothstep(0.0035, 0.011, max(abs(lx), abs(ly))) * step(max(abs(lx), abs(ly)), 0.03) * (1.0 - smoothstep(30.0, 110.0, dist)) * 0.7);
--            p = mix(p, vec3(0.11, 0.045, 0.14), ink * 0.9 * uComic);
+-            p = mix(p, vec3(0.11, 0.045, 0.14), ink * 0.9 * uComic * INK);
 +            float ink = smoothstep(0.035, 0.11, max(lx, ly)) * (1.0 - smoothstep(150.0, 560.0, dist));
 +            ink = max(ink, smoothstep(0.0035, 0.011, max(abs(lx), abs(ly))) * step(max(abs(lx), abs(ly)), 0.03) * (1.0 - smoothstep(30.0, 100.0, dist)) * 0.6);
 +            p = mix(p, mix(vec3(0.11, 0.045, 0.14), vec3(0.04, 0.035, 0.05), uPhoto), ink * 0.85 * uInk);
@@ -1074,7 +1062,7 @@ index 0000000..e8a9112
 +}
 diff --git a/src/render/grade.ts b/src/render/grade.ts
 new file mode 100644
-index 0000000..8900157
+index 0000000..b1d80b6
 --- /dev/null
 +++ b/src/render/grade.ts
 @@ -0,0 +1,91 @@
@@ -1137,7 +1125,7 @@ index 0000000..8900157
 +  out.lampAir = night * (0.02 + 0.06 * fall + 0.1 * fog + 0.04 * snow);
 +  if (look.photo) {
 +    // one camera for every hour: exposure, then the filmic curve does the rest
-+    out.exposure = (1.2 - 0.04 * night + 0.1 * overcast * day - 0.14 * low * (1 - overcast)) * (1 - 0.06 * storm);
++    out.exposure = (1.13 + 0.03 * night + 0.1 * overcast * day - 0.14 * low * (1 - overcast)) * (1 - 0.06 * storm);
 +    out.contrast = 0.04 - 0.03 * fog;
 +    out.lift = 0.012 * fog;
 +    for (let k = 0; k < 3; k++) {
@@ -1171,47 +1159,19 @@ index 0000000..8900157
 +}
 diff --git a/src/render/heroPhoto.ts b/src/render/heroPhoto.ts
 new file mode 100644
-index 0000000..aea8980
+index 0000000..66a39c1
 --- /dev/null
 +++ b/src/render/heroPhoto.ts
-@@ -0,0 +1,50 @@
-+// The figures as a camera would see them: no painted tones, only what each
-+// surface is (gloss latex, knit, skin, hair) for the lights of photoLight.ts to
-+// work on. The cut of the hero's suit comes from CharacterModel's own suitCut
-+// and knit, so his design is the same in every style.
+@@ -0,0 +1,47 @@
++// Skin and hair as a camera would see them: no painted tones, only what the
++// surface is, for the lights of photoLight.ts to work on. The hero's latex, his
++// emblem and lenses answer to the real lights already (CharacterModel's own
++// shading) and are left exactly as they are.
 +
-+const SURFACES: Record<string, string> = {
-+  latex: `
-+    gRough = 0.3; gF0 = vec3(0.045); gEnv = 1.5;
-+    float panel = 0.0;
-+    if (uSuit > 0.5) {
-+      vec3 cut = suitCut(vRest);
-+      float near = 1.0 - smoothstep(7.0, 16.0, length(vViewPosition));
-+      panel = cut.x;
-+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.012, 0.014, 0.024) * (1.0 + knit(vRest) * 1.1), cut.x);
-+      diffuseColor.rgb *= 1.0 + knit(vRest * 1.7) * 0.35 * (1.0 - cut.x);
-+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.0012), cut.y * near);
-+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.012, 0.13, 0.135), cut.z * near * 0.7);
-+      gRough = mix(gRough, 0.72, cut.x);
-+    }
-+    // wet latex is a mirror, wet knit only darker
-+    gRough = mix(gRough, 0.13, uSoak * (1.0 - panel) * 0.7);`,
-+  mark: `
-+    gRough = 0.36;
-+    totalEmissiveRadiance += diffuseColor.rgb * 0.05 * NIGHT;`,
-+  skin: `
-+    gRough = 0.55; gF0 = vec3(0.028);`,
-+  hair: `
-+    gRough = 0.45;`,
-+  woven: `
-+    gRough = 0.86;
-+    vec2 wv = vec2(vRest.x + vRest.z, vRest.y) * 190.0;
-+    diffuseColor.rgb *= 1.0 + 0.09 * sin(wv.x + wv.y) * sin(wv.x - wv.y) * (1.0 - smoothstep(0.6, 2.2, fwidth(wv.x)));`,
-+  eye: `
-+    gRough = 0.08;`,
-+};
++/** surfaces whose painted shading gives way to physical light in a photograph */
++export const PHOTO_SURFACES = new Set(['skin', 'hair']);
 +
-+/** the comic touch on a figure: a clean edge of light that also keeps him clear of dark walls */
++/** the comic touch on a figure: a clean edge of light that also keeps them clear of dark walls */
 +const RIM = `
 +    if (RIMLIGHT > 0.0) {
 +      float turned = 1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0);
@@ -1220,10 +1180,35 @@ index 0000000..aea8980
 +      totalEmissiveRadiance += edgeLight * smoothstep(0.62, 0.86, turned) * 0.3 * RIMLIGHT;
 +    }`;
 +
++const SURFACES: Record<string, string> = {
++  skin: `
++    gRough = 0.55; gF0 = vec3(0.028); gCel = 1.0;${RIM}`,
++  hair: `
++    gRough = 0.45; gCel = 1.0;${RIM}`,
++  woven: `
++    gRough = 0.86; gCel = 1.0;`,
++};
++
++/**
++ * After dark, black latex under a natural sky has almost nothing to show. A dim
++ * fill from the camera's side keeps the shape, and the style's edge of light keeps
++ * the outline clear of dark walls. Nothing is added by day.
++ */
++const NIGHT_LATEX = `
++    float facing = clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0);
++    outgoingLight += vec3(0.007, 0.010, 0.020) * (0.35 + 0.65 * (1.0 - facing) * (1.0 - facing) + 0.5 * pow(facing, 3.0)) * NIGHT;
++    // (broad and soft: anything narrow along a silhouette reads as a drawn line)
++    outgoingLight += vec3(0.10, 0.19, 0.38) * smoothstep(0.2, 1.0, 1.0 - facing) * 0.22 * NIGHT * RIMLIGHT;`;
++
++/** GLSL to run after a figure's own shading has written outgoingLight */
++export function heroAfter(surface: string): string {
++  return surface === 'latex' || surface === 'mark' ? `if (PHOTO > 0.5) {${NIGHT_LATEX}\n}` : '';
++}
++
 +/** GLSL for a figure's surface, to run before the lights are summed */
 +export function heroPhoto(surface: string): string {
 +  const body = SURFACES[surface];
-+  return body ? `if (PHOTO > 0.5) {\n    gCel = 1.0;${body}${surface === 'eye' || surface === 'mark' ? '' : RIM}\n}` : '';
++  return body ? `if (PHOTO > 0.5) {${body}\n}` : '';
 +}
 diff --git a/src/render/lights.ts b/src/render/lights.ts
 new file mode 100644
@@ -2097,7 +2082,7 @@ index 91d6773..c7346c8 100644
  #endif
  `;
 diff --git a/src/world/materials.ts b/src/world/materials.ts
-index a528c7e..a5daabe 100644
+index d4378b0..f3aad52 100644
 --- a/src/world/materials.ts
 +++ b/src/world/materials.ts
 @@ -2,6 +2,7 @@ import { Color, DataTexture, DoubleSide, FrontSide, LinearFilter, MeshToonMateri
@@ -2108,7 +2093,16 @@ index a528c7e..a5daabe 100644
  import { GLSL_SHADE, shadeUniforms } from './sunShade';
  import { GLSL_SURFACES, surfaceUniforms } from './surfaces';
  
-@@ -340,11 +341,11 @@ export function facadeMaterial(merged = false): MeshToonMaterial {
+@@ -183,7 +184,7 @@ export function facadeMaterial(merged = false): MeshToonMaterial {
+             if (FALL > 0.01 && seen > 0.01) ring = ripples(vWorld.xz, uTime) * seen * FALL;
+             // the moon in a ripple must not flare into a ball of light
+             glow += min(envCity(vec3(V.x + ring.x * 0.12, -V.y, V.z + ring.y * 0.12), vWorld.xz) * fres * puddle * (0.6 + 0.2 * uRain), vec3(0.32, 0.36, 0.52));
+-            glow += vec3(0.05, 0.065, 0.11) * ring.z * puddle;
++            glow += vec3(0.05, 0.065, 0.11) * ring.z * puddle * (1.0 - 0.7 * PHOTO);   // (a bright crest reads as a printed ring)
+             roof *= 1.0 - 0.6 * puddle;
+           }
+           roof = mix(roof, base * 0.14 + vec3(0.036, 0.034, 0.038), 1.0 - smoothstep(0.5, 0.6, edge));
+@@ -342,11 +343,11 @@ export function facadeMaterial(merged = false): MeshToonMaterial {
            float fres = pow(1.0 - clamp(abs(dot(V, N)), 0.0, 1.0), 3.0);
            float mirror = curtainWall ? 0.32 + 0.68 * fres : 0.12 + 0.68 * fres;   // faint head on, bright at a glance
            vec3 tint = curtainWall ? mix(vec3(0.75), base * 2.0 + 0.2, 0.5) : vec3(0.85, 0.9, 1.0);
@@ -2122,7 +2116,7 @@ index a528c7e..a5daabe 100644
              * (1.0 - 0.8 * smoothstep(60.0, 340.0, distance(cameraPosition, vWorld)));
  
            vec2 wuv = clamp((f - win.xz) / max(win.yw - win.xz, vec2(0.001)), 0.0, 1.0);
-@@ -366,9 +367,10 @@ export function facadeMaterial(merged = false): MeshToonMaterial {
+@@ -368,9 +369,10 @@ export function facadeMaterial(merged = false): MeshToonMaterial {
              // drawn blinds in dark rooms
              pane += vec3(0.07, 0.045, 0.09) * step(0.55, blindR) * step(1.0 - (blindR - 0.55) * 1.8, wuv.y);
            }
@@ -2135,16 +2129,16 @@ index a528c7e..a5daabe 100644
            vec3 paneGlow = mix(reflection, room * power * dayLit + reflection * mix(0.9, 0.15, NIGHT), lit);
            if (lit < 0.5) {
              // a few televisions flicker in the dark
-@@ -430,7 +432,7 @@ export function facadeMaterial(merged = false): MeshToonMaterial {
+@@ -432,7 +434,7 @@ export function facadeMaterial(merged = false): MeshToonMaterial {
              if (style == 15) cover *= step(mod(id.x, 4.0), 2.5);
-             float blur = smoothstep(0.35, 0.85, max(fw.x, fw.y));
+             float blur = smoothstep(0.16, 0.55, max(fw.x, fw.y));
              float share = mix(lit, chance, blur);
 -            vec3 farGlow = mix(reflection * 0.95, lampCol * 0.9 * mix(0.12, 1.0, NIGHT) + reflection * 0.8 * (1.0 - NIGHT), share);
 +            vec3 farGlow = mix(reflection * 0.95, lampCol * mix(0.9, 0.5, PHOTO) * mix(0.12, 1.0, mix(NIGHT, smoothstep(0.3, 1.0, NIGHT), PHOTO)) + reflection * 0.8 * (1.0 - NIGHT), share);
              vec3 farWall = wall * (1.0 + 0.16 * (step(0.12, fract(g.y)) - 0.88) * (1.0 - blur));
-             col = mix(col, mix(farWall, pane, cover), far);
-             glow = mix(glow, farGlow * cover, far);
-@@ -494,12 +496,15 @@ export function facadeMaterial(merged = false): MeshToonMaterial {
+             // (the standing piers between bays, box filtered, and the crown and base of the block)
+             float pilaster = pulse(g.x / 3.0, 0.0, 0.11, fw.x / 3.0 + 1e-3);
+@@ -507,12 +509,15 @@ export function facadeMaterial(merged = false): MeshToonMaterial {
              float reach = 0.8 * exp(-h / 5.5) * scallop + 0.14 * exp(-h / 28.0);
              glow += vec3(1.0, 0.8, 0.55) * (col * 0.85 + 0.012) * reach * (1.0 - glass * 0.7) * NIGHT;
            }
@@ -2161,7 +2155,7 @@ index a528c7e..a5daabe 100644
          totalEmissiveRadiance += glow;
        }`);
    };
-@@ -508,6 +513,7 @@ export function facadeMaterial(merged = false): MeshToonMaterial {
+@@ -521,6 +526,7 @@ export function facadeMaterial(merged = false): MeshToonMaterial {
      build.call(m, s, r);
      // test just outside the wall so a building does not shade its own sunny face
      shaded(s, 'vWorld + vec3(vN.x, 0.0, vN.z) * 3.0 + vec3(0.0, vN.y * 1.8, 0.0)');
@@ -2169,7 +2163,7 @@ index a528c7e..a5daabe 100644
    };
    m.customProgramCacheKey = () => (merged ? 'facade-merged' : 'facade');
    return m;
-@@ -667,6 +673,7 @@ export function cityGroundMaterial(layer: number): MeshToonMaterial {
+@@ -683,6 +689,7 @@ export function cityGroundMaterial(layer: number): MeshToonMaterial {
          if (stuff >= 0) {
            vec3 lie = surfRelief(stuff, st, span);
            if (kind == 7) lie.xy = lie.yx;
@@ -2177,13 +2171,14 @@ index a528c7e..a5daabe 100644
            vec3 lean = kind == 6 ? vec3(0.0) : vec3(lie.x, 0.0, lie.y);
            normal = normalize(normal + (viewMatrix * vec4(lean, 0.0)).xyz * (1.0 - puddle) * (1.0 - smoothstep(20.0, 60.0, reach)));
          }
-@@ -684,16 +691,19 @@ export function cityGroundMaterial(layer: number): MeshToonMaterial {
+@@ -700,16 +707,19 @@ export function cityGroundMaterial(layer: number): MeshToonMaterial {
            n = normalize(n + vec3(ring.x, 0.0, ring.y) * 0.3);
            vec3 R = reflect(V, n);
            float fres = 0.04 + 0.96 * pow(1.0 - clamp(-V.y, 0.0, 1.0), 4.0);
 -          glow += envCity(R, p) * fres * wet * (0.02 + 0.5 * puddle + 0.14 * uRain) * (1.0 - SNOW * 0.9);
+-          glow += vec3(0.05, 0.065, 0.11) * ring.z * puddle;
 +          glow += groundMirror(envCity(R, p), vW, V, R, fres, puddle, wet, wet * (0.02 + 0.5 * puddle + 0.14 * uRain)) * (1.0 - SNOW * 0.9) * WETLOOK;
-           glow += vec3(0.05, 0.065, 0.11) * ring.z * puddle;
++          glow += vec3(0.05, 0.065, 0.11) * ring.z * puddle * (1.0 - 0.7 * PHOTO);   // (a bright crest reads as a printed ring)
          }
          vec3 lampTint = mix(vec3(1.0, 0.74, 0.46), streetColor(dw), 0.2);
          glow += lampTint * (col * 1.5 + 0.02 + 0.05 * uRain) * lampPool * uNight;
@@ -2198,8 +2193,12 @@ index a528c7e..a5daabe 100644
    };
    m.customProgramCacheKey = () => 'cityground';
    return m;
-@@ -720,7 +730,7 @@ export function waterMaterial(riverHalf: number, halfZ: number, pitch: number):
-         totalEmissiveRadiance += vec3(0.04, 0.055, 0.1) * ring.z;
+@@ -733,10 +743,10 @@ export function waterMaterial(riverHalf: number, halfZ: number, pitch: number):
+         float ringFade = FALL * (1.0 - smoothstep(20.0, 60.0, length(vW - cameraPosition)));
+         if (ringFade > 0.01) ring = ripples(vW.xz * 0.7, uTime) * ringFade;
+         vec3 R = reflect(V, normalize(n + vec3(ring.x, 0.0, ring.y) * 0.35));
+-        totalEmissiveRadiance += vec3(0.04, 0.055, 0.1) * ring.z;
++        totalEmissiveRadiance += vec3(0.04, 0.055, 0.1) * ring.z * (1.0 - 0.7 * PHOTO);
          R.y = abs(R.y);
          vec4 dw = districtW(vW.xz);
 -        vec3 refl = envCity(R, vW.xz);
@@ -2207,7 +2206,7 @@ index a528c7e..a5daabe 100644
          // trace to the towers lining the banks so their windows run down the water
          float side = sign(R.x);
          float t = (side * ${(riverHalf + 10.4).toFixed(1)} - vW.x) / (abs(R.x) < 0.02 ? 0.02 * side : R.x);
-@@ -742,13 +752,19 @@ export function waterMaterial(riverHalf: number, halfZ: number, pitch: number):
+@@ -758,13 +768,19 @@ export function waterMaterial(riverHalf: number, halfZ: number, pitch: number):
            // the promenade lamps along the quay
            refl = mix(refl, streetColor(bank) * 0.65, (1.0 - smoothstep(1.0, 5.0, y)) * (0.3 + 0.7 * pow(abs(cos(z * 0.2417)), 8.0)) * NIGHT);
          }
@@ -2229,7 +2228,7 @@ index a528c7e..a5daabe 100644
          // far out, the low sun or the moon scatters into a road of hard flecks
          vec2 sa = normalize(SUNDIR.xz + 1e-4);
          vec2 flat_ = vW.xz - cameraPosition.xz;
-@@ -766,6 +782,7 @@ export function waterMaterial(riverHalf: number, halfZ: number, pitch: number):
+@@ -782,6 +798,7 @@ export function waterMaterial(riverHalf: number, halfZ: number, pitch: number):
    m.onBeforeCompile = (s, r) => {
      build.call(m, s, r);
      shaded(s, 'vW + vec3(0.0, 0.3, 0.0)');
@@ -2237,7 +2236,7 @@ index a528c7e..a5daabe 100644
    };
    m.customProgramCacheKey = () => 'water';
    return m;
-@@ -812,7 +829,11 @@ export function partMaterial(foliage = false): MeshToonMaterial {
+@@ -828,7 +845,11 @@ export function partMaterial(foliage = false): MeshToonMaterial {
      Object.assign(s.uniforms, worldUniforms, surfaceUniforms);
      s.fragmentShader = GLSL_SKY + GLSL_SURFACES + `uniform float uRain; varying vec2 vLeaf; varying float vCrown; varying vec3 vAcross; varying vec3 vUp; varying float vGloss; varying float vBark; varying vec3 vGlow; varying vec3 vPart; varying vec3 vOwn; varying vec3 vOwnN;
      ` + s.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
@@ -2250,8 +2249,14 @@ index a528c7e..a5daabe 100644
        {
          if (dot(vGlow, vGlow) < 0.0001) {
            // the grain of what it is made of, and grime towards the foot
-@@ -848,10 +869,11 @@ export function partMaterial(foliage = false): MeshToonMaterial {
-           totalEmissiveRadiance += diffuseColor.rgb * streetColor(districtW(vFogWorld.xz)) * 0.55 * exp(-max(vPart.y, 0.0) / 5.0) * NIGHT;
+@@ -861,13 +882,16 @@ export function partMaterial(foliage = false): MeshToonMaterial {
+         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.62, 0.68, 0.8), SNOW * smoothstep(0.55, 0.85, upward) * step(length(vGlow), 0.01) * (1.0 - 0.55 * vCrown));
+         #ifdef USE_FOG
+           float rim = pow(1.0 - clamp(abs(dot(normal, normalize(vViewPosition))), 0.0, 1.0), 3.0);
+-          totalEmissiveRadiance += diffuseColor.rgb * streetColor(districtW(vFogWorld.xz)) * 0.55 * exp(-max(vPart.y, 0.0) / 5.0) * NIGHT;
++          // (in a photograph lamp light falls from above, no brighter on a figure than on the ground at its feet)
++          float lampward = mix(0.55, 0.1 + 0.16 * max(dot(normal, normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz)), 0.0), PHOTO);
++          totalEmissiveRadiance += diffuseColor.rgb * streetColor(districtW(vFogWorld.xz)) * lampward * exp(-max(vPart.y, 0.0) / 5.0) * NIGHT;
            // wet paint, metal and cloth shine along their edges and where they face the sky
            float sky = max(dot(normal, normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz)), 0.0);
 -          totalEmissiveRadiance += vec3(0.028, 0.042, 0.085) * rim * (1.0 + 1.6 * uRain) * NIGHT;
@@ -2297,7 +2302,7 @@ index 0d7fad8..489d307 100644
  #endif
  `;
 diff --git a/src/world/sky.ts b/src/world/sky.ts
-index a6a1324..bbb616c 100644
+index a6a1324..f2dd27d 100644
 --- a/src/world/sky.ts
 +++ b/src/world/sky.ts
 @@ -48,19 +48,19 @@ const dawn: Look = {
@@ -2332,7 +2337,7 @@ index a6a1324..bbb616c 100644
 +// sun and cool shade, and the orange-grey glow of a city after dark.
 +const clearNight: Look = {
 +  top: '#070b17', mid: '#0d1426', low: '#1d2234', after: '#2c2224', haze: '#272833', horizon: '#4e403d', wash: 1,
-+  sun: '#a9bcdc', sunI: 0.7, fill: '#5c6284', fillI: 0.22, hemiSky: '#46557c', hemiGround: '#7e6048', hemiI: 1.5,
++  sun: '#a9bcdc', sunI: 1.05, fill: '#666e94', fillI: 0.36, hemiSky: '#55668e', hemiGround: '#7e6048', hemiI: 1.9,
 +  night: 1, dir: 3, disc: '#eef2ff', cloud: '#1a1d2a', cloudLit: '#3c363c', grey: '#20232c', murk: '#2e2e36',
 +  shade: [1, 1, 1], light: [1, 1, 1], sat: 1, bloom: 0.62,
 +};
@@ -2362,7 +2367,7 @@ index a6a1324..bbb616c 100644
 +};
 +const clearDusk: Look = {
 +  top: '#131f3e', mid: '#243457', low: '#57506a', after: '#b26a52', haze: '#3e3e52', horizon: '#7e605e', wash: 1,
-+  sun: '#98a8d0', sunI: 0.7, fill: '#626c98', fillI: 0.25, hemiSky: '#5a6a9a', hemiGround: '#765a46', hemiI: 1.5,
++  sun: '#98a8d0', sunI: 1.0, fill: '#6872a0', fillI: 0.36, hemiSky: '#6272a2', hemiGround: '#765a46', hemiI: 1.8,
 +  night: 0.9, dir: 3, disc: '#eef0ff', cloud: '#262c44', cloudLit: '#8c5c60', grey: '#2a2c3a', murk: '#40404e',
 +  shade: [1, 1, 1], light: [1, 1, 1], sat: 1, bloom: 0.55,
 +};
@@ -2408,19 +2413,6 @@ index a6a1324..bbb616c 100644
      const raw = Math.min(1, Math.max(0, (h - h0) / Math.max(0.001, h1 - h0)));
      const t = raw * raw * (3 - 2 * raw);
      lookAt = [a, b, t];
-diff --git a/src/world/surfaces.ts b/src/world/surfaces.ts
-index 483ee4f..9670ffb 100644
---- a/src/world/surfaces.ts
-+++ b/src/world/surfaces.ts
-@@ -15,7 +15,7 @@ function array(data: Uint8Array, size: number, depth: number): DataArrayTexture
-   t.magFilter = LinearFilter;
-   t.minFilter = LinearMipmapLinearFilter;
-   t.generateMipmaps = true;
--  t.anisotropy = 4;
-+  t.anisotropy = 8;
-   t.needsUpdate = true;
-   return t;
- }
 diff --git a/src/world/textures.ts b/src/world/textures.ts
 index d74f170..c44c059 100644
 --- a/src/world/textures.ts
@@ -2449,18 +2441,24 @@ index f050ad4..5931ef5 100644
  
 diff --git a/tools/gfx/a.py b/tools/gfx/a.py
 new file mode 100644
-index 0000000..f6440c5
+index 0000000..9f0a6ce
 --- /dev/null
 +++ b/tools/gfx/a.py
-@@ -0,0 +1,8 @@
-+import json, os
-+os.makedirs(os.environ.get('GFX_OUT','/tmp/gfx'), exist_ok=True)
-+base=os.environ.get('GFX_OUT','/tmp/gfx')
-+hero={'at':[39.3,176,-6.3],'yaw':0,'angle':0.55,'dist':2.3}
-+views=[('1_square_day','square','day/clear'),('2_square_night','square','night/clear'),('3_residential_day',[1076,3.6,-2406.5,950,8,-2402],'day/clear'),
-+       ('4_river_sunset','river','sunset/clear'),('5_rain_night','street','night/rain'),('6_hero_day','hero','day/clear')]
-+shots=[{'file':n,'view':v,'cond':c,'style':'light','hero':hero} for n,v,c in views]
-+json.dump({'size':[960,540],'out':base+'/A/raw','shots':shots},open(base+'/a.json','w'))
+@@ -0,0 +1,14 @@
++# the views of the game's own look: python3 a.py [style] [outdir-name]
++import json, os, sys
++base = os.environ.get('GFX_OUT', '/tmp/gfx')
++os.makedirs(base, exist_ok=True)
++style = sys.argv[1] if len(sys.argv) > 1 else 'light'
++name = sys.argv[2] if len(sys.argv) > 2 else 'A'
++url = os.environ.get('GFX_URL', 'http://localhost:5401/')
++hero = {'angle': 0.55, 'dist': 3.1}
++residential = [1076, 3.6, -2406.5, 950, 8, -2402]
++views = [('1_square_day', 'square', 'day/clear'), ('2_square_night', 'square', 'night/clear'),
++         ('3_residential_day', residential, 'day/clear'), ('4_river_sunset', 'river', 'sunset/clear'),
++         ('5_rain_night', 'street', 'night/rain'), ('6_hero_noon', 'hero', 'day/clear'), ('7_hero_night', 'hero', 'night/clear')]
++shots = [{'file': n, 'view': v, 'cond': c, 'style': style, 'hero': hero} for n, v, c in views]
++json.dump({'url': url, 'size': [1280, 720], 'out': f'{base}/{name}/raw', 'shots': shots}, open(f'{base}/{name}.json', 'w'))
 diff --git a/tools/gfx/ab.py b/tools/gfx/ab.py
 new file mode 100644
 index 0000000..a296dbe
@@ -2476,33 +2474,74 @@ index 0000000..a296dbe
 +json.dump({'size':[960,540],'out':base+'/looks/raw','shots':shots},open(base+'/ab.json','w'))
 diff --git a/tools/gfx/el.py b/tools/gfx/el.py
 new file mode 100644
-index 0000000..d0eed5b
+index 0000000..c627b23
 --- /dev/null
 +++ b/tools/gfx/el.py
-@@ -0,0 +1,20 @@
-+import json, os
-+os.makedirs(os.environ.get('GFX_OUT','/tmp/gfx'), exist_ok=True)
-+base=os.environ.get('GFX_OUT','/tmp/gfx')
-+hero={'at':[39.3,176,-6.3],'yaw':0,'angle':0.55,'dist':2.3}
-+res=[1076,3.6,-2406.5,950,8,-2402]
-+rows=[
-+ ('1_ink', res, 'day/clear', {'ink':1}, {'ink':0}),
-+ ('2_halftone', 'square', 'day/clear', {'halftone':1}, {'halftone':0}),
-+ ('3_cel', 'hero', 'day/clear', {'cel':1}, {'cel':0}),
-+ ('4_offset', 'hero', 'day/clear', {'offset':1}, {'offset':0}),
-+ ('5_bloom', 'square', 'night/clear', {'bloom':True}, {'bloom':False}),
-+ ('6_volumetric', 'street', 'night/fog', {'volumetric':True}, {'volumetric':False}),
-+ ('7_wet', 'street', 'night/rain', {'wet':True}, {'wet':False}),
-+ ('8_grading', 'river', 'sunset/clear', {'grading':True}, {'grading':False}),
+@@ -0,0 +1,61 @@
++# the numbered on/off sheet of the comic elements: the game's look (A) with one switch changed per row
++#   python3 el.py            writes $GFX_OUT/el.json for looks.mjs
++#   python3 el.py sheet      composes $GFX_OUT/elements_sheet.png from the renders
++import json, os, sys
++base = os.environ.get('GFX_OUT', '/tmp/gfx')
++os.makedirs(base + '/looks/elements', exist_ok=True)
++# the switches as look A sets them
++A = {'ink': 0, 'halftone': 0, 'cel': 0.6, 'offset': 0, 'bloom': True, 'volumetric': True, 'wet': True, 'grading': True, 'colour': 1, 'rim': 1}
++hero = {'angle': 0.55, 'dist': 2.6}
++res = [1076, 3.6, -2406.5, 950, 8, -2402]
++# file, switch, value on, value off, view, time/weather, name, part of look A?
++rows = [
++    ('01_ink', 'ink', 1, 0, res, 'day/clear', 'Чернильные контуры', False),
++    ('02_halftone', 'halftone', 1, 0, 'square', 'day/clear', 'Растровые точки и штриховка в тенях', False),
++    ('03_cel', 'cel', 0.6, 0, 'square', 'day/clear', 'Мягкие ступени света на фигурах и предметах', True),
++    ('04_offset', 'offset', 1, 0, 'square', 'day/clear', 'Сдвиг печати (цветные края)', False),
++    ('05_bloom', 'bloom', True, False, 'square', 'night/clear', 'Свечение ярких огней', True),
++    ('06_volumetric', 'volumetric', True, False, 'street', 'night/fog', 'Объёмный свет в тумане и дожде', True),
++    ('07_wet', 'wet', True, False, 'street', 'night/rain', 'Отражения на мокрой дороге', True),
++    ('08_grading', 'grading', True, False, 'river', 'sunset/clear', 'Цветокоррекция по времени и погоде', True),
++    ('09_colour', 'colour', 1, 0, res, 'day/clear', 'Насыщенный «печатный» цвет', True),
++    ('10_rim', 'rim', 1, 0, 'hero', 'night/clear', 'Свет по краю фигуры', True),
 +]
-+shots=[]
-+for n,v,c,on,off in rows:
-+    shots.append({'file':n+'_on','view':v,'cond':c,'style':'off','set':on,'hero':hero})
-+    shots.append({'file':n+'_off','view':v,'cond':c,'style':'off','set':off,'hold':True})
-+json.dump({'size':[960,540],'out':base+'/looks/elements','shots':shots},open(base+'/el.json','w'))
++# where to zoom (x, y, width in the 960x540 frame) for elements the automatic choice misses
++ZOOM = {'02_halftone': (796, 372, 160), '03_cel': (718, 384, 132), '04_offset': (0, 150, 100), '10_rim': (410, 110, 160)}
++if sys.argv[1:] != ['sheet']:
++    shots = []
++    for n, key, on, off, view, cond, _, _ in rows:
++        shots.append({'file': n + '_on', 'view': view, 'cond': cond, 'style': 'light', 'set': {**A, key: on}, 'hero': hero})
++        shots.append({'file': n + '_off', 'view': view, 'cond': cond, 'style': 'light', 'set': {**A, key: off}, 'hold': True})
++    json.dump({'url': os.environ.get('GFX_URL', 'http://localhost:5401/'), 'size': [960, 540], 'out': base + '/looks/elements', 'shots': shots}, open(base + '/el.json', 'w'))
++    sys.exit()
++
++from PIL import Image, ImageChops, ImageDraw
++from sheet import font
++W, H, Z, HEAD, GAP = 640, 360, 480, 44, 8
++out = Image.new('RGB', (W * 2 + Z * 2 + GAP * 3, (H + HEAD + GAP) * len(rows)), (20, 20, 22))
++draw = ImageDraw.Draw(out)
++for i, (n, key, on, off, view, cond, name, used) in enumerate(rows):
++    y = i * (H + HEAD + GAP)
++    a, b = (Image.open(f'{base}/looks/elements/{n}_{s}.png').convert('RGB') for s in ('on', 'off'))
++    # zoom where the two differ most
++    diff = ImageChops.difference(a, b).convert('L').resize((a.width // 20, a.height // 20), Image.BOX)
++    cw, ch = a.width // 4, a.height // 4
++    best = max(((x, yy) for x in range(0, diff.width - cw // 20 + 1) for yy in range(0, diff.height - ch // 20 + 1)),
++               key=lambda p: sum(diff.crop((p[0], p[1], p[0] + cw // 20, p[1] + ch // 20)).tobytes()))
++    box = (best[0] * 20, min(best[1] * 20, a.height - ch), best[0] * 20 + cw, min(best[1] * 20, a.height - ch) + ch)
++    if n in ZOOM:
++        zx, zy, zw = ZOOM[n]
++        box = (zx, zy, zx + zw, zy + zw * 3 // 4)
++    draw.text((10, y + 9), f'{i + 1}. {name}  —  сейчас в стиле игры: {"ВКЛЮЧЕНО" if used else "выключено"}', fill=(255, 214, 90) if used else (200, 200, 205), font=font(24))
++    x = 0
++    for im, w, tag in ((a.resize((W, H), Image.LANCZOS), W, 'с элементом'), (b.resize((W, H), Image.LANCZOS), W, 'без'),
++                       (a.crop(box).resize((Z, H), Image.BICUBIC), Z, 'крупно: с'), (b.crop(box).resize((Z, H), Image.BICUBIC), Z, 'крупно: без')):
++        out.paste(im, (x, y + HEAD))
++        t = draw.textbbox((0, 0), tag, font=font(18))
++        draw.rectangle((x, y + HEAD, x + t[2] + 16, y + HEAD + t[3] + 10), fill=(0, 0, 0))
++        draw.text((x + 8, y + HEAD + 4), tag, fill=(255, 255, 255), font=font(18))
++        x += w + GAP
++out.save(base + '/elements_sheet.png')
++print(base + '/elements_sheet.png', out.size)
 diff --git a/tools/gfx/looks.mjs b/tools/gfx/looks.mjs
 new file mode 100644
-index 0000000..76f1adf
+index 0000000..4e59e61
 --- /dev/null
 +++ b/tools/gfx/looks.mjs
 @@ -0,0 +1,101 @@
@@ -2536,7 +2575,7 @@ index 0000000..76f1adf
 +await page.waitForSelector('#btn-play', { timeout: 600000 });
 +await page.evaluate(() => { window.__game.manual = true; });
 +await page.click('#btn-free');
-+await page.evaluate((q) => { window.__game.settings.set('quality', q); document.querySelector('#ui').style.display = 'none'; }, plan.quality ?? 'medium');
++await page.evaluate((q) => { const g = window.__game; window.__start = g.player.pos.clone(); g.settings.set('quality', q); document.querySelector('#ui').style.display = 'none'; }, plan.quality ?? 'medium');
 +console.log('loaded', ((Date.now() - t0) / 1000).toFixed(1), 's');
 +const statsFile = `${plan.out}/stats.json`;
 +const stats = existsSync(statsFile) ? JSON.parse(readFileSync(statsFile)) : {};
@@ -2547,19 +2586,19 @@ index 0000000..76f1adf
 +  await page.evaluate(async ({ time, weather, style, set }) => {
 +    const g = window.__game;
 +    g.settings.set('comic', style);
-+    const { look, publishLook } = await import('/src/render/look.ts');
-+    if (set) { Object.assign(look, set); publishLook(); g.applyLook(); }
++    if (set) { const { look, publishLook } = await import('/src/render/look.ts'); Object.assign(look, set); publishLook(); g.applyLook(); }
 +    g.sky.setTime(time); g.sky.setWeather(weather);
 +    for (let i = 0; i < 20; i++) g.sky.advance(0.25);
 +  }, { time, weather, style: shot.style, set: shot.set });
 +  const view = typeof shot.view === 'string' && shot.view !== 'hero' ? VIEWS[shot.view] : shot.view;
 +  // hold: the very same frame again (traffic, people and camera untouched), only the look changes
-+  if (shot.hold) await page.evaluate(() => { const g = window.__game, c = g.camera.camera; g.env.update(window.__focus, c.position); g.post.mirrors.haveProbe = false; g.render(); });
++  if (shot.hold) await page.evaluate(() => { const g = window.__game, c = g.camera.camera; g.env.update(window.__focus, c.position); if (g.post.mirrors) g.post.mirrors.haveProbe = false; g.render(); });
 +  else await page.evaluate(({ view, hero }) => {
 +    const g = window.__game, p = g.player, V = p.pos.constructor, cam = g.camera.camera;
 +    let at, to, fov = 62;
 +    if (view === 'hero') {
-+      const spot = hero?.at ?? [14, 3, 104];
++      // (by default the hero stands where the game begins, on a roof)
++      const spot = hero?.at ?? window.__start.toArray();
 +      p.teleport(new V(...spot), hero?.yaw ?? 0);
 +      const eye = new V(...spot);
 +      g.world.prewarm(eye);
@@ -2586,7 +2625,7 @@ index 0000000..76f1adf
 +    g.env.update(view === 'hero' ? p.pos : eye, cam.position);
 +    g.post.uniforms.uStreak.value = 0;
 +    g.post.uniforms.uDanger.value = 0;
-+    g.post.mirrors.haveProbe = false;
++    if (g.post.mirrors) g.post.mirrors.haveProbe = false;
 +    g.render();
 +  }, { view, hero: shot.hero });
 +
