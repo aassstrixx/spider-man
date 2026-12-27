@@ -184,7 +184,7 @@ export function facadeMaterial(merged = false): MeshToonMaterial {
             if (FALL > 0.01 && seen > 0.01) ring = ripples(vWorld.xz, uTime) * seen * FALL;
             // the moon in a ripple must not flare into a ball of light
             glow += min(envCity(vec3(V.x + ring.x * 0.12, -V.y, V.z + ring.y * 0.12), vWorld.xz) * fres * puddle * (0.6 + 0.2 * uRain), vec3(0.32, 0.36, 0.52));
-            glow += vec3(0.05, 0.065, 0.11) * ring.z * puddle;
+            glow += vec3(0.05, 0.065, 0.11) * ring.z * puddle * (1.0 - 0.7 * PHOTO);   // (a bright crest reads as a printed ring)
             roof *= 1.0 - 0.6 * puddle;
           }
           roof = mix(roof, base * 0.14 + vec3(0.036, 0.034, 0.038), 1.0 - smoothstep(0.5, 0.6, edge));
@@ -708,7 +708,7 @@ export function cityGroundMaterial(layer: number): MeshToonMaterial {
           vec3 R = reflect(V, n);
           float fres = 0.04 + 0.96 * pow(1.0 - clamp(-V.y, 0.0, 1.0), 4.0);
           glow += groundMirror(envCity(R, p), vW, V, R, fres, puddle, wet, wet * (0.02 + 0.5 * puddle + 0.14 * uRain)) * (1.0 - SNOW * 0.9) * WETLOOK;
-          glow += vec3(0.05, 0.065, 0.11) * ring.z * puddle;
+          glow += vec3(0.05, 0.065, 0.11) * ring.z * puddle * (1.0 - 0.7 * PHOTO);   // (a bright crest reads as a printed ring)
         }
         vec3 lampTint = mix(vec3(1.0, 0.74, 0.46), streetColor(dw), 0.2);
         glow += lampTint * (col * 1.5 + 0.02 + 0.05 * uRain) * lampPool * uNight;
@@ -743,7 +743,7 @@ export function waterMaterial(riverHalf: number, halfZ: number, pitch: number): 
         float ringFade = FALL * (1.0 - smoothstep(20.0, 60.0, length(vW - cameraPosition)));
         if (ringFade > 0.01) ring = ripples(vW.xz * 0.7, uTime) * ringFade;
         vec3 R = reflect(V, normalize(n + vec3(ring.x, 0.0, ring.y) * 0.35));
-        totalEmissiveRadiance += vec3(0.04, 0.055, 0.1) * ring.z;
+        totalEmissiveRadiance += vec3(0.04, 0.055, 0.1) * ring.z * (1.0 - 0.7 * PHOTO);
         R.y = abs(R.y);
         vec4 dw = districtW(vW.xz);
         vec3 refl = waterMirror(envCity(R, vW.xz), vW, V, R);
@@ -882,7 +882,9 @@ export function partMaterial(foliage = false): MeshToonMaterial {
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.62, 0.68, 0.8), SNOW * smoothstep(0.55, 0.85, upward) * step(length(vGlow), 0.01) * (1.0 - 0.55 * vCrown));
         #ifdef USE_FOG
           float rim = pow(1.0 - clamp(abs(dot(normal, normalize(vViewPosition))), 0.0, 1.0), 3.0);
-          totalEmissiveRadiance += diffuseColor.rgb * streetColor(districtW(vFogWorld.xz)) * 0.55 * exp(-max(vPart.y, 0.0) / 5.0) * NIGHT;
+          // (in a photograph lamp light falls from above, no brighter on a figure than on the ground at its feet)
+          float lampward = mix(0.55, 0.1 + 0.16 * max(dot(normal, normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz)), 0.0), PHOTO);
+          totalEmissiveRadiance += diffuseColor.rgb * streetColor(districtW(vFogWorld.xz)) * lampward * exp(-max(vPart.y, 0.0) / 5.0) * NIGHT;
           // wet paint, metal and cloth shine along their edges and where they face the sky
           float sky = max(dot(normal, normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz)), 0.0);
           totalEmissiveRadiance += vec3(0.028, 0.042, 0.085) * rim * (1.0 + 1.6 * uRain) * NIGHT * (1.0 - PHOTO);

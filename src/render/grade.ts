@@ -57,7 +57,7 @@ export function grade(): Grade {
   out.lampAir = night * (0.02 + 0.06 * fall + 0.1 * fog + 0.04 * snow);
   if (look.photo) {
     // one camera for every hour: exposure, then the filmic curve does the rest
-    out.exposure = (1.2 - 0.04 * night + 0.1 * overcast * day - 0.14 * low * (1 - overcast)) * (1 - 0.06 * storm);
+    out.exposure = (1.13 + 0.03 * night + 0.1 * overcast * day - 0.14 * low * (1 - overcast)) * (1 - 0.06 * storm);
     out.contrast = 0.04 - 0.03 * fog;
     out.lift = 0.012 * fog;
     for (let k = 0; k < 3; k++) {

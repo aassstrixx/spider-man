@@ -28,7 +28,7 @@ await page.goto(plan.url ?? 'http://localhost:5401/');
 await page.waitForSelector('#btn-play', { timeout: 600000 });
 await page.evaluate(() => { window.__game.manual = true; });
 await page.click('#btn-free');
-await page.evaluate((q) => { window.__game.settings.set('quality', q); document.querySelector('#ui').style.display = 'none'; }, plan.quality ?? 'medium');
+await page.evaluate((q) => { const g = window.__game; window.__start = g.player.pos.clone(); g.settings.set('quality', q); document.querySelector('#ui').style.display = 'none'; }, plan.quality ?? 'medium');
 console.log('loaded', ((Date.now() - t0) / 1000).toFixed(1), 's');
 const statsFile = `${plan.out}/stats.json`;
 const stats = existsSync(statsFile) ? JSON.parse(readFileSync(statsFile)) : {};
@@ -39,19 +39,19 @@ for (const shot of plan.shots) {
   await page.evaluate(async ({ time, weather, style, set }) => {
     const g = window.__game;
     g.settings.set('comic', style);
-    const { look, publishLook } = await import('/src/render/look.ts');
-    if (set) { Object.assign(look, set); publishLook(); g.applyLook(); }
+    if (set) { const { look, publishLook } = await import('/src/render/look.ts'); Object.assign(look, set); publishLook(); g.applyLook(); }
     g.sky.setTime(time); g.sky.setWeather(weather);
     for (let i = 0; i < 20; i++) g.sky.advance(0.25);
   }, { time, weather, style: shot.style, set: shot.set });
   const view = typeof shot.view === 'string' && shot.view !== 'hero' ? VIEWS[shot.view] : shot.view;
   // hold: the very same frame again (traffic, people and camera untouched), only the look changes
-  if (shot.hold) await page.evaluate(() => { const g = window.__game, c = g.camera.camera; g.env.update(window.__focus, c.position); g.post.mirrors.haveProbe = false; g.render(); });
+  if (shot.hold) await page.evaluate(() => { const g = window.__game, c = g.camera.camera; g.env.update(window.__focus, c.position); if (g.post.mirrors) g.post.mirrors.haveProbe = false; g.render(); });
   else await page.evaluate(({ view, hero }) => {
     const g = window.__game, p = g.player, V = p.pos.constructor, cam = g.camera.camera;
     let at, to, fov = 62;
     if (view === 'hero') {
-      const spot = hero?.at ?? [14, 3, 104];
+      // (by default the hero stands where the game begins, on a roof)
+      const spot = hero?.at ?? window.__start.toArray();
       p.teleport(new V(...spot), hero?.yaw ?? 0);
       const eye = new V(...spot);
       g.world.prewarm(eye);
@@ -78,7 +78,7 @@ for (const shot of plan.shots) {
     g.env.update(view === 'hero' ? p.pos : eye, cam.position);
     g.post.uniforms.uStreak.value = 0;
     g.post.uniforms.uDanger.value = 0;
-    g.post.mirrors.haveProbe = false;
+    if (g.post.mirrors) g.post.mirrors.haveProbe = false;
     g.render();
   }, { view, hero: shot.hero });
 

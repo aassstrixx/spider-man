@@ -6,7 +6,7 @@ import {
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { toonGradient } from '../fx/toon';
-import { heroPhoto, PHOTO_SURFACES } from '../render/heroPhoto';
+import { heroAfter, heroPhoto, PHOTO_SURFACES } from '../render/heroPhoto';
 import heroUrl from '../assets/models/hero.glb?url';
 import echoUrl from '../assets/models/echo.glb?url';
 import gruntUrl from '../assets/models/grunt.glb?url';
@@ -291,6 +291,7 @@ export class Character {
           s.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
             ${heroPhoto(surface)}`).replace('#include <opaque_fragment>', `
             ${surface === 'glow' ? '' : PHOTO_SURFACES.has(surface) ? `if (PHOTO < 0.5) {${SHADING[surface]}}` : `{${SHADING[surface]}}`}
+            ${heroAfter(surface)}
             outgoingLight = mix(outgoingLight, vec3(1.0, 0.96, 0.85), uFlash);
             if (uCamo > 0.001) {
               float band = sin(vRest.y * 70.0 - uTime * 7.0 + sin(vRest.x * 30.0 + uTime * 2.0) * 2.0);

@@ -79,7 +79,7 @@ const TIMELINE: [number, Look][] = [
 // sun and cool shade, and the orange-grey glow of a city after dark.
 const clearNight: Look = {
   top: '#070b17', mid: '#0d1426', low: '#1d2234', after: '#2c2224', haze: '#272833', horizon: '#4e403d', wash: 1,
-  sun: '#a9bcdc', sunI: 0.7, fill: '#5c6284', fillI: 0.22, hemiSky: '#46557c', hemiGround: '#7e6048', hemiI: 1.5,
+  sun: '#a9bcdc', sunI: 1.05, fill: '#666e94', fillI: 0.36, hemiSky: '#55668e', hemiGround: '#7e6048', hemiI: 1.9,
   night: 1, dir: 3, disc: '#eef2ff', cloud: '#1a1d2a', cloudLit: '#3c363c', grey: '#20232c', murk: '#2e2e36',
   shade: [1, 1, 1], light: [1, 1, 1], sat: 1, bloom: 0.62,
 };
@@ -109,7 +109,7 @@ const clearSunset: Look = {
 };
 const clearDusk: Look = {
   top: '#131f3e', mid: '#243457', low: '#57506a', after: '#b26a52', haze: '#3e3e52', horizon: '#7e605e', wash: 1,
-  sun: '#98a8d0', sunI: 0.7, fill: '#626c98', fillI: 0.25, hemiSky: '#5a6a9a', hemiGround: '#765a46', hemiI: 1.5,
+  sun: '#98a8d0', sunI: 1.0, fill: '#6872a0', fillI: 0.36, hemiSky: '#6272a2', hemiGround: '#765a46', hemiI: 1.8,
   night: 0.9, dir: 3, disc: '#eef0ff', cloud: '#262c44', cloudLit: '#8c5c60', grey: '#2a2c3a', murk: '#40404e',
   shade: [1, 1, 1], light: [1, 1, 1], sat: 1, bloom: 0.55,
 };

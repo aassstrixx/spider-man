@@ -24,6 +24,22 @@ const SURFACES: Record<string, string> = {
     gRough = 0.86; gCel = 1.0;`,
 };
 
+/**
+ * After dark, black latex under a natural sky has almost nothing to show. A dim
+ * fill from the camera's side keeps the shape, and the style's edge of light keeps
+ * the outline clear of dark walls. Nothing is added by day.
+ */
+const NIGHT_LATEX = `
+    float facing = clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0);
+    outgoingLight += vec3(0.007, 0.010, 0.020) * (0.35 + 0.65 * (1.0 - facing) * (1.0 - facing) + 0.5 * pow(facing, 3.0)) * NIGHT;
+    // (broad and soft: anything narrow along a silhouette reads as a drawn line)
+    outgoingLight += vec3(0.10, 0.19, 0.38) * smoothstep(0.2, 1.0, 1.0 - facing) * 0.22 * NIGHT * RIMLIGHT;`;
+
+/** GLSL to run after a figure's own shading has written outgoingLight */
+export function heroAfter(surface: string): string {
+  return surface === 'latex' || surface === 'mark' ? `if (PHOTO > 0.5) {${NIGHT_LATEX}\n}` : '';
+}
+
 /** GLSL for a figure's surface, to run before the lights are summed */
 export function heroPhoto(surface: string): string {
   const body = SURFACES[surface];
