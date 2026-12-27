@@ -1,5 +1,5 @@
 import {
-  AnimationClip, AnimationMixer, BackSide, Bone, Color, Euler, Group, LoopOnce, LoopRepeat, Mesh,
+  AnimationClip, AnimationMixer, BackSide, Bone, Color, Euler, Group, LoopOnce, LoopRepeat, Matrix4, Mesh,
   MeshBasicMaterial, MeshToonMaterial, Object3D, Quaternion, SkinnedMesh, Vector2, Vector3, Vector4,
   type AnimationAction, type WebGLRenderer,
 } from 'three';
@@ -30,6 +30,21 @@ async function parse(url: string) {
   return loader.parseAsync(bytes.buffer, '');
 }
 
+/** the same clip with left and right exchanged: the line in the other hand */
+function mirrored(clip: AnimationClip): AnimationClip {
+  const tracks = clip.tracks.map((t) => {
+    const [bone, prop] = t.name.split('.');
+    const other = bone.endsWith('L') ? `${bone.slice(0, -1)}R` : bone.endsWith('R') ? `${bone.slice(0, -1)}L` : bone;
+    const out = t.clone();
+    out.name = `${other}.${prop}`;
+    const v = out.values;
+    if (prop === 'quaternion') for (let i = 0; i < v.length; i += 4) { v[i + 1] = -v[i + 1]; v[i + 2] = -v[i + 2]; }
+    else for (let i = 0; i < v.length; i += 3) v[i] = -v[i];
+    return out;
+  });
+  return new AnimationClip(`${clip.name}~`, clip.duration, tracks);
+}
+
 /**
  * Loads the rigged GLB characters. Any model that keeps the bone names from
  * rig.ts and the same clip names can be dropped into assets/models.
@@ -39,12 +54,13 @@ export async function loadCharacters(progress: (p: number) => void): Promise<voi
   let done = 0;
   await Promise.all(kinds.map(async (k) => {
     const gltf = await parse(URLS[k]);
+    if (k === 'hero') for (const c of [...gltf.animations]) if (/^(line_|hang_|swing|catch_|release)/.test(c.name)) gltf.animations.push(mirrored(c));
     templates.set(k, { scene: gltf.scene as Group, clips: gltf.animations });
     progress(++done / kinds.length);
   }));
 }
 
-type Surface = 'glow' | 'woven' | 'latex' | 'skin' | 'eye' | 'hair';
+type Surface = 'glow' | 'woven' | 'latex' | 'skin' | 'eye' | 'hair' | 'mark';
 
 /**
  * The comic treatment of the figures, shared by all of them: `ink` scales the
@@ -187,7 +203,82 @@ const PAINT = `
   float dots = (1.0 - smoothstep(radius - 0.09, radius + 0.09, length(fract(cell) - 0.5))) * smoothstep(0.0, 0.25, turned) * uDots;
 `;
 
+/**
+ * The cut and cloth of the hero's own suit, worked out on the figure at rest so
+ * that it moves with him: knitted side and limb panels, raised boots and
+ * bracers, and fine stitched seams with a pale edge where the light catches.
+ */
+const CLOTH = `
+  float seamLine(float d, float w) { float a = fwidth(d) * 1.2 + 1e-5; return 1.0 - smoothstep(w, w + a, abs(d)); }
+  float inside(float d) { float a = fwidth(d) + 1e-5; return smoothstep(-a, a, d); }
+  /** x: panel cloth, y: seam, z: the lit lip beside a seam */
+  vec3 suitCut(vec3 p) {
+    float ax = abs(p.x), y = p.y, panel = 0.0, seam = 0.0, lip = 0.0;
+    // the line of the forearm in the rest pose, elbow to wrist
+    vec3 elbow = vec3(0.333, 1.152, -0.02), wrist = vec3(0.442, 0.915, 0.006);
+    vec3 q = vec3(ax, y, p.z), bone = wrist - elbow;
+    float t = dot(q - elbow, bone) / dot(bone, bone);
+    float off = length(q - elbow - bone * clamp(t, 0.0, 1.0));
+    bool arm = ax > 0.19 && y > 0.72 && y < 1.43;
+    #define CUT(d, mask) { float m_ = (mask); float d_ = (d); seam = max(seam, seamLine(d_, 0.0016) * m_); lip = max(lip, seamLine(d_ - 0.0045, 0.0017) * m_); }
+    if (arm) {
+      if (off < 0.07 && t > 0.0) {
+        // bracer: a slanted cuff below the elbow to the wrist
+        float top = 0.34 + (p.z - 0.0) * 2.2;
+        panel = max(panel, inside(t - top) * inside(0.96 - t));
+        CUT((t - top) * 0.26, 1.0) CUT((t - 0.96) * 0.26, 1.0) CUT((t - top - 0.16) * 0.26, inside(p.z))
+      }
+      CUT((t + 0.62 - p.z * 1.6) * 0.26, step(t, 0.0) * step(1.2, y))
+    } else {
+      // the flanks: a panel that opens from the waist to under the arm
+      if (y > 0.98 && y < 1.37) {
+        float edge = 0.064 + (y - 0.98) * 0.19;
+        panel = max(panel, inside(ax - edge) * inside(y - 1.05));
+        CUT(ax - edge, step(1.05, y))
+      }
+      // the yoke, dipping to the breastbone, and across the shoulder blades
+      if (y > 1.3 && ax < 0.19) CUT(y - 1.372 - ax * 0.55, 1.0)
+      // the belt
+      if (y > 0.97 && y < 1.09) { CUT(y - 1.048 + ax * 0.12, 1.0) CUT(y - 1.018 + ax * 0.12, 1.0) panel = max(panel, inside(y - 1.018 + ax * 0.12) * inside(1.048 - ax * 0.12 - y)); }
+      // thighs: an inner panel and a long slanted seam
+      if (y > 0.56 && y < 0.93) {
+        float inner = 0.062 + (0.93 - y) * 0.045;
+        panel = max(panel, inside(inner - ax) * inside(0.88 - y));
+        CUT(ax - inner, step(y, 0.88)) CUT((y - 0.77 - (ax - 0.11) * 1.3) * 0.6, step(inner, ax) * step(0.0, p.z))
+      }
+      // knees
+      float knee = (abs(ax - 0.11) / 0.036 + abs(y - 0.515) / 0.066 - 1.0) * 0.033;
+      if (p.z > 0.01 && y > 0.4 && y < 0.62) { panel = max(panel, inside(-knee)); CUT(knee, 1.0) }
+      // boots, their tops cut to a point at the shin
+      float boot = 0.305 + p.z * 0.75 - abs(ax - 0.112) * 0.5;
+      if (y < 0.42) {
+        panel = max(panel, inside(boot - y));
+        CUT(y - boot, 1.0) CUT(y - boot + 0.022, 1.0) CUT(y - 0.024, 1.0)
+        CUT(ax - 0.112 - p.z * 0.05, inside(p.z - 0.02) * step(0.05, y) * step(y, boot))
+      }
+    }
+    return vec3(panel, seam, lip);
+  }
+  /** a fine knit: rows of small diamonds, fading out before it can shimmer */
+  float knit(vec3 p) {
+    vec2 g = vec2(p.x + p.z * 0.7, p.y) / 0.0085;
+    float far = max(fwidth(g.x), fwidth(g.y));
+    float d = abs(fract(g.x + g.y) - 0.5) + abs(fract(g.x - g.y) - 0.5);
+    return (smoothstep(0.55, 0.75, d) - 0.35) * (1.0 - smoothstep(0.18, 0.55, far));
+  }
+`;
+
 const SHADING: Record<Exclude<Surface, 'glow'>, string> = {
+  // the emblem: flat cel red in two facets, holding its colour after dark
+  mark: `${PAINT}
+    halfLit = smoothstep(-0.3, -0.24, dot(normal, key));
+    lit = smoothstep(0.42, 0.47, dot(normal, key));
+    painted = mix(mix(albedo * vec3(0.42, 0.22, 0.45), albedo * vec3(0.78, 0.7, 0.8), halfLit), albedo * mix(vec3(1.06), tint * 1.2, 0.35), lit);
+    painted += albedo * 0.1;
+    // (on the red only: on a dark edge the glint reads as a brown smudge)
+    painted += vec3(0.16, 0.05, 0.04) * smoothstep(0.02, 0.2, albedo.r) * smoothstep(0.93, 0.99, dot(reflect(-view, normal), normalize(vec3(-0.3, 0.6, 0.7))));
+    painted *= 1.0 - 0.2 * dots * (1.0 - halfLit);
+    outgoingLight = painted;`,
   // the enemies' woven coats
   woven: `
     vec3 view = normalize(vViewPosition);
@@ -232,6 +323,18 @@ const SHADING: Record<Exclude<Surface, 'glow'>, string> = {
     // finer screen dots spilling from the shadow toward the half tone
     float fine = 1.0 - smoothstep(0.18, 0.3, length(fract(mat2(0.9659, 0.2588, -0.2588, 0.9659) * gl_FragCoord.xy / max(3.0, uView.y * 0.0036)) - 0.5));
     painted += vec3(0.05, 0.008, 0.07) * fine * (1.0 - smoothstep(-0.55, 0.05, dot(normal, key))) * uFilm * uDots;
+    if (uSuit > 0.5) {
+      vec3 cut = suitCut(vRest);
+      float near = 1.0 - smoothstep(7.0, 16.0, length(vViewPosition));
+      // panels are a matte blue-charcoal knit against the gloss of the rest
+      vec3 cloth = mix(vec3(0.0075, 0.0085, 0.016), vec3(0.028, 0.03, 0.048), 0.45 * halfLit + 0.55 * lit);
+      cloth *= 1.0 + knit(vRest) * 1.1;
+      painted = mix(painted, max(cloth, painted * 0.9), cut.x * (1.0 - rim));
+      painted *= 1.0 + knit(vRest * 1.7) * 0.35 * (1.0 - cut.x);
+      painted = mix(painted, vec3(0.0015, 0.0012, 0.004), cut.y * near);
+      // his own trim: a thin cold teal beside the seams, like light off a broken edge
+      painted += vec3(0.012, 0.13, 0.135) * cut.z * (0.35 + 0.65 * halfLit) * (0.3 + 0.7 * near);
+    }
     outgoingLight = painted;`,
   skin: `${PAINT}
     // faces take broader, gentler steps than cloth, without the brush grain, so features don't break up
@@ -281,6 +384,8 @@ export class Character {
   private aimed = { L: { upper: new Quaternion(), fore: new Quaternion(), at: -1 }, R: { upper: new Quaternion(), fore: new Quaternion(), at: -1 } };
   /** time waiting to be drawn while a pose is held */
   private held = 0;
+  /** the line is in the left hand: clips drawn for the right are played mirrored */
+  mirror = false;
 
   constructor(readonly kind: CharacterKind) {
     const t = templates.get(kind);
@@ -299,9 +404,9 @@ export class Character {
         ? new MeshBasicMaterial({ vertexColors: true, color: new Color(1.5, 1.5, 1.5) })
         : new MeshToonMaterial({ vertexColors: true, gradientMap: toonGradient() });
       mat.onBeforeCompile = (s) => {
-        Object.assign(s.uniforms, this.uniforms, { uView: view, uDots: comic.dots, uSoak: soak, uFilm: comic.film });
+        Object.assign(s.uniforms, this.uniforms, { uView: view, uDots: comic.dots, uSoak: soak, uFilm: comic.film, uSuit: { value: this.kind === 'hero' ? 1 : 0 } });
         s.vertexShader = 'varying vec3 vRest;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvRest = position;');
-        s.fragmentShader = 'uniform vec3 uRim; uniform float uCamo; uniform float uTime; uniform float uFlash; uniform vec2 uView; uniform float uDots; uniform float uSoak; uniform float uFilm; varying vec3 vRest;\n' + NOISE +
+        s.fragmentShader = 'uniform vec3 uRim; uniform float uCamo; uniform float uTime; uniform float uFlash; uniform vec2 uView; uniform float uDots; uniform float uSoak; uniform float uFilm; uniform float uSuit; varying vec3 vRest;\n' + NOISE + CLOTH +
           s.fragmentShader.replace('#include <opaque_fragment>', `
             ${surface === 'glow' ? '' : `{${SHADING[surface]}}`}
             outgoingLight = mix(outgoingLight, vec3(1.0, 0.96, 0.85), uFlash);
@@ -314,13 +419,15 @@ export class Character {
             #include <opaque_fragment>`);
       };
       mat.customProgramCacheKey = () => `char-${surface}`;
+      // (the emblem lies a hair off the suit)
+      if (surface === 'mark') Object.assign(mat, { polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 });
       mesh.material = mat;
       this.materials.push(mat);
       mesh.castShadow = !glow;
       mesh.frustumCulled = false;
       mesh.onBeforeRender = measure;
       // no lines around lights or eyes; hair gets a fine one so brows and curls don't clot
-      if (!glow && surface !== 'eye') {
+      if (!glow && surface !== 'eye' && surface !== 'mark') {
         const line = inkMaterial(this.uniforms, surface === 'hair' ? 0.45 : surface === 'skin' ? 0.7 : 1, this.kind === 'hero');
         const ink = new SkinnedMesh(mesh.geometry, line);
         ink.name = 'ink';
@@ -361,6 +468,7 @@ export class Character {
   private surfaceOf(name: string): Surface {
     if (name.endsWith('glow')) return 'glow';
     if (this.kind === 'grunt' || this.kind === 'brute') return 'woven';
+    if (name.endsWith('mark')) return 'mark';
     if (name.endsWith('skin')) return 'skin';
     if (name.endsWith('eye')) return 'eye';
     if (name.endsWith('hair')) return 'hair';
@@ -378,10 +486,11 @@ export class Character {
   }
 
   has(name: string) { return this.actions.has(name); }
+  private action(name: string) { return (this.mirror ? this.actions.get(`${name}~`) : undefined) ?? this.actions.get(name); }
   duration(name: string) { return this.actions.get(name)?.getClip().duration ?? 0.4; }
 
   play(name: string, o: PlayOptions = {}) {
-    const next = this.actions.get(name);
+    const next = this.action(name);
     if (!next) return;
     next.timeScale = o.speed ?? 1;
     if (this.current === next && !o.restart) return;
@@ -413,7 +522,7 @@ export class Character {
   blend(shares: Record<string, number>, name: string, fade = 0.2) {
     const want = new Map<AnimationAction, number>();
     for (const [clip, w] of Object.entries(shares)) {
-      const a = this.actions.get(clip);
+      const a = this.action(clip);
       if (!a || w <= 1e-3) continue;
       if (!this.weights.has(a)) {
         a.reset().setLoop(LoopRepeat, Infinity).play();
@@ -422,6 +531,27 @@ export class Character {
       want.set(a, w);
     }
     // time held back by a pose on twos belongs to the clip being left, not to the change
+    if (this.currentName !== name) this.held = 0;
+    this.mixTo(want, fade);
+    this.current = null;
+    this.currentName = name;
+  }
+
+  /**
+   * Walking, running and sprinting mixed by speed, every stride at the same
+   * moment of its cycle so that the feet agree. `phase` counts cycles.
+   */
+  stride(shares: Record<string, number>, name: string, phase: number, fade = 0.18) {
+    const want = new Map<AnimationAction, number>();
+    for (const [clip, w] of Object.entries(shares)) {
+      const a = this.actions.get(clip);
+      if (!a || w <= 1e-3) continue;
+      if (!this.weights.has(a)) a.reset().setLoop(LoopRepeat, Infinity).play();
+      a.paused = false;
+      a.timeScale = 0;
+      a.time = (phase - Math.floor(phase)) * a.getClip().duration;
+      want.set(a, w);
+    }
     if (this.currentName !== name) this.held = 0;
     this.mixTo(want, fade);
     this.current = null;
@@ -540,7 +670,92 @@ export class Character {
     const qf = new Quaternion().setFromUnitVectors(restFore, restUpper).premultiply(new Quaternion().setFromAxisAngle(hinge, fold));
     upper.quaternion.slerp(qu, weight);
     fore.quaternion.slerp(qf, weight);
-    // however the two poses lie to each other, a joint never jumps between steps
+    this.settleArm(side, upper, fore);
+    hand.quaternion.slerp(new Quaternion(), weight);
+    this.close(side, curl, weight);
+  }
+
+  /**
+   * Put a fist on a point in the world: the elbow and shoulder are solved for it
+   * (two bones), the elbow falling out and down, the fingers closed by `curl`.
+   * This is how both hands take hold of the line.
+   */
+  reachArm(side: 'L' | 'R', target: Vector3, weight: number, curl = 1) {
+    const shoulder = this.bones.get(`shoulder${side}`), upper = this.bones.get(`upperArm${side}`);
+    const fore = this.bones.get(`foreArm${side}`), hand = this.bones.get(`hand${side}`), chest = this.bones.get('chest');
+    if (!shoulder || !upper || !fore || !hand || !chest || weight <= 0) return;
+    const s = side === 'L' ? 1 : -1;
+    this.root.updateMatrixWorld(true);
+    for (const b of [shoulder, upper, fore, hand, this.bones.get(`delt${side}`)]) this.bend(b);
+    const chestQ = chest.getWorldQuaternion(new Quaternion());
+    // the collarbone lifts toward what is being reached for
+    const first = target.clone().sub(upper.getWorldPosition(new Vector3())).normalize();
+    const inChest = first.applyQuaternion(shoulder.parent!.getWorldQuaternion(new Quaternion()).invert());
+    const lift = clavicle([inChest.x, inChest.y, inChest.z], s);
+    shoulder.quaternion.slerp(new Quaternion().setFromEuler(new Euler(lift[0], lift[1], lift[2], 'YXZ')), weight);
+    shoulder.updateMatrixWorld(true);
+
+    const root = upper.getWorldPosition(new Vector3());
+    const l1 = fore.position.length(), l2 = hand.position.length() + 0.07;
+    const u = target.clone().sub(root);
+    const d = Math.max(Math.abs(l1 - l2) + 0.03, Math.min(l1 + l2 - 0.004, u.length()));
+    u.normalize();
+    const pole = new Vector3(0.85 * s, -0.45, -0.3).applyQuaternion(chestQ);
+    pole.addScaledVector(u, -pole.dot(u));
+    if (pole.lengthSq() < 1e-4) pole.set(s, 0, 0).applyQuaternion(chestQ).addScaledVector(u, -u.dot(pole));
+    pole.normalize();
+    const a = (l1 * l1 - l2 * l2 + d * d) / (2 * d);
+    const elbow = root.clone().addScaledVector(u, a).addScaledVector(pole, Math.sqrt(Math.max(0, l1 * l1 - a * a)));
+    const inv = shoulder.getWorldQuaternion(new Quaternion()).invert();
+    const up = elbow.clone().sub(root).normalize().applyQuaternion(inv);
+    const low = root.addScaledVector(u, d).sub(elbow).normalize().applyQuaternion(inv);
+    // the elbow is a hinge: the upper arm rolls until the forearm can fold its way
+    const restUpper = fore.position.clone().normalize(), restFore = hand.position.clone().normalize();
+    const forward = new Vector3(0, 0, 1).addScaledVector(restUpper, -restUpper.z).normalize();
+    const hinge = new Vector3().crossVectors(restUpper, forward).normalize();
+    const flex = up.angleTo(low);
+    const bend = low.clone().addScaledVector(up, -low.dot(up));
+    if (bend.lengthSq() < 1e-6) bend.copy(forward).addScaledVector(up, -forward.dot(up));
+    bend.normalize();
+    const frame = (x: Vector3, y: Vector3) => new Quaternion().setFromRotationMatrix(new Matrix4().makeBasis(x, y, new Vector3().crossVectors(x, y)));
+    const qu = frame(up, bend).multiply(frame(restUpper, forward).invert());
+    const qf = new Quaternion().setFromAxisAngle(hinge, flex - Math.atan2(restFore.dot(forward), restFore.dot(restUpper)));
+    upper.quaternion.slerp(qu, weight);
+    fore.quaternion.slerp(qf, weight);
+    this.settleArm(side, upper, fore);
+    hand.quaternion.slerp(new Quaternion(), weight);
+    this.close(side, curl, weight);
+  }
+
+  /** however two poses lie to each other, a joint never jumps between steps */
+  /**
+   * Bring the end of a two-bone limb to a spot, keeping the way it is already
+   * bent: the elbow or knee opens or closes, then the whole limb swings over.
+   */
+  limbTo(kind: 'arm' | 'leg', side: 'L' | 'R', target: Vector3) {
+    const upper = this.bend(this.bones.get(`${kind === 'arm' ? 'upperArm' : 'thigh'}${side}`));
+    const fore = this.bend(this.bones.get(`${kind === 'arm' ? 'foreArm' : 'shin'}${side}`));
+    const end = this.bones.get(`${kind === 'arm' ? 'hand' : 'foot'}${side}`);
+    if (!upper?.parent || !fore?.parent || !end) return;
+    this.root.updateMatrixWorld(true);
+    const a = upper.getWorldPosition(new Vector3()), b = fore.getWorldPosition(new Vector3()), c = end.getWorldPosition(new Vector3());
+    const l1 = a.distanceTo(b), l2 = b.distanceTo(c);
+    const d = Math.max(Math.abs(l1 - l2) + 0.04, Math.min(l1 + l2 - 0.002, a.distanceTo(target)));
+    const turn = (bone: Bone, q: Quaternion) => {
+      const parent = bone.parent!.getWorldQuaternion(new Quaternion());
+      bone.quaternion.premultiply(parent.clone().invert().multiply(q).multiply(parent));
+      bone.updateMatrixWorld(true);
+    };
+    const ba = a.clone().sub(b).normalize(), bc = c.clone().sub(b).normalize();
+    const axis = new Vector3().crossVectors(ba, bc);
+    if (axis.lengthSq() < 1e-6) axis.set(1, 0, 0).applyQuaternion(upper.getWorldQuaternion(new Quaternion()));
+    const want = Math.acos(Math.max(-1, Math.min(1, (l1 * l1 + l2 * l2 - d * d) / (2 * l1 * l2))));
+    turn(fore, new Quaternion().setFromAxisAngle(axis.normalize(), want - ba.angleTo(bc)));
+    const now = end.getWorldPosition(new Vector3()).sub(a).normalize();
+    turn(upper, new Quaternion().setFromUnitVectors(now, target.clone().sub(a).normalize()));
+  }
+
+  private settleArm(side: 'L' | 'R', upper: Bone, fore: Bone) {
     const now = this.uniforms.uTime.value, was = this.aimed[side];
     if (now - was.at < 0.1) {
       const most = 21 * Math.max(now - was.at, 1 / 240);
@@ -551,8 +766,10 @@ export class Character {
     was.fore.copy(fore.quaternion);
     was.at = now;
     this.bones.get(`delt${side}`)?.quaternion.identity().slerp(upper.quaternion, 0.5);
-    hand.quaternion.slerp(new Quaternion(), weight);
-    const grip = 0.15 + 1.2 * curl;
+  }
+
+  private close(side: 'L' | 'R', curl: number, weight: number) {
+    const s = side === 'L' ? 1 : -1, grip = 0.15 + 1.2 * curl;
     for (const f of FINGERS) for (const j of [1, 2] as const) this.bend(this.bones.get(`${f}${j}${side}`))?.quaternion.slerp(fingerQuat(f, j, s, grip, (1 - curl) * 0.9), weight);
   }
 

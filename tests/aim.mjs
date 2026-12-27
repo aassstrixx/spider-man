@@ -43,11 +43,18 @@ const result = await page.evaluate(() => {
     }
   };
 
+  /** the nearest thing along a line: walls and ledges, or a slender thing (pole, tree, cable, car) within throwing range */
+  const first = (from, dir, max) => {
+    const a = g.physics.raycast(from, dir, max), b = g.world.grapple.raycast(from, dir, Math.min(a ? a.distance : max, 115));
+    return b ?? a;
+  };
+
   /** what the crosshair is really on, worked out independently of the game */
   const underCrosshair = () => {
     const o = cam.camera.position.clone(), d = cam.forward, chest = p.chest;
     const from = o.clone().addScaledVector(d, Math.max(0, chest.clone().sub(o).dot(d)));
-    const seen = g.physics.raycast(from, d, 450);
+    g.world.solidify(p.pos, p.vel, o, d);
+    const seen = first(from, d, 450);
     if (!seen) return null;
     const to = seen.point.clone().sub(chest), len = to.length();
     const way = g.physics.raycast(chest, to.normalize(), len - 0.05);
@@ -119,7 +126,8 @@ const result = await page.evaluate(() => {
     const want = underCrosshair();
     if (!want || !want.blocked) continue;
     const d = want.hit.point.distanceTo(p.chest);
-    if (d < 3.5 || d > 94 || (want.hit.normal.y > 0.7 && want.hit.point.y < p.pos.y + 0.6)) continue;
+    // (nearer than this the hero is there at once and lets the line go in the same step)
+    if (d < 4.5 || d > 94 || (want.hit.normal.y > 0.7 && want.hit.point.y < p.pos.y + 0.6)) continue;
     g.input.simulate('Mouse0', true);
     g.step(1 / 60);
     inWay.push(p.anchor ? p.anchor.point.distanceTo(want.hit.point) : 999);

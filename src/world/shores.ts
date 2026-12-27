@@ -11,6 +11,7 @@ import {
 } from 'three';
 import type { Physics } from '../physics/Physics';
 import { rng } from '../core/math';
+import type { Grapple } from '../traversal/Grapple';
 import { worldGradient, worldUniforms } from './materials';
 import { bulbs } from './scenery';
 import { Horizon, containerShip, tanker, foamMaterial, wakeGeometry, SHIP_SOLIDS } from './horizon';
@@ -463,6 +464,7 @@ export class Shores {
       const mesh = new InstancedMesh(geo, propMat, list.length);
       const wake = new InstancedMesh(wakeGeometry(beam, long), foam, list.length);
       mesh.frustumCulled = wake.frustumCulled = false;
+      mesh.userData.moving = wake.userData.moving = true;
       wake.renderOrder = 2;
       list.forEach(([cx, cz, rx, rz, speed], index) => this.boats.push({ mesh, wake, stern: long * 0.4, index, cx, cz, rx, rz, speed, phase: index * 2.4 + rx }));
       scene.add(mesh, wake);
@@ -653,7 +655,15 @@ export class Shores {
     const paints = ['#c89410', '#c89410', '#8a1c28', '#1c3a7a', '#c4c4cc', '#14584a', '#181820', '#e8e4dc'].map((c) => new Color(c));
     this.lanes.forEach((_, i) => this.cars.setColorAt(i, paints[(r() * paints.length) | 0]));
     this.cars.frustumCulled = false;
+    this.cars.userData.moving = true;
     scene.add(this.cars);
+  }
+
+  /** boats and cars under way can be hooked, and carry the line with them */
+  hook(grapple: Grapple) {
+    this.lanes.forEach((_, i) => grapple.instance(this.cars, i));
+    for (const b of this.boats) grapple.instance(b.mesh, b.index);
+    this.horizon.hook(grapple);
   }
 
   update(dt: number, focus?: Vector3) {

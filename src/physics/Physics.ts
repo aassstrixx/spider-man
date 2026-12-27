@@ -27,6 +27,26 @@ export class Physics {
   }
 
   /** static box given by centre and full size; optional rotation about Z (ramps) */
+  /** slender things a flight passes by: see Detail */
+  readonly thin = new Set<number>();
+
+  /** a box turned about the upright */
+  addTurned(x: number, y: number, z: number, w: number, h: number, d: number, yaw: number) {
+    const desc = RAPIER.ColliderDesc.cuboid(w / 2, h / 2, d / 2).setTranslation(x, y, z);
+    if (yaw) desc.setRotation({ x: 0, y: Math.sin(yaw / 2), z: 0, w: Math.cos(yaw / 2) });
+    return this.world.createCollider(desc);
+  }
+  /** a convex solid from its corners, given in world space */
+  addHull(points: Float32Array) {
+    const desc = RAPIER.ColliderDesc.convexHull(points);
+    return desc ? this.world.createCollider(desc) : null;
+  }
+  drop(handle: number) {
+    const c = this.world.getCollider(handle);
+    if (c) this.world.removeCollider(c, false);
+    this.thin.delete(handle);
+  }
+
   addCylinder(x: number, y: number, z: number, radius: number, h: number) {
     return this.world.createCollider(RAPIER.ColliderDesc.cylinder(h / 2, radius).setTranslation(x, y, z));
   }
@@ -74,9 +94,9 @@ export class Physics {
   }
 
   /** Collide-and-slide a character capsule. `feet` is updated in place. */
-  move(collider: RAPIER.Collider, feet: Vector3, delta: Vector3, centre = CENTRE) {
+  move(collider: RAPIER.Collider, feet: Vector3, delta: Vector3, centre = CENTRE, flying = false) {
     collider.setTranslation({ x: feet.x, y: feet.y + centre, z: feet.z });
-    this.controller.computeColliderMovement(collider, delta, undefined, undefined, (c) => !this.bodies.has(c.handle));
+    this.controller.computeColliderMovement(collider, delta, undefined, undefined, (c) => !this.bodies.has(c.handle) && !(flying && this.thin.has(c.handle)));
     const m = this.controller.computedMovement();
     feet.x += m.x; feet.y += m.y; feet.z += m.z;
     const normals: Vector3[] = [];

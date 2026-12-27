@@ -1,5 +1,5 @@
-// Play tests for the movement rules: walls bounce unless gripped, kicks, tricks
-// and their chains, and coming down on purpose.
+// Play tests for the movement rules: walls bounce unless gripped, kicks, one
+// trick a flight, and coming down on purpose.
 // Usage: node tests/movement.mjs [url] [outDir]   (a dev or preview server must be running)
 import { createRequire } from 'node:module';
 import { mkdirSync } from 'node:fs';
@@ -149,74 +149,81 @@ const drop = await page.evaluate(() => {
 });
 check('letting go of Shift keeps hold, Space jumps off', drop.mode === 'air', JSON.stringify(drop));
 
-const tricks = await page.evaluate(() => {
-  const g = window.__game, T = window.T, p = g.player;
-  g.begin(false);
-  T.clear();
-  p.teleport(new T.V(0, 260, 0).copy(g.world.city.start).setY(260), 0);
-  p.mode = 'air';
-  const seen = [];
-  let chain = 0, last = '';
-  const keys = ['KeyW', 'KeyS', 'KeyA', 'KeyD'];
-  let k = 0;
-  T.press(keys[0], true);
-  T.tap('KeyR');
-  T.run(60 * 5, () => {
-    const a = p.action;
-    if (a && a.name !== last) { seen.push(a.name); last = a.name; }
-    chain = Math.max(chain, p.chain);
-    if (a && a.t / a.dur > 0.6 && a.t / a.dur < 0.63) {
-      T.press(keys[k], false);
-      k = (k + 1) % 4;
-      T.press(keys[k], true);
-      T.tap('KeyR');
-    }
-    return seen.length < 6;
-  });
-  T.clear();
-  return { seen, chain };
-});
-check('tricks chain, differ by direction and build a count', new Set(tricks.seen).size >= 4 && tricks.chain >= 3, JSON.stringify(tricks));
-await shot('trick');
-
-// no buttons at all: tricks turn by themselves, a hop does not set one off, and the line is never blocked
-const auto = await page.evaluate(() => {
-  const g = window.__game, p = g.player, V = p.pos.constructor;
-  const TRICK = /^(twist|screw|spin|star|scissor|flip|pike|double|swan|backflip|layout|jackknife|barrel_|cartwheel_|corkscrew_|line_(spin|flip|scissor|fan)|wall(flip|spin))/;
-  const clear = () => { g.begin(false); for (const c of ['KeyW', 'KeyA', 'KeyD', 'KeyR', 'Mouse0', 'Space', 'ShiftLeft', 'ControlLeft']) g.input.simulate(c, false); };
-  const fly = (n) => {
+// one turn for each flight: after a release, after a launch, and never a string of them
+const TRICK_NAMES = 'twist|screw|spin|star|scissor|butterfly|grab|lotus|scorpion|flare|windmill|flip|pike|double|swan|webster|arabian|cannonball|backflip|layout|jackknife|gainer|full_out|eagle|kickout|torpedo|rodeo|barrel_[lr]|cartwheel_[lr]|corkscrew_[lr]|wallflip|wallspin|snap_\\w+|line_(spin|flip|scissor|fan|whirl|overhead|cork)';
+const flights = await page.evaluate((names) => {
+  const g = window.__game, T = window.T, p = g.player, TRICK = new RegExp(`^(${names})$`);
+  // open ground in the square (the story itself starts on a roof above it)
+  const s = { x: 383, y: 2.85, z: -130.6 };
+  const watch = (n, each) => {
     const seen = [];
     let last = '';
-    for (let i = 0; i < n; i++) {
-      g.step(1 / 60);
+    T.run(n, (i) => {
       const name = p.action?.name ?? '';
       if (name !== last && TRICK.test(name)) seen.push(name);
       last = name;
-    }
+      return each?.(i);
+    });
     return seen;
   };
+  const results = [];
+  const keys = ['KeyW', 'KeyS', 'KeyA', 'KeyD'];
+  for (let k = 0; k < 8; k++) {
+    g.begin(false);
+    T.clear();
+    p.teleport(new T.V(s.x, 55, s.z), 0);
+    p.mode = 'air';
+    p.vel.set(0, 0, 16);
+    g.camera.yaw = 0;
+    g.camera.snap(p);
+    // swing, let go, and watch the whole flight that follows, pressing the trick key too
+    T.press('Mouse0', true);
+    T.run(70 + k * 6);
+    const hung = p.mode === 'swing';
+    T.press('Mouse0', false);
+    if (k % 2) T.press(keys[(k >> 1) % 4], true);
+    const seen = watch(200, (i) => {
+      if (k >= 4 && i % 40 === 39) T.tap('KeyR');
+      return p.mode === 'air';
+    });
+    T.clear();
+    results.push({ hung, seen });
+  }
+  return results;
+}, TRICK_NAMES);
+check('every release turns a trick by itself', flights.filter((f) => f.hung && f.seen.length >= 1).length >= 7, JSON.stringify(flights.map((f) => f.seen)));
+check('and only one: never a string of them', flights.every((f) => f.seen.length <= 1), JSON.stringify(flights.map((f) => f.seen.length)));
+check('the tricks are varied', new Set(flights.flatMap((f) => f.seen)).size >= 4, [...new Set(flights.flatMap((f) => f.seen))].join(' '));
+await shot('trick');
+
+// a hop sets no trick off, and a trick never holds up the next line
+const auto = await page.evaluate((names) => {
+  const g = window.__game, p = g.player, V = p.pos.constructor, TRICK = new RegExp(`^(${names})$`);
+  const clear = () => { g.begin(false); for (const c of ['KeyW', 'KeyA', 'KeyD', 'KeyR', 'Mouse0', 'Space', 'ShiftLeft', 'ControlLeft']) g.input.simulate(c, false); };
+  const run = (n) => { const seen = []; let last = ''; for (let i = 0; i < n; i++) { g.step(1 / 60); const name = p.action?.name ?? ''; if (name !== last && TRICK.test(name)) seen.push(name); last = name; } return seen; };
   clear();
-  p.teleport(new V(0, 170, 0), 0);
-  p.launch(new V(0, 10, 18));
-  const long = fly(260);
-  clear();
-  p.teleport(g.world.city.start.clone ? g.world.city.start.clone() : new V().copy(g.world.city.start), 0);
-  fly(30);
+  p.teleport(new V(383, 2.85, -130.6), 0);
+  run(30);
   g.input.simulate('Space', true);
   g.step(1 / 60);
   g.input.simulate('Space', false);
-  const hop = fly(80);
+  const hop = run(80);
   clear();
-  p.teleport(new V(-240, 60, 0), Math.PI / 2);
-  p.launch(new V(20, 8, 0));
+  p.teleport(new V(-240, 90, 0), Math.PI / 2);
+  p.mode = 'air';
+  p.vel.set(16, 0, 0);
+  g.camera.yaw = Math.PI / 2;
+  g.camera.snap(p);
+  g.input.simulate('Mouse0', true);
+  run(60);
+  g.input.simulate('Mouse0', false);
   let waited = 0;
-  while (!p.action && waited++ < 90) g.step(1 / 60);
+  while (!TRICK.test(p.action?.name ?? '') && waited++ < 90) g.step(1 / 60);
   const during = p.action?.name ?? '';
   g.input.simulate('Mouse0', true);
   g.step(1 / 60);
-  return { long, hop, during, hooked: p.mode === 'swing' };
-});
-check('tricks play by themselves in open air, varied', auto.long.length >= 3 && new Set(auto.long).size >= 3, JSON.stringify(auto.long));
+  return { hop, during, hooked: p.mode === 'swing' };
+}, TRICK_NAMES);
 check('a small hop sets no trick off', auto.hop.length === 0, JSON.stringify(auto.hop));
 check('a trick never holds up the next line', !!auto.during && auto.hooked, auto.during);
 
@@ -224,8 +231,7 @@ const down = await page.evaluate(() => {
   const g = window.__game, T = window.T, p = g.player;
   g.begin(false);
   T.clear();
-  const s = new T.V().copy(g.world.city.start);
-  p.teleport(s.setY(s.y + 30), 0);
+  p.teleport(new T.V(383, 33, -130.6), 0);
   p.mode = 'air';
   g.camera.snap(p);
   T.press('KeyW', true);
@@ -246,7 +252,7 @@ const style = await page.evaluate(() => {
   const g = window.__game, T = window.T, p = g.player;
   g.begin(false);
   T.clear();
-  p.teleport(new T.V().copy(g.world.city.start).setY(50), 0);
+  p.teleport(new T.V(383, 50, -130.6), 0);
   p.mode = 'air';
   p.vel.set(0, 0, 18);
   g.camera.yaw = 0;

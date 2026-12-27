@@ -423,6 +423,58 @@ export function buildClips(): AnimationClip[] {
   sway('hang_catch', 1.6, H({ hips: [0.42, -0.14, 0.04], spine: [-0.16, 0, 0], chest: [-0.18, -0.12, 0], neck: [-0.05, 0, 0], head: [-0.16, 0.08, 0], aL: [0.7, 0.3, -0.65], fL: [0.45, 0.55, -0.7], tL: [0.12, -0.9, -0.42], sL: [0.02, -0.55, -0.84], tR: [0.09, -0.97, -0.22], sR: [0.02, -0.72, -0.69], pL: 1, pR: 1.05, gL: 0.1, oL: 0.9 }), 0.4);
   sway('hang_long', 1.5, H({ hips: [0.24, 0.06, -0.06], spine: [-0.2, 0, 0], chest: [-0.2, -0.16, 0.05], neck: [-0.12, 0, 0], head: [-0.2, 0.1, 0], aL: [0.62, -0.68, -0.4], fL: [0.5, -0.82, -0.28], tL: [0.05, -0.97, -0.24], sL: [0.01, -0.88, -0.47], tR: [0.07, -0.99, -0.12], sR: [0.02, -0.96, -0.28], pL: 1.15, pR: 1.15, gL: 0.18, oL: 0.6 }), 0.3);
 
+
+  // ---------------------------------------------------------------- arriving on a wall
+  // caught on all fours: folds into the wall, then pushes out to arm's length
+  keys('wall_land', 0.42, [
+    [0, AIR({ hips: [-0.5, 0, 0], spine: [0.1, 0, 0], head: [0.1, 0, 0], tL: [0.3, -0.2, 0.93], sL: [0.04, -0.9, 0.42], tR: [0.3, -0.34, 0.89], sR: [0.04, -0.93, 0.36], aL: [0.7, 0.15, 0.7], fL: [0.4, 0.5, 0.76], aR: [0.7, 0.05, 0.7], fR: [0.4, 0.4, 0.82], pL: -0.2, pR: -0.2, gL: 0.05, gR: 0.05, oL: 1.2, oR: 1.2 })],
+    [0.4, P({ root: [0, -0.66, -0.04], hips: [1.3, 0.08, 0], spine: [0.1, 0, 0], head: [-0.8, 0, 0], neck: [-0.2, 0, 0], hL: [0.36, 0.1, 0.5], hR: [0.4, 0.1, 0.36], kL: [0.34, 0.1, -0.3], kR: [0.32, 0.1, -0.48], gL: 0.05, gR: 0.05, oL: 1.2, oR: 1.2, pL: 0.6, pR: 0.6, yL: 0.8, yR: 0.8 })],
+    [1, P({ root: [0, -0.55, -0.02], hips: [1.38, 0, 0], neck: [-0.3, 0, 0], head: [-0.9, 0, 0], hL: [0.3, 0.1, 0.62], hR: [0.3, 0.1, 0.5], kL: [0.28, 0.1, -0.48], kR: [0.26, 0.1, -0.64], gL: 0.06, gR: 0.06, oL: 1.1, oR: 1.1, pL: 0.6, pR: 0.6, yL: 0.7, yR: 0.7 })],
+  ], { stiffness: 1.5 });
+
+  // ---------------------------------------------------------------- the dive
+  const diving: Pose = { ...arrowShape, hips: [2.72, 0, 0], chest: [-0.1, 0, 0], head: [-0.72, 0, 0], aL: [0.34, -0.94, -0.16], aR: [0.34, -0.94, -0.16] };
+  // tips over: chest open to the air, then arms sweep back and the body spears down
+  keys('dive_in', 0.55, [
+    [0, AIR({ hips: [0.4, 0, 0], spine: [-0.1, 0, 0], head: [-0.2, 0, 0], aL: [0.85, 0.4, 0.2], fL: [0.65, 0.7, 0.3], aR: [0.85, 0.3, 0.1], fR: [0.65, 0.6, 0.3], tL: [0.15, -0.8, 0.58], sL: [0.02, -0.8, -0.6], tR: [0.15, -0.95, 0.25], sR: [0.02, -0.7, -0.7] })],
+    [0.45, AIR({ hips: [1.6, 0.25, 0], spine: [-0.3, 0, 0], chest: [-0.3, 0, 0], head: [-0.5, 0, 0], aL: [0.98, 0.15, -0.1], fL: [0.95, 0.3, 0], aR: [0.98, 0.15, -0.1], fR: [0.95, 0.3, 0], tL: [0.08, -0.98, -0.18], sL: [0.02, -0.7, -0.71], tR: [0.08, -0.99, -0.08], sR: [0.02, -0.85, -0.52], pL: 1.1, pR: 1.1, oL: 1, oR: 1 })],
+    [1, diving],
+  ], { stiffness: 1.3 });
+  // pulls out: tucks to swing the feet under, then opens to meet the ground
+  keys('dive_out', 0.5, [
+    [0, diving],
+    [0.45, { ...tuckShape, hips: [1.2, 0, 0] }],
+    [1, AIR({ hips: [0.05, 0, 0], spine: [0.1, 0, 0], head: [0.3, 0, 0], aL: [0.96, 0.22, 0.1], fL: [0.75, 0.55, 0.36], aR: [0.96, 0.18, -0.05], fR: [0.75, 0.5, 0.3], tL: [0.2, -0.72, 0.66], sL: [0.04, -0.93, -0.36], tR: [0.2, -0.86, 0.46], sR: [0.04, -0.86, -0.5], oL: 1, oR: 1 })],
+  ], { stiffness: 1.4 });
+
+  // ---------------------------------------------------------------- the line: more shapes
+  // standing out sideways from the line like a flag, legs together
+  sway('line_flag', 1.5, H({ hips: [0.1, 0.1, -0.95], spine: [0, 0, -0.14], chest: [-0.06, -0.1, -0.12], head: [0.1, 0.2, 0.4], aL: [0.9, -0.3, -0.2], fL: [0.85, -0.45, 0.1], tL: [0.06, -1, -0.02], sL: [0.02, -0.98, -0.18], tR: [0.02, -1, 0.04], sR: [0.01, -0.99, -0.12], pL: 1.15, pR: 1.15, gL: 0.1, oL: 1 }), 0.4);
+  // lying right back, one leg long ahead, the other folded
+  sway('line_layback', 1.6, H({ hips: [-1.0, 0.12, 0], spine: [-0.2, 0, 0], chest: [-0.2, -0.16, 0], neck: [0.2, 0, 0], head: [0.3, 0.2, 0], aL: [0.8, -0.2, -0.55], fL: [0.75, 0.2, -0.4], tL: [0.08, -0.55, 0.83], sL: [0.02, -0.6, 0.8], tR: [0.2, -0.35, 0.91], sR: [-0.1, -0.99, -0.1], pL: 1.1, pR: 0.8, gL: 0.12, oL: 1 }), 0.5);
+  // kicking out ahead
+  sway('line_kick', 1.3, H({ hips: [-0.2, -0.2, 0], spine: [0.1, 0, 0], chest: [0.05, -0.2, 0], head: [0.1, 0.2, 0], aL: [0.85, -0.15, -0.5], fL: [0.7, 0.3, -0.1], tL: [0.08, -0.1, 0.99], sL: [0.02, -0.1, 0.99], tR: [0.14, -0.93, -0.34], sR: [0.02, -0.4, -0.92], pL: 0.7, pR: 1.1, gL: 0.2, oL: 0.9 }), 0.45);
+  // legs wound about each other, climber style
+  sway('line_wrap', 2.4, H({ hips: [0.05, -0.2, 0], spine: [0.12, 0, 0], chest: [0.08, -0.12, 0], head: [-0.1, 0.25, 0], aL: [0.45, -0.3, 0.84], fL: [-0.4, 0.5, 0.77], tL: [-0.12, -0.55, 0.83], sL: [-0.4, -0.85, -0.34], tR: [-0.06, -0.8, 0.6], sR: [-0.5, -0.66, -0.56], pL: 0.9, pR: 1, gL: 1.2 }), 0.35);
+  // riding it like a board: low, side on, arms out
+  sway('line_surf', 1.5, H({ hips: [0.05, 0.9, 0], spine: [0.2, -0.2, 0], chest: [0.1, -0.35, 0], head: [-0.05, -0.55, 0], aL: [0.97, 0.05, 0.2], fL: [0.9, 0.3, 0.3], tL: [0.45, -0.45, 0.77], sL: [0.04, -0.98, -0.2], tR: [0.4, -0.66, 0.64], sR: [0.1, -0.8, -0.6], pL: 0.2, pR: 0.6, gL: 0.1, oL: 1.1 }), 0.5);
+  // a tight ball under the fist
+  sway('line_curl', 1.8, H({ hips: [-0.5, 0.1, 0], spine: [0.6, 0, 0], chest: [0.4, -0.1, 0], head: [0.25, 0, 0], aL: [0.3, -0.5, 0.81], fL: [-0.6, -0.2, 0.77], tL: [0.2, 0.5, 0.84], sL: [0, -0.9, -0.44], tR: [0.18, 0.36, 0.92], sR: [0, -0.95, -0.3], pL: 0.6, pR: 0.7, gL: 1 }), 0.3);
+  // hurdling: one leg straight ahead, the other folded out behind
+  sway('line_hurdle', 1.4, H({ hips: [0.15, 0.1, 0], spine: [0.16, 0, 0], chest: [0.1, -0.18, 0], head: [-0.15, 0.1, 0], aL: [0.6, -0.1, 0.79], fL: [0.2, 0.2, 0.96], tL: [0.08, -0.12, 0.99], sL: [0.02, -0.2, 0.98], tR: [0.62, -0.5, -0.6], sR: [0.3, -0.2, -0.93], pL: 0.9, pR: 1.1, gL: 0.15, oL: 0.9 }), 0.4);
+  // head down, legs thrown wide
+  sway('line_invert_split', 1.8, H({ hips: [-2.6, -0.15, 0], spine: [0.05, 0, 0], head: [-0.4, 0, 0], aL: [0.95, -0.2, -0.2], fL: [0.9, -0.35, 0.1], tL: [0.66, -0.75, 0], sL: [0.55, -0.83, -0.1], tR: [0.66, -0.74, -0.1], sR: [0.55, -0.82, -0.16], pL: 1.1, pR: 1.1, gL: 0.1, oL: 1.1 }), 0.4);
+  // legs out level and together: held by strength
+  sway('line_lsit', 1.6, H({ hips: [-0.25, 0, 0], spine: [0.22, 0, 0], chest: [0.1, -0.1, 0], head: [-0.05, 0.1, 0], aL: [0.5, -0.86, 0.1], fL: [0.3, -0.95, 0.1], tL: [0.06, -0.05, 1], sL: [0.01, -0.05, 1], tR: [0.07, -0.08, 0.99], sR: [0.02, -0.06, 1], pL: 1.15, pR: 1.15, gL: 0.3 }), 0.25);
+  // pedalling on nothing
+  loop('line_pedal', 0.9, (t) => {
+    const w = wave(t), c = wave(t, 1, 0.25);
+    return H({ hips: [-0.1, 0.1 * w, 0], chest: [-0.05, -0.15 * w, 0], head: [0.05, 0.1 * w, 0], aL: [0.75, -0.55, -0.3 - 0.2 * c], fL: [0.6, -0.4, 0.5], tL: [0.1, -0.55 + 0.35 * w, 0.75], sL: [0.02, -0.9 - 0.1 * c, -0.3 + 0.5 * c], tR: [0.1, -0.55 - 0.35 * w, 0.75], sR: [0.02, -0.9 + 0.1 * c, -0.3 - 0.5 * c], pL: 0.6, pR: 0.6, gL: 0.4 });
+  });
+  // arched like a swan, the free arm swept wide
+  sway('line_swan', 1.7, H({ hips: [0.85, 0.15, 0.1], spine: [-0.34, 0, 0], chest: [-0.34, -0.1, 0], neck: [-0.2, 0, 0], head: [-0.45, 0.1, 0], aL: [0.99, 0.1, -0.1], fL: [0.95, 0.25, 0.15], tL: [0.07, -0.97, -0.23], sL: [0.02, -0.88, -0.47], tR: [0.1, -0.9, -0.42], sR: [0.02, -0.55, -0.84], pL: 1.15, pR: 1.15, gL: 0.06, oL: 1.1 }), 0.4);
+  // corkscrewing slowly under the fist
+  loop('line_twirl', 1.8, (t) => ({ ...H({ ...wrapShape, aR: [0.12, 1, 0.1], fR: [0.02, 1, 0.08], gR: 1.35, hips: [0.1, 0, 0], aL: [0.9, 0.1, -0.4], fL: [0.8, 0.4, -0.3] }), roll: TAU * t }), { stiffness: 0 });
   // ---- catching the line
   keys('catch_a', 0.34, [
     [0, H({ hips: [0.5, -0.2, 0], spine: [-0.2, 0, 0], head: [-0.2, 0, 0], aL: [0.5, 0.8, 0.3], fL: [0.2, 0.96, 0.2], tL: [0.1, -0.95, -0.3], sL: [0.02, -0.7, -0.71], tR: [0.1, -0.9, -0.42], sR: [0.02, -0.6, -0.8], pL: 1, pR: 1 })],
@@ -461,21 +513,30 @@ export function buildClips(): AnimationClip[] {
   loop('wallrun', GAITS.run.cycle * 0.95, gait(GAITS.run, { ...RUN, drop: 0.13, lean: 0.55, arm: 1.2, elbow: 1.1, armOut: 0.55, fist: 0.2, width: 0.16, lift: 0.28 }), { lag: 0.45, stiffness: 1.6 });
   // crawling: hands and feet planted, diagonal pairs moving together
   {
-    const limb = (ph: number, x: number, z: number, span: number): Vec3 => {
+    const limb = (ph: number, x: number, z: number, span: number, lift = 0.14, duty = 0.62): Vec3 => {
       ph -= Math.floor(ph);
-      const duty = 0.62;
       if (ph < duty) return [x, 0.1, z + span * (0.5 - ph / duty)];
       const u = (ph - duty) / (1 - duty);
-      return [x + 0.03 * sin(Math.PI * u), 0.1 + 0.14 * sin(Math.PI * u), z - span / 2 + span * smooth(u)];
+      // lifted, swung a little wide and laid down again
+      return [x + 0.06 * sin(Math.PI * u), 0.1 + lift * sin(Math.PI * u), z - span / 2 + span * smooth(u)];
     };
     const climber: Pose = P({ root: [0, -0.55, -0.02], hips: [1.38, 0, 0], spine: [-0.06, 0, 0], neck: [-0.3, 0, 0], head: [-0.9, 0, 0], gL: 0.06, gR: 0.06, oL: 1.1, oR: 1.1, pL: 0.6, pR: 0.6, yL: 0.7, yR: 0.7 });
+    // the spine snakes from side to side, the shoulders and hips working against each other
     loop('crawl', 1, (t) => {
-      const w = wave(t);
+      const w = wave(t), c = wave(t, 1, 0.25);
       return {
-        ...climber, root: [0.035 * w, -0.55 + 0.022 * wave(t, 2), -0.02], hips: [1.38, 0.14 * w, 0.06 * w], chest: [0, -0.2 * w, -0.06 * w], head: [-0.9, 0.14 * w, 0],
-        hL: limb(t, 0.3, 0.6, 0.36), hR: limb(t + 0.5, 0.3, 0.6, 0.36), kL: limb(t + 0.5, 0.27, -0.56, 0.32), kR: limb(t, 0.27, -0.56, 0.32),
+        ...climber, root: [0.06 * w, -0.55 + 0.035 * wave(t, 2, 0.1), -0.02 + 0.02 * wave(t, 2)], hips: [1.38, 0.24 * w, 0.1 * c], spine: [-0.06, -0.14 * w, -0.04 * c], chest: [0, -0.3 * w, -0.1 * c], neck: [-0.3, 0.1 * w, 0], head: [-0.9, 0.2 * w, 0.06 * c],
+        hL: limb(t, 0.32, 0.62, 0.52, 0.17), hR: limb(t + 0.5, 0.32, 0.62, 0.52, 0.17), kL: limb(t + 0.5, 0.3, -0.54, 0.46), kR: limb(t, 0.3, -0.54, 0.46),
       };
     }, { lag: 0.5, stiffness: 1.4 });
+    // the scramble: low and quick, reaching further
+    loop('crawl_fast', 0.56, (t) => {
+      const w = wave(t), c = wave(t, 2, 0.2);
+      return {
+        ...climber, root: [0.075 * w, -0.6 + 0.05 * c, 0.01], hips: [1.4, 0.3 * w, 0.12 * w], spine: [-0.1 + 0.08 * c, -0.18 * w, 0], chest: [-0.04, -0.36 * w, -0.14 * w], neck: [-0.34, 0.08 * w, 0], head: [-0.95, 0.2 * w, 0],
+        hL: limb(t, 0.34, 0.6, 0.68, 0.2, 0.52), hR: limb(t + 0.5, 0.34, 0.6, 0.68, 0.2, 0.52), kL: limb(t + 0.56, 0.34, -0.48, 0.62, 0.18, 0.52), kR: limb(t + 0.06, 0.34, -0.48, 0.62, 0.18, 0.52),
+      };
+    }, { lag: 0.35, stiffness: 1.8 });
     cycle('cling', 4.4, [
       [0, { ...climber, hL: [0.3, 0.1, 0.62], hR: [0.3, 0.1, 0.5], kL: [0.28, 0.1, -0.48], kR: [0.26, 0.1, -0.64] }],
       [0.3, { ...climber, root: [0.03, -0.53, -0.02], head: [-0.95, 0.55, 0.1], chest: [0, 0.16, 0], hL: [0.3, 0.1, 0.62], hR: [0.3, 0.1, 0.5], kL: [0.28, 0.1, -0.48], kR: [0.26, 0.1, -0.64] }],
@@ -547,6 +608,37 @@ export function buildClips(): AnimationClip[] {
   trick('line_flip', 0.9, [[0, rise], [0.3, H({ ...tuckShape, aR: [0.12, 1, 0.1], fR: [0.02, 1, 0.08], gR: 1.35 })], [0.62, H({ ...tuckShape, aR: [0.12, 1, 0.1], fR: [0.02, 1, 0.08], gR: 1.35 })], [1, rise]], (a) => ({ hips: [-TAU * a, 0, 0], root: [0, 0.18 * sin(Math.PI * a), 0] }));
   trick('line_scissor', 0.9, [[0, rise], [0.3, H({ ...splitShape, aR: [0.12, 1, 0.1], fR: [0.02, 1, 0.08], gR: 1.35 })], [0.66, H({ ...splitShape, aR: [0.12, 1, 0.1], fR: [0.02, 1, 0.08], gR: 1.35, tL: splitShape.tR, sL: splitShape.sR, tR: splitShape.tL, sR: splitShape.sL })], [1, rise]], (a) => ({ hips: [0, TAU * a, 0] }));
   trick('line_fan', 1.0, [[0, rise], [0.3, H({ ...starShape, hips: [-0.9, 0, 0], aR: [0.12, 1, 0.1], fR: [0.02, 1, 0.08], gR: 1.35 })], [0.7, H({ ...starShape, hips: [-0.9, 0, 0], aR: [0.12, 1, 0.1], fR: [0.02, 1, 0.08], gR: 1.35 })], [1, rise]], (a) => ({ roll: -TAU * a }));
+
+  // ---- more turns for open air
+  const oneLeg: Pose = { ...tuckShape, tR: [0.08, -0.95, -0.3], sR: [0.02, -0.9, -0.44], tL: [0.15, 0.2, 0.97], sL: [0, -0.95, -0.3] };
+  trick('gainer', 1.0, [[0, reach], [0.28, oneLeg], [0.55, pikeShape], [0.8, archShape], [1, out]], flipX(-1));
+  trick('webster', 0.95, [[0, reach], [0.3, { ...oneLeg, tR: [0.1, -0.5, -0.86], sR: [0.02, -0.2, -0.98] }], [0.62, tuckShape], [1, out]], flipX(1));
+  // half a twist and straight over into a front somersault
+  trick('arabian', 1.0, [[0, reach], [0.26, wrapShape], [0.55, tuckShape], [0.78, pikeShape], [1, out]], (a) => ({ hips: [TAU * a, Math.PI * sin(Math.PI * clamp01(a * 1.6) * 0.5) * (1 - smooth((a - 0.75) / 0.25)), 0] }));
+  trick('full_out', 1.3, [[0, reach], [0.2, tuckShape], [0.5, wrapShape], [0.78, tuckShape], [1, out]], (a) => ({ hips: [-TAU * 2 * a, 0, 0], roll: TAU * smooth((a - 0.3) / 0.45) }), { stiffness: 1.7 });
+  trick('cannonball', 0.9, [[0, reach], [0.18, { ...tuckShape, aL: [0.2, -0.3, 0.93], fL: [-0.5, -0.5, 0.7], aR: [0.2, -0.3, 0.93], fR: [-0.5, -0.5, 0.7] }], [0.78, tuckShape], [1, starShape]], flipX(2), { stiffness: 1.8 });
+  trick('eagle', 1.2, [[0, reach], [0.24, starShape], [0.5, { ...starShape, spine: [-0.3, 0, 0], head: [-0.4, 0, 0] }], [0.76, starShape], [1, out]], flipX(-1));
+  // spinning flat, the legs scissoring over one another
+  trick('butterfly', 1.05, [[0, out], [0.24, splitShape], [0.55, { ...splitShape, tL: splitShape.tR, sL: splitShape.sR, tR: splitShape.tL, sR: splitShape.sL }], [0.8, splitShape], [1, out]], (a, t) => ({ hips: [1.35 * min(1, sin(Math.PI * t) * 1.8), TAU * a, 0.3 * sin(TAU * a)] }));
+  const grab: Pose = { ...tuckShape, tL: [0.45, 0.1, 0.89], sL: [-0.2, -0.95, -0.24], aL: [0.2, -0.75, 0.63], fL: [-0.3, -0.9, 0.3], aR: [0.95, 0.3, 0], fR: [0.7, 0.7, 0.1] };
+  trick('grab', 1.15, [[0, reach], [0.3, grab], [0.72, grab], [1, out]], yawY(1, 0.55));
+  trick('rodeo', 1.1, [[0, out], [0.3, tuckShape], [0.66, grab], [1, out]], (a, t) => ({ hips: [1.1 * sin(Math.PI * t), TAU * 1.5 * a + Math.PI * smooth(a) , -0.7 * sin(Math.PI * t)] }));
+  const lotus = AIR({ aL: [0.85, 0.2, 0.45], fL: [-0.3, 0.6, 0.74], aR: [0.85, 0.2, 0.45], fR: [-0.3, 0.6, 0.74], tL: [0.72, -0.2, 0.66], sL: [-0.95, -0.2, 0.2], tR: [0.7, -0.26, 0.66], sR: [-0.95, -0.24, 0.16], pL: 0.8, pR: 0.8, gL: 0.4, gR: 0.4 });
+  trick('lotus', 1.0, [[0, out], [0.3, lotus], [0.72, lotus], [1, out]], yawY(2, 0.1));
+  trick('scorpion', 1.2, [[0, out], [0.32, { ...archShape, spine: [-0.5, 0, 0], chest: [-0.45, 0, 0], tL: [0.15, -0.55, -0.83], sL: [0.02, 0.5, -0.87], tR: [0.1, -0.7, -0.71], sR: [0.02, 0.35, -0.94] }], [0.68, { ...archShape, spine: [-0.5, 0, 0], tL: [0.15, -0.55, -0.83], sL: [0.02, 0.5, -0.87], tR: [0.1, -0.7, -0.71], sR: [0.02, 0.35, -0.94] }], [1, out]], yawY(1, 0.7));
+  trick('windmill', 1.05, [[0, out], [0.25, { ...starShape, aL: [0.2, 0.98, 0.05], fL: [0.1, 0.99, 0.05], aR: [0.2, -0.98, 0.05], fR: [0.1, -0.99, 0.05] }], [0.5, { ...starShape, aR: [0.2, 0.98, 0.05], fR: [0.1, 0.99, 0.05], aL: [0.2, -0.98, 0.05], fL: [0.1, -0.99, 0.05] }], [0.75, starShape], [1, out]], wheel(1));
+  const flying: Pose = { ...arrowShape, aL: [0.2, 0.98, 0.08], fL: [0.08, 1, 0.1], aR: [0.2, 0.98, 0.08], fR: [0.08, 1, 0.1], head: [-0.5, 0, 0] };
+  trick('torpedo', 1.0, [[0, reach], [0.25, flying], [0.75, flying], [1, out]], rollR(2, 1.45));
+  trick('flare', 1.1, [[0, out], [0.25, { ...splitShape, tL: [0.7, -0.5, 0.5], sL: [0.65, -0.55, 0.5], tR: [0.7, -0.6, -0.39], sR: [0.65, -0.65, -0.39] }], [0.75, { ...starShape }], [1, out]], (a, t) => ({ hips: [0.9 * sin(TAU * a) * sin(Math.PI * t), TAU * 1 * a, 0.9 * (1 - cos(TAU * a)) * 0.5] }));
+  trick('kickout', 1.0, [[0, reach], [0.3, tuckShape], [0.55, { ...openShape, tL: [0.1, -0.1, 0.99], sL: [0.02, -0.1, 0.99], tR: [0.1, -0.95, -0.3], sR: [0.02, -0.4, -0.92] }], [0.8, archShape], [1, out]], flipX(-1));
+  // short ones, for when there is only a moment
+  trick('snap_twist', 0.48, [[0, out], [0.4, wrapShape], [1, out]], yawY(1, 0.1));
+  trick('snap_tuck', 0.5, [[0, reach], [0.45, tuckShape], [1, out]], flipX(1), { stiffness: 2 });
+  trick('snap_roll', 0.46, [[0, out], [0.4, arrowShape], [1, out]], rollR(1, 0.9));
+  // and more on the line
+  trick('line_whirl', 1.05, [[0, rise], [0.22, H({ ...wrapShape, aR: [0.12, 1, 0.1], fR: [0.02, 1, 0.08] })], [0.78, H({ ...wrapShape, aR: [0.12, 1, 0.1], fR: [0.02, 1, 0.08] })], [1, rise]], (a) => ({ roll: -TAU * 2 * a }));
+  trick('line_overhead', 1.0, [[0, rise], [0.35, H({ ...pikeShape, aR: [0.12, 1, 0.1], fR: [0.02, 1, 0.08], gR: 1.35 })], [0.65, H({ ...splitShape, aR: [0.12, 1, 0.1], fR: [0.02, 1, 0.08], gR: 1.35 })], [1, rise]], (a) => ({ hips: [-TAU * a, 0.5 * sin(Math.PI * a), 0], root: [0, 0.22 * sin(Math.PI * a), 0] }));
+  trick('line_cork', 1.0, [[0, rise], [0.3, H({ ...tuckShape, aR: [0.12, 1, 0.1], fR: [0.02, 1, 0.08], gR: 1.35 })], [0.7, H({ ...starShape, aR: [0.12, 1, 0.1], fR: [0.02, 1, 0.08], gR: 1.35 })], [1, rise]], (a) => ({ hips: [0, TAU * a, -0.9 * sin(Math.PI * a)] }));
 
   // ---------------------------------------------------------------- fighting
   loop('guard', 1.4, (t) => {

@@ -55,10 +55,11 @@ await shot('01-title');
 await page.click('#btn-free');
 await run(1);
 let s = await state();
-check('hero stands on the red steps in the square', s.mode === 'ground' && s.pos[1] > 2 && s.pos[1] < 4 && s.pos[0] > 378 && s.pos[0] < 388 && s.pos[2] < -120, s);
+check('hero stands on a high roof at the head of the square', s.mode === 'ground' && s.pos[1] > 90 && s.pos[1] < 100 && s.pos[0] > 378 && s.pos[0] < 396 && s.pos[2] < -160, s);
 await shot('02-roof');
 
-await run(0.5, ['KeyW']);
+// along the roof: the parapet and the drop are straight ahead
+await run(0.6, ['KeyD']);
 const moved = await state();
 check('running moves the hero', Math.hypot(moved.pos[0] - s.pos[0], moved.pos[2] - s.pos[2]) > 2, moved);
 
@@ -169,6 +170,9 @@ const fight = (seconds) => page.evaluate((seconds) => {
       const d = e.pos.distanceTo(p.pos);
       if (d > 30 || Math.abs(e.pos.y - p.pos.y) > 12) { p.teleport(e.pos.clone().add({ x: 2, y: 0, z: 0 }), 0); g.camera.snap(p); }
       g.camera.yaw = Math.atan2(e.pos.x - p.pos.x, e.pos.z - p.pos.z);
+      // drones hang overhead: leave the ground to meet them, as a player would
+      const high = e.pos.y - p.pos.y > 2.5 && Math.hypot(e.pos.x - p.pos.x, e.pos.z - p.pos.z) < 8;
+      if (high && p.mode === 'ground' && i % 40 === 0) tap('Space');
       if (i % 14 === 0) { tap('KeyF'); hits++; }
       if (i % 100 === 50) { g.abilities.energy = 100; tap('KeyQ'); }
       if (i % 150 === 75) tap('KeyV');

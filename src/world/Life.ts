@@ -1,5 +1,6 @@
 // The living city around the player: people with somewhere to go, traffic,
 // boats and pigeons. Only what is near is simulated.
+import type { Grapple } from '../traversal/Grapple';
 import {
   BoxGeometry, InstancedMesh, Matrix4, MeshBasicMaterial, Quaternion, Scene, Vector3,
 } from 'three';
@@ -60,6 +61,12 @@ export class Life {
   /** pedestrians flee from fights */
   panic: Vector3 | null = null;
   readonly sound: Soundscape = { traffic: 0, crowd: 0, water: 0, park: 0, music: 0, instrument: 'guitar', events: [] };
+
+  /** what moves in the streets and on the water can take a line */
+  hook(grapple: Grapple) {
+    this.traffic.hook(grapple);
+    this.harbour.hook(grapple);
+  }
 
   constructor(scene: Scene, private city: City) {
     this.crowd = new Crowd(scene, CAPACITY);

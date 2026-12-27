@@ -2,19 +2,21 @@
 // never the same one twice running.
 
 export const TRICKS = {
-  none: ['twist', 'screw', 'spin', 'star', 'scissor'],
-  forward: ['flip', 'pike', 'double', 'swan'],
-  back: ['backflip', 'layout', 'jackknife'],
-  left: ['barrel_l', 'cartwheel_l', 'corkscrew_l'],
-  right: ['barrel_r', 'cartwheel_r', 'corkscrew_r'],
-  diagonalLeft: ['corkscrew_l', 'cartwheel_l', 'screw'],
-  diagonalRight: ['corkscrew_r', 'cartwheel_r', 'screw'],
-  line: ['line_spin', 'line_flip', 'line_scissor', 'line_fan'],
+  none: ['twist', 'screw', 'spin', 'star', 'scissor', 'butterfly', 'grab', 'lotus', 'scorpion', 'flare', 'windmill'],
+  forward: ['flip', 'pike', 'double', 'swan', 'webster', 'arabian', 'cannonball'],
+  back: ['backflip', 'layout', 'jackknife', 'gainer', 'full_out', 'eagle', 'kickout'],
+  left: ['barrel_l', 'cartwheel_l', 'corkscrew_l', 'rodeo', 'torpedo'],
+  right: ['barrel_r', 'cartwheel_r', 'corkscrew_r', 'rodeo', 'torpedo'],
+  diagonalLeft: ['corkscrew_l', 'cartwheel_l', 'screw', 'arabian'],
+  diagonalRight: ['corkscrew_r', 'cartwheel_r', 'screw', 'arabian'],
+  line: ['line_spin', 'line_flip', 'line_scissor', 'line_fan', 'line_whirl', 'line_overhead', 'line_cork'],
   wall: ['wallflip', 'wallspin'],
+  /** quick ones, when there is no room for anything longer */
+  snap: ['snap_twist', 'snap_tuck', 'snap_roll'],
 } as const;
 
 const ALL = new Set<string>(Object.values(TRICKS).flat());
-export const isTrick = (name: string) => ALL.has(name);
+export const isTrick = (name: string) => ALL.has(name.endsWith('~') ? name.slice(0, -1) : name);
 
 /** random pick that skips what was used lately */
 export class Variety {

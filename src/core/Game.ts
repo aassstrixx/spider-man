@@ -81,6 +81,7 @@ export class Game {
     this.world = new WorldManager(this.scene, this.physics);
     this.env = new Environment(this.scene);
     this.life = new Life(this.scene, this.world.city);
+    this.life.hook(this.world.grapple);
     this.fx = new EffectsManager(this.scene);
     this.fx.setQuality(this.settings.data.quality);
     this.post = new PostPipeline(this.renderer);
@@ -88,7 +89,7 @@ export class Game {
 
     const hero = new Character('hero');
     this.scene.add(hero.root);
-    this.player = new PlayerController(hero, this.physics, this.input, {
+    this.player = new PlayerController(hero, this.physics, this.input, this.world.grapple, {
       tether: (point) => { this.audio.play('tether', 0, this.panOf(point) * 0.4); this.hookIn = 0.09; this.hookAt.copy(point); },
       release: () => { this.audio.play('release'); this.camera.kick(3); },
       jump: () => this.audio.play('jump'),
@@ -189,7 +190,7 @@ export class Game {
     this.player.teleport(new Vector3(s.x, s.y, s.z), s.yaw);
     this.camera.skip();
     this.camera.snap(this.player);
-    this.camera.pitch = 0.2;
+    this.camera.pitch = 0.3;
     this.player.camYaw = this.camera.yaw;
     if (story) this.missions.start('misprint');
     else {
@@ -276,6 +277,7 @@ export class Game {
     if (input.hit('zip') && !p.frozen && !p.action?.lock && this.combat.tetherStrike()) input.simulate(this.settings.data.bindings.zip, false);
     else if (input.hit('interact') && this.combat.finishTarget()) this.combat.finisher();
 
+    this.world.solidify(p.pos, p.vel, p.aimOrigin, p.aimDir);
     p.update(h);
     this.abilities.update(h);
     const held = this.combat.freeze;

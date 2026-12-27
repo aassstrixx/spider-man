@@ -10,6 +10,7 @@ import {
   Vector3, type Material, type Scene,
 } from 'three';
 import { rng } from '../core/math';
+import type { Grapple } from '../traversal/Grapple';
 import { bulbs } from './scenery';
 import { GLSL_SKY, skyUniform } from './sky';
 import { box, cyl, paint, type Part } from './vehicles';
@@ -442,6 +443,7 @@ export class Horizon {
       const mesh = new InstancedMesh(geo, propMat, list.length);
       const wake = new InstancedMesh(wakeGeometry(beam, long), foam, list.length);
       mesh.frustumCulled = wake.frustumCulled = false;
+      mesh.userData.moving = wake.userData.moving = true;
       wake.renderOrder = 2;
       list.forEach(([z, at, x0, x1, v], index) => {
         const solids = SHIP_SOLIDS[kind].map(([along, y, h, l, w]) => ({ c: this.ctx.physics.addBox(0, -200, z, l, h, w), along, y: y + h / 2 - 2.6 }));
@@ -472,6 +474,7 @@ export class Horizon {
       const lamp = bulbs([new Vector3()], 0.45, '#ff5a48', 4);
       lamp.position.set(0, -1.9, -1);
       group.add(body, rotor, tail, lamp);
+      group.traverse((o) => { o.userData.moving = true; });
       scene.add(group);
       this.helis.push({ group, rotor, tail, lamp, cx, cz, r, y, w, a });
     };
@@ -486,8 +489,15 @@ export class Horizon {
     this.planeLamp = new Mesh(lampGeo, bulbs([new Vector3()], 0.1, '#ffffff', 5).material);
     this.planeLamp.position.set(0, -3.4, 0);
     this.plane.add(body, this.planeLamp);
+    this.plane.traverse((o) => { o.userData.moving = true; });
     scene.add(this.plane);
     this.update(0);
+  }
+
+  /** the ships and the helicopters, followed as they go */
+  hook(grapple: Grapple) {
+    for (const s of this.ships) grapple.instance(s.mesh, s.index);
+    for (const h of this.helis) grapple.mesh(h.group.children[0] as Mesh);
   }
 
   update(dt: number, focus?: Vector3) {

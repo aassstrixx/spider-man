@@ -22,8 +22,8 @@ export function buildMissions(world: WorldManager): MissionDef[] {
       {
         type: 'cine', unmasked: true,
         shots: [
-          // down on to the red steps from high behind, with the whole lit square ahead
-          { from: above(start, 44).add(v(-7, 0, -31)), to: above(start, 8).add(v(-3, 0, -11)), look: above(start, 3).add(v(13, 0, 60)), dur: 5, fov: 62 },
+          // in over the lit square to the lone figure on the edge of the roof
+          { from: above(start, 16).add(v(30, 0, 74)), to: above(start, 5).add(v(10, 0, 19)), look: above(start, -3), dur: 5, fov: 58 },
           { from: start.clone().add(v(3.5, 1.3, 5.6)), to: start.clone().add(v(1.6, 1.7, 2.2)), look: start.clone().add(v(0, 1.55, 0)), dur: 5.5, fov: 40 },
         ],
         lines: [

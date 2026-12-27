@@ -31,6 +31,10 @@ export interface Anchor {
   stretch?: number;
   /** line still free to run out while a fast catch is being taken up, metres */
   give?: number;
+  /** the spot is on something that moves: where it is now */
+  follow?: (out: Vector3) => boolean;
+  /** too low to swing under: the line hauls the hero in to it instead */
+  haul?: boolean;
 }
 
 export interface Search {
@@ -107,7 +111,7 @@ export function corridorOffset(physics: Physics, at: Vector3, right: Vector3): n
  * there, and safety is left to where the pivot goes and how short the rope is.
  * `drop` is how far below the present height the arc may dip.
  */
-export function makeAnchor(physics: Physics, hit: Hit, mass: Vector3, velocity: Vector3, heading: Vector3, drop: number, chosen = false): Anchor | null {
+export function makeAnchor(physics: Physics, hit: { point: Vector3; normal: Vector3 }, mass: Vector3, velocity: Vector3, heading: Vector3, drop: number, chosen = false, lean = 0): Anchor | null {
   const h = new Vector3(heading.x, 0, heading.z).normalize();
   const right = new Vector3(-h.z, 0, h.x);
   const rel = hit.point.clone().sub(mass);
@@ -133,6 +137,11 @@ export function makeAnchor(physics: Physics, hit: Hit, mass: Vector3, velocity: 
   // a long rope swings slowly: keep it to a lively length
   pivot.y = Math.min(pivot.y, bottom + 55);
   if (chosen) pivot.y = Math.max(pivot.y, bottom + 12);
+  // the nearer the pivot comes to the bite itself, the truer the swing is to the line one sees
+  if (lean > 0) {
+    pivot.x += (hit.point.x - pivot.x) * lean;
+    pivot.z += (hit.point.z - pivot.z) * lean;
+  }
   const fit = pivot.y - bottom;
   if (fit < 7 && !chosen) return null;
 

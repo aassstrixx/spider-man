@@ -644,8 +644,8 @@ export function propStyles(): Partial<Record<PropKind | 'tree1' | 'tree2' | 'caf
     cart: { geometry: paint([[box(1.7, 0.85, 0.9, 0, 0.85, 0), '#c9ced6'], [box(1.72, 0.3, 0.92, 0, 0.75, 0), W], [cyl(0.3, 0.3, 0.12, 0, 0, 0).rotateX(Math.PI / 2).translate(-0.55, 0.3, 0.5), '#1c1a2c'], [cyl(0.3, 0.3, 0.12, 0, 0, 0).rotateX(Math.PI / 2).translate(0.55, 0.3, 0.5), '#1c1a2c'],
       [cyl(0.035, 0.035, 1.5, 0.3, 2, 0), '#6b7280'], [new ConeGeometry(1.25, 0.5, 8).translate(0.3, 2.95, 0), W], [cyl(1.26, 1.26, 0.1, 0.3, 2.68, 0, 8), '#f4efe4'], [new SphereGeometry(0.11, 6, 5).translate(0.3, 2.5, 0), '#ffd27a', 3.5], [box(1.5, 0.06, 0.04, 0, 1.3, 0.47), '#ffb060', 1.2]]), shadow: true },
     busstop: { geometry: paint([[box(3.6, 0.1, 1.5, 0, 2.55, 0), '#3b4a5a'], [box(3.5, 2.1, 0.05, 0, 1.35, -0.7), '#8fc4dc'], [box(0.09, 2.55, 0.09, -1.75, 1.27, -0.7), '#3b4a5a'], [box(0.09, 2.55, 0.09, 1.75, 1.27, -0.7), '#3b4a5a'], [box(0.09, 2.55, 0.09, 1.75, 1.27, 0.65), '#3b4a5a'], [box(1.1, 1.6, 0.1, -1.1, 1.3, -0.66), '#c84a6a', 0.55], [box(0.7, 0.5, 0.11, -1.1, 1.5, -0.66), '#ffe9b0', 0.9], [box(3.3, 0.05, 1.2, 0, 2.47, 0), '#e8f0ff', 0.6], [box(2.2, 0.1, 0.45, 0.4, 0.55, -0.45), '#8a5a38']]) },
-    car: { geometry: carGeometry(false), shadow: true, solid: [1.95, 1.5, 4.4, 0.75] },
-    van: { geometry: vanGeometry(false), shadow: true, solid: [2.05, 2.3, 4.6, 1.15] },
+    car: { geometry: carGeometry(false), shadow: true },
+    van: { geometry: vanGeometry(false), shadow: true },
     // market goods: stacked slatted crates with fruit, casks, and strings of pennants
     crates: { geometry: paint([
       ...([[0, 0.28, 0, 0.1], [0.68, 0.28, 0.08, -0.15], [0.3, 0.84, 0.04, 0.35]] as const).flatMap(([x, y, z, a]) => [

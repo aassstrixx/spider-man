@@ -5,6 +5,7 @@ import {
   ShaderMaterial, SphereGeometry, Vector3, type Scene,
 } from 'three';
 import { partMaterial, worldUniforms } from './materials';
+import type { Grapple } from '../traversal/Grapple';
 import { box, cyl, paint, profile, type Part } from './vehicles';
 
 const WATER = -3;
@@ -137,6 +138,10 @@ export class Harbour {
     this.smoke = new InstancedMesh(new SphereGeometry(1, 7, 5), new MeshBasicMaterial({ color: '#6a6c80', transparent: true, opacity: 0.2, depthWrite: false }), 72);
     this.smoke.frustumCulled = false;
     scene.add(this.smoke);
+  }
+
+  hook(grapple: Grapple) {
+    for (const b of this.boats) grapple.mesh(b.group.children[0] as Mesh);
   }
 
   update(dt: number, focus: Vector3) {

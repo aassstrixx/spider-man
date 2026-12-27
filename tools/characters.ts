@@ -1,7 +1,7 @@
 // Original character designs: palettes, costume colour zones and accessories.
 import { HAND_END_L, bonePos, type Vec3 } from '../src/character/rig';
 import { makeBody, merge, splitByField, rigid, decal, side, type Build, type Surface } from './body';
-import { suitSurfaces } from './hero';
+import { emblemSurfaces, lensSurfaces, suitSurfaces } from './hero';
 import { brows, curls, eyes, faceSurface, glints, hairMass, hex as hexRGB, maskSurface, skinColor, type RGB } from './head';
 import { cone, ellipsoid } from './sdf';
 
@@ -13,7 +13,7 @@ export interface Part {
   glow?: boolean;
   group?: 'mask' | 'face';
   /** picks a different material at runtime */
-  kind?: 'skin' | 'hair' | 'eye';
+  kind?: 'skin' | 'hair' | 'eye' | 'mark';
 }
 const dist3 = (a: Vec3, b: Vec3) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 /** parameter along a limb segment plus distance from its axis */
@@ -41,7 +41,7 @@ function regions(p: Vec3): Regions {
 export interface Palette { suit: string; accent: string }
 
 /** the hero wears plain black latex; the rival is its bone-white negative */
-export const HERO: Palette = { suit: '#101016', accent: '#101016' };
+export const HERO: Palette = { suit: '#101016', accent: '#d8202e' };
 export const ECHO: Palette = { suit: '#b7b3c2', accent: '#c6ff3d' };
 
 const SKIN = '#8c553a', BROW = '#17100d', HAIRS = ['#170f0c', '#23150f', '#311d13'];
@@ -75,6 +75,11 @@ export function heroParts(pal: Palette, variant: 'hero' | 'echo'): Part[] {
     // the rival keeps a single slit of light so the two read apart in a fight
     head.push({ surface: decal(mask.prims, mask.surface, [[-0.064, 1.679], [0.064, 1.679], [0.055, 1.664], [-0.055, 1.664]], 1, 0.0035, 0.003), color: () => pal.accent, glow: true, group: 'mask' });
   } else {
+    // his own mark, in red on the black
+    for (const e of emblemSurfaces()) parts.push({ surface: e.surface, color: () => (e.dark ? '#93101f' : pal.accent), kind: 'mark' });
+    // and on the mask, two shards of the same red for eyes
+    const tones = { rim: '#12050a', fill: pal.accent };
+    for (const l of lensSurfaces(mask.surface)) head.push({ surface: l.surface, color: () => tones[l.tone], kind: 'mark', group: 'mask' });
     // unmasked: Niko's own face
     const on = (surface: Surface, hex: string, extra: Partial<Part> = {}) => head.push({ surface, color: () => hex, group: 'face', ...extra });
     const skin = hexRGB(SKIN), brow = hexRGB(BROW);

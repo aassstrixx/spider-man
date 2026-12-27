@@ -12,8 +12,8 @@ export const promX = (z: number) => 400 + z * SLANT;
 export const AVE_X = 400, AVE_HALF = 9;
 /** the blocks given over to the square: columns and rows on the Manhattan bank */
 export const SQUARE_COLS = [3, 4], SQUARE_ROWS = [4, 5, 6, 7];
-/** where the story starts: the top of the red steps, looking south down the square */
-export const SQUARE_START = { x: 383, y: 2.85, z: -130.6, yaw: 0 };
+/** where the story starts: the lip of a high roof at the north end, looking south down the square */
+export const SQUARE_START = { x: 386.6, y: 97.1, z: -172.3, yaw: 0 };
 const STEPS = { x: 383, z: -128 };
 
 const ALL: Side[] = [{ nx: 0, nz: 1 }, { nx: 0, nz: -1 }, { nx: 1, nz: 0 }, { nx: -1, nz: 0 }];

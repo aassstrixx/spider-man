@@ -11,6 +11,7 @@ import {
   BRIDGE2_Z, BRIDGE_Y, BRIDGE_Z, HALF_X, HALF_Z, PITCH, RAIL_X, RIVER_HALF, ZONES, Z0, type City,
 } from './layout';
 import { rng } from '../core/math';
+import type { Grapple } from '../traversal/Grapple';
 import { skyUniform, GLSL_SKY } from './sky';
 import { box, cyl, paint, sedanBody, vanBody, wheels, type Part } from './vehicles';
 
@@ -166,6 +167,29 @@ export class Traffic {
   }
 
   setDensity(k: number) { this.count = Math.round(POOL * k); }
+
+  /** every vehicle on the road, and the posts of the traffic lights */
+  hook(grapple: Grapple) {
+    const q = new Quaternion(), tilt = new Quaternion(), p = new Vector3(), one = new Vector3(1, 1, 1);
+    const up = new Vector3(0, 1, 0), right = new Vector3(1, 0, 0);
+    this.list.forEach((c, i) => grapple.moving({
+      geometry: this.meshes[c.type].geometry,
+      matrix: (out) => {
+        if (i >= this.count || c.t > 1e8) return false;
+        q.setFromAxisAngle(up, c.yaw).multiply(tilt.setFromAxisAngle(right, c.pitch));
+        out.compose(p.set(c.x, c.y, c.z), q, one);
+        return true;
+      },
+    }));
+    for (let x = -HALF_X; x <= HALF_X; x += PITCH) for (let z = Z0; z <= HALF_Z; z += PITCH) {
+      const cx = Math.sign(x || 1) * (RIVER_HALF + PITCH * Math.max(0, Math.round((Math.abs(x) - RIVER_HALF) / PITCH)));
+      if (!roadAt('z', cx, z) || !roadAt('x', z, cx)) continue;
+      for (const s of [-1, 1]) {
+        if (cx === RAIL_X && s < 0) continue;
+        grapple.wire(new Vector3(cx + s * 7, 0, z + s * 7), new Vector3(cx + s * 7, 5.4, z + s * 7), 0.12);
+      }
+    }
+  }
 
   private respawn(c: Vehicle, focus: Vector3, near: boolean) {
     const r = this.r;

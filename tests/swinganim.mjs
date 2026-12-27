@@ -59,8 +59,8 @@ const run = await page.evaluate(() => {
   A.start();
   const names = ['spine', 'chest', 'head', 'upperArmL', 'foreArmL', 'upperArmR', 'foreArmR', 'thighL', 'shinL', 'thighR', 'shinR'];
   const last = {};
-  const r = { frames: 0, swings: 0, hands: [], dv: 0, dvAt: '', rope: 0, knee: 0, elbow: 0, turn: 0, turnAt: '', aim: 0, aimSum: 0, aimN: 0, trace: [] };
-  let vel = p.vel.clone(), anchor = null, len = 0, bounced = 0;
+  const r = { frames: 0, swings: 0, hands: [], dv: 0, dvAt: '', rope: 0, knee: 0, elbow: 0, turn: 0, turnAt: '', aim: 0, aimSum: 0, aimN: 0, off: 0, gripped: 0, hung: 0, trace: [] };
+  let vel = p.vel.clone(), anchor = null, len = 0, bounced = 0, afterTrick = 0;
   for (let i = 0; i < 60 * 40; i++) {
     g.step(1 / 60);
     r.frames++;
@@ -84,7 +84,7 @@ const run = await page.evaluate(() => {
     }
     r.knee = Math.max(r.knee, A.backwards('thighL', 'shinL', 'footL', 1), A.backwards('thighR', 'shinR', 'footR', 1));
     r.elbow = Math.max(r.elbow, A.backwards('upperArmL', 'foreArmL', 'handL', -1), A.backwards('upperArmR', 'foreArmR', 'handR', -1));
-    const trick = p.action && /flip|spin|twist|screw|barrel|cork|cart|layout|double|swan|pike|jack|star|scissor|fan|wall/.test(p.action.name);
+    const trick = p.action && /flip|spin|twist|screw|barrel|cork|cart|layout|double|swan|pike|jack|star|scissor|fan|wall|webster|arabian|full|cannonball|eagle|butterfly|grab|rodeo|lotus|scorpion|windmill|torpedo|flare|kickout|gainer|snap|whirl|overhead|dive/.test(p.action.name);
     for (const n of names) {
       const q = A.bone(n).quaternion;
       // tricks are meant to be quick, and the throw of an arm is a snap by design
@@ -94,10 +94,22 @@ const run = await page.evaluate(() => {
       }
       (last[n] ??= q.clone()).copy(q);
     }
-    if (p.mode === 'swing' && p.swingAge > 0.25 && !trick) {
-      const s = p.tetherHand, arm = A.pos(`hand${s}`).sub(A.pos(`upperArm${s}`)).normalize();
-      const to = p.anchor.point.clone().sub(A.pos(`upperArm${s}`)).normalize();
+    // (the hands need a few steps to come back to the line after a turn on it)
+    afterTrick = trick ? 9 : Math.max(0, afterTrick - 1);
+    if (p.mode === 'swing' && p.swingAge > 0.25 && !trick && !afterTrick) {
+      // the fists are on the line, seen from between the shoulders
+      const s = p.tetherHand, o = s === 'L' ? 'R' : 'L';
+      const mid = A.pos('upperArmL').add(A.pos('upperArmR')).multiplyScalar(0.5);
+      const arm = p.grip(s).sub(mid).normalize(), to = p.anchor.point.clone().sub(mid).normalize();
       const off = arm.angleTo(to);
+      // and when the second hand has taken hold, it is on the line just under the first
+      r.hung++;
+      if (p.grip2 > 0.97) {
+        r.gripped++;
+        const lead = p.grip(s), line = p.anchor.point.clone().sub(lead).normalize();
+        const under = p.grip(o).sub(lead);
+        r.off = Math.max(r.off, under.addScaledVector(line, -under.dot(line)).length());
+      }
       r.aim = Math.max(r.aim, off);
       r.aimSum += off;
       r.aimN++;
@@ -123,6 +135,7 @@ check('knees only fold back', run.knee < 0.12, deg(run.knee));
 check('elbows only fold forward', run.elbow < 0.2, deg(run.elbow));
 check('no pose pops (under 30 deg a step outside tricks and throws)', run.turn < 0.52, `${deg(run.turn)}, ${run.turnAt}`);
 check('line arm points at the spot', run.aim < 0.5 && run.aimSum / run.aimN < 0.15, `mean ${deg(run.aimSum / run.aimN)}, worst ${deg(run.aim)}`);
+check('both hands are on the line', run.gripped > run.hung * 0.5 && run.off < 0.12, `${((run.gripped / run.hung) * 100).toFixed(0)}% of the swinging, second fist at most ${(run.off * 100).toFixed(1)} cm off it`);
 
 if (out) {
   // plots of the chain

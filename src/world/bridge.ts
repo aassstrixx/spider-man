@@ -26,6 +26,8 @@ export interface BridgeBuild {
   physics: Physics;
   part: (p: Part, z: number) => void;
   lights: Vector3[];
+  /** every rod and cable, so that a line can take hold of it */
+  wire?: (a: Vector3, b: Vector3, r: number) => void;
 }
 
 const UP = new Vector3(0, 1, 0);
@@ -50,6 +52,7 @@ export function buildBridge(spec: BridgeSpec, out: BridgeBuild) {
   const rod = (a: Vector3, b: Vector3, r: number, color: string, seg = 5) => {
     const d = b.clone().sub(a), len = d.length();
     if (len < 0.05) return;
+    out.wire?.(a, b, r);
     const g = cyl(r, r, len, 0, 0, 0, seg);
     g.applyQuaternion(new Quaternion().setFromUnitVectors(UP, d.normalize()));
     add(g.translate((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2), color, (a.z + b.z) / 2);
