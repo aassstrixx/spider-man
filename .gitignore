@@ -3,3 +3,5 @@ dist
 dist-single
 *.log
 tests/shots
+release
+electron/app
