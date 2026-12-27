@@ -59,11 +59,14 @@ export function loadSurfaces(): Promise<void> {
 export const GLSL_SURFACES = `
 uniform sampler2DArray uAlbedo;
 uniform sampler2DArray uRelief;
+// the animated style paints the city in flat planes: its shader sets this (render/toonSurface.ts)
+#define HAS_SURFACES
+float gPaint = 0.0;
 // colour of the material, as a multiple of its mean
-vec3 surfColour(int layer, vec2 st, float span){ return texture(uAlbedo, vec3(st / span, float(layer))).rgb * 2.0; }
+vec3 surfColour(int layer, vec2 st, float span){ return mix(texture(uAlbedo, vec3(st / span, float(layer))).rgb * 2.0, vec3(1.0), 0.78 * gPaint); }
 // xy: the lean of the surface along st, z: roughness
 vec3 surfRelief(int layer, vec2 st, float span){
   vec3 s = texture(uRelief, vec3(st / span, float(layer))).rgb;
-  return vec3(s.rg * 2.0 - 1.0, s.b);
+  return vec3((s.rg * 2.0 - 1.0) * (1.0 - 0.85 * gPaint), s.b);
 }
 `;

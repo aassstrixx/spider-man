@@ -405,7 +405,7 @@ export class Game {
   private edgeClock = 0;
 
   private jolt(amount: number) {
-    if (look.offset > 0) this.post.uniforms.uJolt.value = amount;
+    if (look.offset > 0 || look.plates > 0) this.post.uniforms.uJolt.value = amount;
   }
 
   /** how far to the right of the view a point lies, -1..1 */

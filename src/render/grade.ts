@@ -55,6 +55,13 @@ export function grade(): Grade {
   out.sun.copy(l.sun).multiplyScalar(l.sunI);
   out.sunAir = (0.00022 + 0.0009 * low + 0.00012 * night + 0.0016 * fog + 0.0005 * fall + 0.0003 * snow) * (1 - 0.82 * overcast);
   out.lampAir = night * (0.02 + 0.06 * fall + 0.1 * fog + 0.04 * snow);
+  if (!look.photo && look.keys) {
+    // the animated film: each hour pushed further towards its own two colours
+    out.exposure = 1.0 + 0.1 * day - 0.05 * storm;
+    out.contrast += 0.1 - 0.05 * fog;
+    out.lift *= 0.4;                     // dark things stay dark: they frame the pale distance
+    out.sat += 0.04 * (1 - fog * 0.5);
+  }
   if (look.photo) {
     // one camera for every hour: exposure, then the filmic curve does the rest
     out.exposure = (1.13 + 0.03 * night + 0.1 * overcast * day - 0.14 * low * (1 - overcast)) * (1 - 0.06 * storm);

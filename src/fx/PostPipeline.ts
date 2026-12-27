@@ -10,7 +10,10 @@ import {
 import type { Quality } from '../core/Settings';
 import '../render/glowMask';
 import '../render/photoLight';
-import { look } from '../render/look';
+import { look, printScale } from '../render/look';
+import '../render/toonSurface';
+import { PRINT_PARS, PRINT_UNIFORMS, setCamera } from '../render/toonPrint';
+import { sky } from '../world/sky';
 import { Air } from '../render/air';
 import { Occlusion } from '../render/ao';
 import { Bloom } from '../render/bloom';
@@ -38,6 +41,7 @@ export class PostPipeline {
   private level: RenderLevel = LEVELS.medium;
   private size = new Vector2(2, 2);
   readonly uniforms = {
+    ...PRINT_UNIFORMS(),
     tColor: { value: null as unknown }, tDepth: { value: null as unknown }, tBloom: { value: null as unknown },
     tAO: { value: OPEN as unknown }, tAir: { value: NONE as unknown },
     uRes: { value: new Vector2(1, 1) }, uTime: { value: 0 }, uFlash: { value: 0 }, uFlashColor: { value: new Color('#ffffff') },
@@ -68,6 +72,7 @@ export class PostPipeline {
         // proportional to 1/distance, which is linear across any flat surface on screen
         float nearness(vec2 uv){ return uPlanes.y / (uPlanes.y - uPlanes.x) - texture2D(tDepth, uv).x; }
         float luma(vec3 c){ return dot(c, vec3(0.299, 0.587, 0.114)); }
+        ${PRINT_PARS}
         // the ACES filmic curve, as fitted by Stephen Hill (and used by three.js)
         vec3 filmic(vec3 c){
           c = mat3(0.59719, 0.07600, 0.02840, 0.35458, 0.90834, 0.13383, 0.04823, 0.01566, 0.83777) * (c / 0.6);
@@ -84,10 +89,29 @@ export class PostPipeline {
             float m = smoothstep(0.2, 0.02, length(q * vec2(1.6, 1.0))) * uCamo;
             uv += vec2(sin(uv.y * 130.0 + uTime * 9.0), cos(uv.x * 90.0 + uTime * 7.0)) * 0.006 * m;
           }
+          // one pixel of a 720p picture
+          vec2 fine = vec2(uRes.y / uRes.x, 1.0) / 720.0;
+          // painted distance: dabs that stay with what they paint
+          if (uBrush > 0.0) {
+            float away_ = smoothstep(70.0, 320.0, farAt(uv));
+            if (away_ > 0.0) uv += brushAt(uv, 22.0) * fine * 4.0 * away_ * uBrush;
+          }
           vec4 scene = texture2D(tColor, uv);
           vec3 col = clamp(scene.rgb, 0.0, 8.0);
+          // the plates part with distance, where a lens would have blurred
+          if (uPlates > 0.0) {
+            vec2 part = vec2(1.0, 0.4) * fine * 1.7 * uPlates;
+            // (only where all of it is far, or near things would grow coloured borders)
+            float gone = smoothstep(55.0, 300.0, min(farAt(uv), min(farAt(uv + part), farAt(uv - part))));
+            // and round anything bright enough to glow, near or far
+            gone = max(gone, smoothstep(0.12, 0.6, luma(texture2D(tBloom, uv).rgb * uBloom)) * 0.8);
+            if (gone > 0.0) {
+              col.r = mix(col.r, clamp(texture2D(tColor, uv + part * gone).r, 0.0, 8.0), min(gone * 2.0, 1.0));
+              col.b = mix(col.b, clamp(texture2D(tColor, uv - part * gone).b, 0.0, 8.0), min(gone * 2.0, 1.0));
+            }
+          }
           // the plates sit a hair out of register towards the edges of the page
-          vec2 slip = centre * (0.0008 * smoothstep(0.35, 0.75, length(centre)) * uOffset + uJolt * 0.012 * step(0.001, uOffset));
+          vec2 slip = centre * (0.0008 * smoothstep(0.35, 0.75, length(centre)) * uOffset + uJolt * 0.012 * step(0.001, uOffset + uPlates));
           if (dot(slip, slip) > 1e-7) {
             col.r = clamp(texture2D(tColor, uv + slip).r, 0.0, 8.0);
             col.b = clamp(texture2D(tColor, uv - slip).b, 0.0, 8.0);
@@ -105,7 +129,18 @@ export class PostPipeline {
           float open = mix(texture2D(tAO, uv).r, 1.0, clamp(scene.a, 0.0, 1.0));
           col *= mix(mix(vec3(0.34, 0.3, 0.46), vec3(0.32, 0.32, 0.34), uPhoto), vec3(1.0), open);
           col += texture2D(tAir, uv).rgb;
-          col += texture2D(tBloom, uv).rgb * uBloom;
+          if (uStreetShade > 0.0 && texture2D(tDepth, uv).x < 0.999999) {
+            vec3 at = worldAt(uv);
+            float street = (1.0 - smoothstep(0.5, 2.2, at.y)) * (1.0 - smoothstep(30.0, 170.0, length(at - uEye)));
+            col *= mix(vec3(1.0), vec3(0.42, 0.5, 0.74), street * uStreetShade);
+          }
+          vec3 glow_ = texture2D(tBloom, uv).rgb * uBloom;
+          col += glow_;
+          if (uGlowDots > 0.0) {
+            // the halo round what shines, printed in dots of its own colour
+            float halo = smoothstep(0.02, 0.45, luma(glow_)) * (1.0 - clamp(scene.a * 2.0, 0.0, 1.0));
+            if (halo > 0.0) col += glow_ / max(luma(glow_), 0.02) * glowScreen(uv, halo * 0.55) * halo * 0.22 * uGlowDots;
+          }
           if (rimM > 0.01) {
             // thin lines of light racing outwards, never the same twice in a row
             float spoke = atan(away.y, away.x) * 38.197;           // 240 spokes a turn
@@ -174,6 +209,16 @@ export class PostPipeline {
             ink = max(ink, smoothstep(0.0035, 0.011, max(abs(lx), abs(ly))) * step(max(abs(lx), abs(ly)), 0.03) * (1.0 - smoothstep(30.0, 100.0, dist)) * 0.6);
             p = mix(p, mix(vec3(0.11, 0.045, 0.14), vec3(0.04, 0.035, 0.05), uPhoto), ink * 0.85 * uInk);
           }
+          if (uLines > 0.0) {
+            // fine pen lines where two faces meet close by
+            vec2 px = fine * 1.0;
+            float w0 = nearness(uv), wl = nearness(uv - vec2(px.x, 0.0)), wr = nearness(uv + vec2(px.x, 0.0));
+            float wd = nearness(uv - vec2(0.0, px.y)), wu = nearness(uv + vec2(0.0, px.y));
+            float closest = max(w0, max(max(wl, wr), max(wd, wu)));
+            float crease = max(abs(wl + wr - 2.0 * w0), abs(wu + wd - 2.0 * w0)) / max(closest, 1e-7);
+            float line_ = smoothstep(0.003, 0.01, crease) * step(crease, 0.035) * (1.0 - smoothstep(14.0, 45.0, farAt(uv)));
+            p = mix(p, p * vec3(0.3, 0.2, 0.45), line_ * 0.7 * uLines);
+          }
           col = pow(max(p, 0.0), vec3(2.2));
           float vig = smoothstep(1.02, 0.34, length(centre));
           col *= mix(mix(vec3(0.78, 0.78, 0.88), vec3(0.84), uPhoto), vec3(1.0), vig);
@@ -218,7 +263,10 @@ export class PostPipeline {
     const g = grade();
     u.uPlanes.value.set(camera.near, camera.far);
     camera.updateMatrixWorld();
+    // (mirrors and the glass panorama are small pictures of their own: no printed dots in them)
+    printScale(0);
     this.mirrors.update(r, scene, camera);
+    printScale(Math.max(1, this.size.y / 720));
     r.setRenderTarget(this.target);
     r.render(scene, camera);
     const depth = this.target.depthTexture!;
@@ -226,8 +274,17 @@ export class PostPipeline {
     u.uInk.value = look.ink;
     u.uDots.value = look.halftone;
     // (over a photograph, bands drawn across the picture turn textures blotchy: there only the light steps)
-    u.uBands.value = look.photo ? 0 : look.cel;
+    u.uBands.value = look.photo || look.keys ? 0 : look.cel;
     u.uOffset.value = look.offset;
+    u.uPlates.value = look.plates;
+    u.uBrush.value = look.brush;
+    u.uGlowDots.value = look.glowDots;
+    u.uLines.value = look.lines;
+    // by day only: neither after dark nor under the pink of the evening
+    u.uStreetShade.value = look.paint * Math.max(0, 1 - sky.light.night * 3) * Math.min(1, Math.abs(sky.hour - 18.4) / 1.2);
+    // no motion blur in the animated film
+    u.uSmear.value = level.smear && !look.plates ? 1 : 0;
+    setCamera(u, camera);
     u.uPhoto.value = look.photo ? 1 : 0;
     let air: Texture = NONE;
     if (level.air && look.volumetric && (g.sunAir > 0.00005 || g.lampAir > 0.001)) {

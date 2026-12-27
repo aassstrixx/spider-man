@@ -117,6 +117,44 @@ const PHOTO_TIMELINE: [number, Look][] = [
   [0, clearNight], [4.6, clearNight], [5.7, clearDawn], [7.4, clearMorning], [9.8, clearDay], [16.4, clearDay], [18.4, clearSunset], [19.7, clearDusk], [21, clearNight], [24, clearNight],
 ];
 
+// The hours of the animated style ('toon'): each has one hue that leads, dark
+// shapes near at hand and distance that goes paler in layers. Night is
+// ultramarine with cyan windows; day washes to warm white behind teal shade;
+// the sun sets pink over a dark foreground; the blue hour keeps its lamps orange.
+const toonNight: Look = {
+  top: '#020316', mid: '#060d40', low: '#14308c', after: '#2c2476', haze: '#12308a', horizon: '#1e48a8', wash: 1,
+  sun: '#4a78ff', sunI: 0.8, fill: '#2a3cac', fillI: 0.4, hemiSky: '#2c46b8', hemiGround: '#181450', hemiI: 1.15,
+  night: 1, dir: 3, disc: '#e4ecff', cloud: '#081250', cloudLit: '#101f68', grey: '#101a46', murk: '#1f2e6c',
+  shade: [0.86, 0.9, 1.24], light: [1.0, 0.98, 1.06], sat: 1.22, bloom: 0.82,
+};
+const toonDawn: Look = {
+  top: '#2a2a72', mid: '#6a5aa8', low: '#f09aa8', after: '#ffb496', haze: '#b084b0', horizon: '#ffc0b0', wash: 1,
+  sun: '#ffaa9a', sunI: 1.7, fill: '#4a4c96', fillI: 0.6, hemiSky: '#8486c8', hemiGround: '#3c2c4c', hemiI: 1.5,
+  night: 0.6, dir: 0, disc: '#ffe0cc', cloud: '#8a6aa8', cloudLit: '#ffc4bc', grey: '#5a5480', murk: '#b094b0',
+  shade: [0.86, 0.94, 1.18], light: [1.1, 0.97, 0.96], sat: 1.22, bloom: 0.55,
+};
+const toonDay: Look = {
+  top: '#3a7cc4', mid: '#86b8dc', low: '#f8e6cc', after: '#fff2d8', haze: '#f0dfce', horizon: '#fff0d8', wash: 1,
+  sun: '#ffd694', sunI: 3.3, fill: '#2c7c9c', fillI: 0.95, hemiSky: '#74b4c8', hemiGround: '#5c3a4c', hemiI: 1.75,
+  night: 0, dir: 1, disc: '#fff8e4', cloud: '#b8c8dc', cloudLit: '#fff8ea', grey: '#9aa4b4', murk: '#d8d0c8',
+  shade: [0.8, 1.0, 1.14], light: [1.12, 1.0, 0.87], sat: 1.34, bloom: 0.34,
+};
+const toonSunset: Look = {
+  top: '#9a4c94', mid: '#d8689e', low: '#f494ae', after: '#ffb8a8', haze: '#e488b0', horizon: '#fab4be', wash: 1,
+  sun: '#ff86a0', sunI: 1.1, fill: '#173a62', fillI: 0.55, hemiSky: '#32507c', hemiGround: '#081c2a', hemiI: 1.05,
+  night: 0.35, dir: 2, disc: '#ffdcc8', cloud: '#c86498', cloudLit: '#ffc0c4', grey: '#86547e', murk: '#cc7ea6',
+  shade: [0.7, 0.92, 1.12], light: [1.08, 0.95, 1.01], sat: 1.22, bloom: 0.45,
+};
+const toonBlue: Look = {
+  top: '#080e48', mid: '#19227a', low: '#4a3280', after: '#e0845c', haze: '#1e2368', horizon: '#6e4668', wash: 1,
+  sun: '#6c80ff', sunI: 0.85, fill: '#343c9c', fillI: 0.5, hemiSky: '#4050bc', hemiGround: '#301c44', hemiI: 1.35,
+  night: 0.95, dir: 3, disc: '#eef0ff', cloud: '#181c62', cloudLit: '#7a487e', grey: '#1c2050', murk: '#343470',
+  shade: [0.88, 0.9, 1.22], light: [1.14, 0.98, 0.86], sat: 1.26, bloom: 0.78,
+};
+const TOON_TIMELINE: [number, Look][] = [
+  [0, toonNight], [4.6, toonNight], [5.7, toonDawn], [7.4, toonDawn], [9.8, toonDay], [16.4, toonDay], [18.4, toonSunset], [19.7, toonBlue], [21, toonNight], [24, toonNight],
+];
+
 /** what the weather adds: each 0..1 */
 interface Air { overcast: number; fog: number; fall: number; snow: number; storm: number }
 const AIRS: Record<WeatherKind, Air> = {
@@ -138,7 +176,7 @@ function saved(): Saved {
 }
 
 /** the size of the uniform array; the meaning of each slot is in `GLSL_SKY` */
-const SLOTS = 21;
+const SLOTS = 23;
 export const skyData = new Float32Array(SLOTS * 3);
 export const skyUniform = { value: skyData };
 
@@ -158,6 +196,13 @@ uniform vec3 uSky[${SLOTS}];
 #define CEL uSky[19].y
 #define WETLOOK uSky[19].z
 #define RIMLIGHT uSky[20].x
+#define DOTSK uSky[20].y
+#define HATCHK uSky[20].z
+#define KEYS uSky[21].x
+#define DOTSFINE uSky[21].y
+#define CYANWIN uSky[21].z
+#define PAINTED uSky[22].x
+#define DUSK uSky[22].y
 #endif
 `;
 // every built-in material gets the array, so that the fog of all of them can read it
@@ -234,7 +279,8 @@ export const sky = {
   apply() {
     const h = this.hour;
     // (the photographic styles have skies of their own, see render/look.ts)
-    const hours = skyData[19 * 3] > 0.5 ? PHOTO_TIMELINE : TIMELINE;
+    const toon = skyData[21 * 3] > 0;
+    const hours = skyData[19 * 3] > 0.5 ? PHOTO_TIMELINE : toon ? TOON_TIMELINE : TIMELINE;
     let i = 0;
     while (i < hours.length - 2 && hours[i + 1][0] <= h) i++;
     const [h0, a] = hours[i], [h1, b] = hours[i + 1];
@@ -250,6 +296,19 @@ export const sky = {
     DISTRICT_AIR.forEach((m, k) => {
       put(k, veil(new Color(m.haze).lerp(colour('haze'), wash), 0.55, 0.85));
       put(4 + k, veil(new Color(m.horizon).lerp(colour('horizon'), wash), 0.7, 0.9));
+    });
+    // how cyan the lit windows are: the dead of night yes, the blue hour and dusk keep them warm
+    const night21 = Math.max(0, Math.min(1, this.hour > 12 ? (this.hour - 19.7) / 1.3 : (5.7 - this.hour) / 1.1));
+    skyData[21 * 3 + 2] = toon ? night21 : 0;
+    // how much it is the pink end of the day
+    skyData[22 * 3 + 1] = toon ? Math.max(0, 1 - Math.abs(this.hour - 18.4) / 1.2) : 0;
+    // and a wet night turns the streets' air magenta under a pale cyan distance
+    const wetNight = toon ? fall * night_ : 0;
+    if (wetNight > 0) DISTRICT_AIR.forEach((_, k) => {
+      for (const [slot, c, much] of [[k, '#74175c', 0.75], [4 + k, '#62c4e4', 0.7]] as const) {
+        const now = new Color().fromArray(skyData, slot * 3).lerp(new Color(c), much * wetNight);
+        put(slot, now);
+      }
     });
     put(8, veil(colour('top'), 0.75, 0.55));
     put(9, veil(colour('mid'), 0.78, 0.75));
@@ -286,6 +345,15 @@ export const sky = {
     }
     light.sat = num('sat') * (1 - 0.16 * overcast - 0.12 * fog);
     light.bloom = num('bloom') * (1 + 0.3 * fog * night_);
+    // two lamps against each other in the rain: cyan from one side, red from the other
+    if (wetNight > 0) {
+      light.sun.lerp(new Color('#3ac8ff'), 0.85 * wetNight);
+      light.sunI += 0.5 * wetNight;
+      light.fill.lerp(new Color('#ff1a50'), 0.9 * wetNight);
+      light.fillI += 0.6 * wetNight;
+      light.hemiSky.lerp(new Color('#6c34a0'), 0.7 * wetNight);
+      light.hemiGround.lerp(new Color('#8a1240'), 0.8 * wetNight);
+    }
   },
 };
 

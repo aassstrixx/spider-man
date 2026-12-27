@@ -1,9 +1,9 @@
 export type Quality = 'low' | 'medium' | 'high';
-export type Comic = 'off' | 'light' | 'full';
+export type Comic = 'off' | 'light' | 'full' | 'toon';
 
 export interface SettingsData {
   quality: Quality;
-  /** the style of the picture: 'full' the drawn page, 'light' comic and realism, 'off' realism */
+  /** the style of the picture: 'full' the drawn page, 'light' comic and realism, 'off' realism, 'toon' the animated film */
   comic: Comic;
   /** which defaults these settings were saved under */
   rev: number;
