@@ -2208,11 +2208,11 @@ export class PlayerController {
         climb.applyAxisAngle(this.wallNormal, clamp(off, -5.5 * dt, 5.5 * dt));
       }
       q.copy(basis(this.wallNormal, climb));
-      offset.set(0, 0.9, 0).addScaledVector(this.wallNormal, -0.3);
+      offset.set(0, 0.9, 0).addScaledVector(this.wallNormal, -0.36);
     } else if (this.mode === 'wallrun') {
       const climb = this.vel.lengthSq() > 1 ? this.vel.clone().normalize() : UP.clone();
       q.copy(basis(this.wallNormal, climb));
-      offset.set(0, 0.9, 0).addScaledVector(this.wallNormal, -0.3);
+      offset.set(0, 0.9, 0).addScaledVector(this.wallNormal, -0.36);
     } else if (this.mode === 'ceiling') {
       q.copy(basis(new Vector3(0, -1, 0), new Vector3(Math.sin(this.yaw), 0, Math.cos(this.yaw))));
       offset.set(0, 2 * CENTRE - 0.02, 0);
