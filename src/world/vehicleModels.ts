@@ -83,6 +83,7 @@ export class Fleet {
       for (const lod of ['near', 'far'] as const) {
         for (const part of ['body', 'lit', 'dark'] as const) {
           const mesh = new InstancedMesh(vehicles[name][lod][part], material, lod === 'near' ? near : far);
+          mesh.name = `${name}/${lod}/${part}`;
           mesh.frustumCulled = false;
           mesh.castShadow = lod === 'near';
           mesh.receiveShadow = true;

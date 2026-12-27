@@ -10,7 +10,7 @@ import type { Physics } from '../physics/Physics';
 import { Grapple } from '../traversal/Grapple';
 import type { MapSource } from '../ui/mapData';
 import { buildBridge } from './bridge';
-import { Quads, shellGeometry, trim } from './city/buildings';
+import { Quads, roofAt, shellGeometry, trim } from './city/buildings';
 import { buildingsNear, CHUNK, chunksNear, data, inRing, onLand, ringArea, type CityChunk } from './city/data';
 import { dressChunk, roofSpot, kerbs } from './city/dress';
 import { landSheet, parkSheet, quaySheet, Sheet, streetSheets, surveySheets, WATER_Y } from './city/ground';
@@ -173,7 +173,7 @@ export class WorldManager {
     for (const b of buildingsNear(0, 0, 1400)) {
       const w = b.x1 - b.x0, d = b.z1 - b.z0;
       if (b.h < 20 || Math.min(w, d) < 16 || !inRing(b.x, b.z, b.ring)) continue;
-      this.city.roofs.push({ x: b.x, y: b.h, z: b.z, w, d, district: districtAt(b.x, b.z) });
+      this.city.roofs.push({ x: b.x, y: roofAt(b, b.x, b.z), z: b.z, w, d, district: districtAt(b.x, b.z) });
     }
   }
 
@@ -190,7 +190,7 @@ export class WorldManager {
       const at = inRing(b.x, b.z, b.ring) ? [b.x, b.z] : roofSpot(b, 2, r);
       if (!at) continue;
       score = s;
-      best = new Vector3(at[0], b.h, at[1]);
+      best = new Vector3(at[0], roofAt(b, at[0], at[1]), at[1]);
     }
     return best ?? (radius < 600 ? this.roofNear(x, z, radius * 2) : new Vector3(x, 0, z));
   }

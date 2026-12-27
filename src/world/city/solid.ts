@@ -3,7 +3,7 @@
 // footprint is cut into convex pieces so that every collider is a true solid.
 import { ShapeUtils, Vector2 } from 'three';
 import type { Physics } from '../../physics/Physics';
-import { outline, PARAPET } from './buildings';
+import { PARAPET, tiers } from './buildings';
 import { buildingsNear, onLand, ringArea, type Block, type P } from './data';
 
 const CELL = 96, NEAR = 70, SIGHT = 120;
@@ -135,24 +135,26 @@ export class Solids {
     this.update(x, z, 0, 0, undefined, true);
   }
 
-  /** one building: its convex pieces and the low wall round its roof */
+  /** one building: the convex pieces of each of its steps, and the low wall round each roof */
   private raise(b: Block): number[] {
     const out: number[] = [];
-    for (const part of convexParts(b.ring)) {
-      if (Math.abs(ringArea(part)) < 0.6) continue;
-      const points = new Float32Array(part.length * 6);
-      part.forEach(([x, z], i) => points.set([x, -1, z, x, b.h, z], i * 6));
-      const c = this.physics.addHull(points);
-      if (c) out.push(c.handle);
-    }
-    if (b.h < 6) return out;
-    const ring = outline(b);
-    for (let k = 0; k < ring.length; k++) {
-      const [ax, az] = ring[k], [bx, bz] = ring[(k + 1) % ring.length];
-      const L = Math.hypot(bx - ax, bz - az);
-      if (L < 1.2) continue;
-      const nx = -(bz - az) / L, nz = (bx - ax) / L;
-      out.push(this.physics.addTurned((ax + bx) / 2 - nx * 0.1, b.h + PARAPET / 2, (az + bz) / 2 - nz * 0.1, 0.36, PARAPET, L, Math.atan2(bx - ax, bz - az)).handle);
+    for (const tier of tiers(b)) {
+      for (const part of convexParts(tier.ring)) {
+        if (Math.abs(ringArea(part)) < 0.6) continue;
+        const points = new Float32Array(part.length * 6);
+        part.forEach(([x, z], i) => points.set([x, tier.y0 || -1, z, x, tier.y1, z], i * 6));
+        const c = this.physics.addHull(points);
+        if (c) out.push(c.handle);
+      }
+      if (b.h < 6 || tier.extra) continue;
+      const ring = ringArea(tier.ring) > 0 ? [...tier.ring].reverse() : tier.ring;
+      for (let k = 0; k < ring.length; k++) {
+        const [ax, az] = ring[k], [bx, bz] = ring[(k + 1) % ring.length];
+        const L = Math.hypot(bx - ax, bz - az);
+        if (L < 1.2) continue;
+        const nx = -(bz - az) / L, nz = (bx - ax) / L;
+        out.push(this.physics.addTurned((ax + bx) / 2 - nx * 0.1, tier.y1 + PARAPET / 2, (az + bz) / 2 - nz * 0.1, 0.36, PARAPET, L, Math.atan2(bx - ax, bz - az)).handle);
+      }
     }
     return out;
   }

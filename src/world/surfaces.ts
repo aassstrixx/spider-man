@@ -15,7 +15,7 @@ function array(data: Uint8Array, size: number, depth: number): DataArrayTexture 
   t.magFilter = LinearFilter;
   t.minFilter = LinearMipmapLinearFilter;
   t.generateMipmaps = true;
-  t.anisotropy = 4;
+  t.anisotropy = 16;   // (three lowers it to what the card can do)
   t.needsUpdate = true;
   return t;
 }

@@ -67,32 +67,38 @@ def cabin(mat, stations, bevel=0.06):
     return rounded(ob, bevel, 2) if bevel else ob
 
 
-def wheel(x, z, radius, wide=0.26, sides=18):
-    """Tyre with rounded shoulders, a dished hub and a cap."""
-    def ring(px, r):
-        return [(px, radius + r * math.sin(i * math.tau / sides), z + r * math.cos(i * math.tau / sides)) for i in range(sides)]
-
+def wheel(x, z, radius, wide=0.26, sides=28):
+    """A tyre with rounded shoulders, a bright rim lip, five spokes and a brake disc behind them."""
     out = 1 if x > 0 else -1
-    stations = [(x - out * wide / 2, radius * 0.8), (x - out * wide * 0.36, radius), (x + out * wide * 0.36, radius), (x + out * wide / 2, radius * 0.84),
-                (x + out * wide / 2, radius * 0.6)]
-    hub = [(x + out * wide / 2, radius * 0.6), (x + out * wide * 0.36, radius * 0.48), (x + out * wide * 0.4, radius * 0.18), (x + out * wide * 0.52, radius * 0.12)]
-    for mat, run, cap in ((TYRE, stations, False), (HUB, hub, True)):
+
+    def turned(mat, stations, cap=False):
         verts, faces = [], []
-        for px, r in run:
-            verts += ring(px, r)
-        for k in range(len(run) - 1):
+        for dx, r in stations:
+            verts += [(x + out * dx, radius + r * math.sin(i * math.tau / sides), z + r * math.cos(i * math.tau / sides)) for i in range(sides)]
+        for k in range(len(stations) - 1):
             a, b = k * sides, (k + 1) * sides
             faces += [(a + i, a + (i + 1) % sides, b + (i + 1) % sides, b + i) for i in range(sides)]
         if cap:
-            faces.append(tuple(range((len(run) - 1) * sides, len(run) * sides)))
-        else:
-            faces.append(tuple(range(sides)))
-        smooth(paint(outward(verts, faces), mat))
-    # spokes, as dark gaps in the dish
+            faces.append(tuple(range((len(stations) - 1) * sides, len(stations) * sides)))
+        smooth(paint(outward(verts, faces), mat), 40)
+
+    w = wide / 2
+    turned(TYRE, [(-w, radius * 0.7), (-w, radius * 0.9), (-w * 0.82, radius * 0.985), (-w * 0.5, radius), (-w * 0.42, radius * 0.978), (-w * 0.34, radius),
+                  (w * 0.34, radius), (w * 0.42, radius * 0.978), (w * 0.5, radius), (w * 0.82, radius * 0.985), (w, radius * 0.9), (w * 1.02, radius * 0.78),
+                  (w * 0.94, radius * 0.69)])
+    turned(HUB, [(w * 0.94, radius * 0.69), (w * 1.02, radius * 0.66), (w * 1.0, radius * 0.6), (w * 0.55, radius * 0.56)])
+    turned(TRIM, [(w * 0.55, radius * 0.56), (w * 0.3, radius * 0.5), (w * 0.28, radius * 0.1)], True)
+    turned(HUB, [(w * 0.7, radius * 0.17), (w * 1.0, radius * 0.14), (w * 1.04, radius * 0.05)], True)
     for k in range(5):
-        a = k * math.tau / 5
-        cy, cz = radius + radius * 0.34 * math.sin(a), z + radius * 0.34 * math.cos(a)
-        block(TRIM, x + out * wide * 0.41, cy, cz, 0.02, radius * 0.14, radius * 0.14)
+        a = k * math.tau / 5 + 0.3
+        c, s = math.cos(a), math.sin(a)
+
+        def at(r, side, dx):
+            return (x + out * dx, radius + r * s + side * c, z + r * c - side * s)
+
+        verts = [at(radius * 0.13, -radius * 0.07, w * 0.86), at(radius * 0.13, radius * 0.07, w * 0.86), at(radius * 0.6, radius * 0.045, w * 0.94), at(radius * 0.6, -radius * 0.045, w * 0.94),
+                 at(radius * 0.13, -radius * 0.07, w * 0.5), at(radius * 0.13, radius * 0.07, w * 0.5), at(radius * 0.6, radius * 0.045, w * 0.5), at(radius * 0.6, -radius * 0.045, w * 0.5)]
+        paint(outward(verts, [(0, 1, 2, 3), (4, 7, 6, 5), (0, 4, 5, 1), (1, 5, 6, 2), (2, 6, 7, 3), (3, 7, 4, 0)]), HUB)
 
 
 def arched(front, rear, radius, z_back, z_front, floor, upper):
@@ -116,8 +122,9 @@ def lamps(z_front, z_back, y_front, y_back, half):
 
 def mirrors(z, y, half):
     for s in (-1, 1):
-        block(TRIM, s * (half + 0.06), y - 0.04, z, 0.14, 0.04, 0.08)
-        block(BODY, s * (half + 0.18), y, z, 0.16, 0.13, 0.11, 0.045)
+        block(TRIM, s * (half + 0.05), y - 0.045, z, 0.13, 0.035, 0.07, 0.012)
+        block(BODY, s * (half + 0.17), y, z, 0.17, 0.115, 0.1, 0.045, 3)
+        block(GLASS, s * (half + 0.17), y, z - 0.052, 0.14, 0.085, 0.008)
 
 
 def plates(z_front, z_back, y):
@@ -125,87 +132,215 @@ def plates(z_front, z_back, y):
     block('p_f2ecd0', 0, y + 0.16, z_back, 0.42, 0.11, 0.02)
 
 
+def curve(points, z):
+    """A side-view line: height at z along [(z, y)] from tail to nose."""
+    if z <= points[0][0]:
+        return points[0][1]
+    for (z0, y0), (z1, y1) in zip(points, points[1:]):
+        if z <= z1:
+            return y0 + (y1 - y0) * (z - z0) / max(z1 - z0, 1e-6)
+    return points[-1][1]
+
+
+def shell(k):
+    """A car's skin, lofted: a cross-section at every station along it, so that
+    bonnet, pillars, roof and glass are one continuous surface.
+
+    k: length, half width, floor, wheels (front z, rear z, radius), top and belt
+    lines, the z ranges of the side windows, windscreen and rear window, and
+    the z ranges of the posts between the side windows.
+    """
+    half = k['length'] / 2
+    front, rear, radius = k['wheels']
+    arch = radius * 1.2
+
+    def floor(z):
+        y = k['floor']
+        for c in (front, rear):
+            if abs(z - c) < arch:
+                y = max(y, radius + math.sqrt(arch * arch - (z - c) ** 2))
+        return y
+
+    def width(z):
+        # the corners drawn in towards nose and tail
+        t = max(0.0, (abs(z) - (half - 0.7)) / 0.7)
+        return k['width'] * (1 - k.get('taper', 0.13) * t * t)
+
+    def section(z):
+        """Ten points from the middle of the floor out, up and over to the middle of the top."""
+        w, fl = width(z), floor(z)
+        belt = curve(k['belt'], z)
+        top = max(curve(k['top'], z), belt + 0.015)
+        gh = top - belt
+        low = min(fl + 0.09, belt - 0.1)
+        pts = [(0.0, fl), (w * 0.8, fl), (w * 0.965, low), (w, max(low + 0.02, min(0.66, belt - 0.09))), (w * 0.985, belt - 0.075), (w * 0.935, belt)]
+        flat = [(w * 0.82, belt + 0.012), (w * 0.62, top - 0.008), (w * 0.34, top + 0.004), (0.0, top + 0.01)]
+        lean = 0.27 * min(1.0, gh / 0.55)
+        high = [(w * 0.9, belt + 0.03), (w * 0.9 - lean, belt + gh * 0.9), ((w * 0.9 - lean) * 0.72, belt + gh * 0.99), (0.0, top + 0.012)]
+        t = min(1.0, max(0.0, (gh - 0.02) / 0.12))
+        pts.append((flat[0][0], flat[0][1]) if t < 0.5 else high[0])
+        pts += [(f[0] + (h[0] - f[0]) * t, f[1] + (h[1] - f[1]) * t) for f, h in zip(flat[1:], high[1:])]
+        # nose and tail are rolled over, not cut off square
+        roll = max(0.0, (abs(z) - (half - 0.14)) / 0.14)
+        if roll:
+            pull = 1 - math.sqrt(max(0.0, 1 - roll * roll))
+            waist = (fl + belt) / 2
+            pts = [(x * (1 - 0.09 * pull), y + (waist - y) * 0.22 * pull) for x, y in pts]
+        return pts
+
+    # stations: evenly, and closer where the lines turn
+    zs = {-half + i * k['length'] / 30 for i in range(31)}
+    zs |= {z for z, _ in k['top'] + k['belt'] if -half <= z <= half}
+    zs |= {s * (half - d) for s in (-1, 1) for d in (0.0, 0.025, 0.07, 0.14)}
+    for c in (front, rear):
+        zs |= {c + arch * math.cos(math.pi * i / 10) for i in range(11)}
+    for lo, hi in k['side'] + k.get('screen', []) + k.get('posts', []):
+        zs |= {lo, hi}
+    ordered = []
+    for z in sorted(zs):
+        if not ordered or z - ordered[-1] > 0.018:
+            ordered.append(z)
+    rings = [section(z) for z in ordered]
+
+    def inside(z, ranges):
+        return any(lo < z < hi for lo, hi in ranges)
+
+    faces = {}
+
+    def face(mat, pts):
+        faces.setdefault(mat, []).append(pts)
+
+    for i in range(len(ordered) - 1):
+        z0, z1 = ordered[i], ordered[i + 1]
+        mid = (z0 + z1) / 2
+        gh = curve(k['top'], mid) - curve(k['belt'], mid)
+        for n in range(9):
+            mat = BODY
+            if n < 2:
+                mat = TRIM
+            elif gh > 0.09:
+                if n == 6 and inside(mid, k['side']) and not inside(mid, k.get('posts', [])):
+                    mat = GLASS
+                elif n >= 7 and inside(mid, k.get('screen', [])):
+                    mat = GLASS
+                elif n == 5 and inside(mid, k['side']):
+                    mat = CHROME
+            for s in (1, -1):
+                a, b = rings[i][n], rings[i][n + 1]
+                c, d = rings[i + 1][n + 1], rings[i + 1][n]
+                quad = [(s * a[0], a[1], z0), (s * b[0], b[1], z0), (s * c[0], c[1], z1), (s * d[0], d[1], z1)]
+                face(mat, quad if s > 0 else quad[::-1])
+    # the two ends
+    for ring, z, turn in ((rings[0], ordered[0], -1), (rings[-1], ordered[-1], 1)):
+        # (out along +x, up, and back along -x: seen from ahead, it faces +z)
+        loop = [(x, y, z) for x, y in ring] + [(-x, y, z) for x, y in ring[-2:0:-1]]
+        face(BODY, loop if turn > 0 else loop[::-1])
+    for mat, list_ in faces.items():
+        verts, index, out = [], {}, []
+        for pts in list_:
+            corner = []
+            for p in pts:
+                key = tuple(round(v, 4) for v in p)
+                if key not in index:
+                    index[key] = len(verts)
+                    verts.append(p)
+                if not corner or corner[-1] != index[key]:
+                    corner.append(index[key])
+            if len(set(corner)) >= 3:
+                out.append(tuple(dict.fromkeys(corner)))
+        smooth(mesh('d', mat, verts, out), 46)
+
+    # the arches edged in black, the doors' seams and handles
+    for c in (front, rear):
+        for s in (1, -1):
+            pts = []
+            for i in range(11):
+                z = c + arch * math.cos(math.pi * i / 10)
+                y = radius + arch * math.sin(math.pi * i / 10)
+                pts.append((z, max(y, k['floor']), s * (width(z) + 0.006)))
+            for (za, ya, xa), (zb, yb, xb) in zip(pts, pts[1:]):
+                quad = [(xa, ya, za), (xa, ya + 0.055, za), (xb, yb + 0.055, zb), (xb, yb, zb)]
+                mesh('d', TRIM, quad if s > 0 else quad[::-1], [(0, 1, 2, 3)])
+    for z in k.get('doors', []):
+        for s in (1, -1):
+            belt = curve(k['belt'], z)
+            block(TRIM, s * (width(z) + 0.001), (k['floor'] + 0.12 + belt - 0.09) / 2, z, 0.006, belt - k['floor'] - 0.24, 0.014)
+            block(CHROME, s * (width(z) + 0.008), belt - 0.13, z + 0.16, 0.022, 0.03, 0.15, 0.008)
+    return width
+
+
+def nose(width, half, y, lamp_y, tail_y, lamp_w=0.34):
+    """Lamps, grille, plates and the bumpers' lower lips."""
+    w = width(half)
+    for s in (-1, 1):
+        block(CHROME, s * (w - 0.33), lamp_y, half - 0.016, lamp_w + 0.03, 0.11, 0.05, 0.035, 3)
+        block(HEAD, s * (w - 0.33), lamp_y, half + 0.004, lamp_w - 0.04, 0.07, 0.03, 0.02, 3)
+        block(TAIL, s * (width(-half) - 0.24), tail_y, -half - 0.006, 0.3, 0.13, 0.035, 0.018)
+    block(TRIM, 0, lamp_y - 0.01, half - 0.004, (w - 0.56) * 2 - 0.06, 0.15, 0.03, 0.01)
+    for dy in (-0.035, 0.0, 0.035):
+        block(CHROME, 0, lamp_y - 0.01 + dy, half + 0.014, (w - 0.56) * 2 - 0.12, 0.012, 0.012)
+    block(TRIM, 0, y, half - 0.02, w * 1.66, 0.17, 0.09, 0.04)
+    block(TRIM, 0, y, -half + 0.02, width(-half) * 1.66, 0.17, 0.09, 0.04)
+    block('p_f2ecd0', 0, y + 0.02, half + 0.03, 0.36, 0.1, 0.012)
+    block('p_f2ecd0', 0, y + 0.2, -half - 0.012, 0.36, 0.1, 0.012)
+
+
 def sedan(kind='sedan'):
-    lower = arched(1.42, -1.38, 0.36, -2.3, 2.3, 0.3,
-                   [(2.34, 0.62), (2.22, 0.8), (1.9, 0.9), (1.05, 1.0), (-1.35, 1.04), (-2.0, 1.02), (-2.3, 0.94), (-2.36, 0.6)])
-    side(BODY, lower, 1.9, 0.14, 3)
-    cabin(GLASS, [(0.98, -1.55, 1.12, 0.86), (1.5, -0.98, 0.42, 0.68), (1.58, -0.8, 0.2, 0.62)])
-    cabin(BODY, [(1.54, -0.92, 0.34, 0.69), (1.6, -0.82, 0.24, 0.66), (1.66, -0.66, 0.08, 0.55)], 0.04)
+    width = shell({
+        'length': 4.7, 'width': 0.945, 'floor': 0.27, 'wheels': (1.43, -1.39, 0.35),
+        'top': [(-2.35, 0.88), (-2.24, 1.02), (-1.5, 1.08), (-1.3, 1.17), (-0.86, 1.45), (-0.52, 1.54), (0.02, 1.54), (0.34, 1.47),
+                (1.12, 1.03), (1.6, 0.97), (2.05, 0.9), (2.28, 0.82), (2.35, 0.7)],
+        'belt': [(-2.35, 0.86), (-2.2, 0.99), (-1.4, 1.04), (1.12, 0.99), (1.9, 0.9), (2.35, 0.69)],
+        'side': [(-0.98, 0.72)], 'screen': [(-1.28, -0.66), (0.14, 1.08)], 'posts': [(-0.27, -0.16)],
+        'doors': [0.78, -0.21, -1.02],
+    })
+    nose(width, 2.35, 0.4, 0.6, 0.79)
+    mirrors(0.86, 1.07, 0.91)
     for s in (-1, 1):
-        # pillars, a bright line along the flank, door seams and handles
-        cabin_pillar = [(-0.36, 1.0), (-0.24, 1.0), (-0.28, 1.56), (-0.38, 1.56)]
-        side(BODY, cabin_pillar, 0.05, 0, 1, s * 0.76)
-        block(CHROME, s * 0.952, 0.86, 0.02, 0.012, 0.025, 2.5)
-        for z in (0.9, -0.18, -1.1):
-            block(TRIM, s * 0.953, 0.68, z, 0.008, 0.5, 0.018)
-        for z in (0.1, -0.86):
-            block(CHROME, s * 0.962, 0.9, z, 0.022, 0.035, 0.17, 0.008)
-        block(TRIM, s * 0.9, 0.36, 0.02, 0.14, 0.14, 1.9, 0.04)
-    block(TRIM, 0, 0.5, 2.3, 1.62, 0.22, 0.14, 0.07)
-    block(TRIM, 0, 0.5, -2.32, 1.62, 0.22, 0.14, 0.07)
-    block(TRIM, 0, 0.72, 2.33, 0.72, 0.16, 0.05, 0.02)
-    for dy in (-0.04, 0.04):
-        block(CHROME, 0, 0.72 + dy, 2.37, 0.66, 0.016, 0.02)
-    lamps(2.29, -2.37, 0.73, 0.8, 0.62)
-    block(TAIL, 0, 0.82, -2.37, 0.7, 0.035, 0.03)
-    mirrors(0.95, 1.08, 0.9)
-    plates(2.385, -2.4, 0.5)
-    for s in (-1, 1):
-        wheel(s * 0.84, 1.42, 0.36)
-        wheel(s * 0.84, -1.38, 0.36)
+        wheel(s * 0.83, 1.43, 0.35)
+        wheel(s * 0.83, -1.39, 0.35)
     if kind == 'taxi':
-        block('g8_ffe9a0', 0, 1.8, -0.25, 0.62, 0.17, 0.24, 0.05)
+        block(TRIM, 0, 1.58, -0.24, 0.5, 0.05, 0.2, 0.015)
+        block('g8_ffe9a0', 0, 1.66, -0.24, 0.66, 0.13, 0.22, 0.045)
         for s in (-1, 1):
-            for k in range(8):
-                block('p_14121c' if k % 2 else 'p_f2ecd0', s * 0.956, 0.66, -0.9 + k * 0.2, 0.006, 0.09, 0.2)
+            for k in range(12):
+                z = -0.78 + k * 0.125
+                for row in range(2):
+                    block('p_121214' if (k + row) % 2 else 'p_f2ecd0', s * (width(z) + 0.004), 0.7 + row * 0.07, z, 0.005, 0.07, 0.125)
 
 
 def suv():
-    lower = arched(1.45, -1.4, 0.4, -2.28, 2.28, 0.36,
-                   [(2.32, 0.7), (2.22, 0.98), (1.85, 1.1), (1.05, 1.18), (-2.2, 1.2), (-2.34, 1.08), (-2.34, 0.62)])
-    side(BODY, lower, 1.98, 0.14, 3)
-    cabin(GLASS, [(1.14, -2.18, 1.14, 0.9), (1.78, -2.06, 0.5, 0.76)])
-    cabin(BODY, [(1.76, -2.1, 0.56, 0.8), (1.86, -2.02, 0.42, 0.74), (1.9, -1.9, 0.28, 0.66)], 0.05)
+    width = shell({
+        'length': 4.68, 'width': 0.985, 'floor': 0.34, 'wheels': (1.45, -1.4, 0.39), 'taper': 0.1,
+        'top': [(-2.34, 1.12), (-2.28, 1.66), (-2.06, 1.84), (-1.0, 1.9), (0.0, 1.88), (0.42, 1.8), (1.18, 1.21), (1.75, 1.14), (2.2, 1.04), (2.34, 0.82)],
+        'belt': [(-2.34, 1.1), (-2.2, 1.19), (1.2, 1.18), (1.85, 1.1), (2.34, 0.8)],
+        'side': [(-2.02, 0.82)], 'screen': [(-2.3, -2.1), (0.3, 1.14)], 'posts': [(-0.3, -0.18), (-1.34, -1.22)],
+        'doors': [0.85, -0.23, -1.27],
+    })
+    nose(width, 2.34, 0.5, 0.72, 1.06, 0.38)
+    mirrors(0.93, 1.27, 0.95)
     for s in (-1, 1):
-        for z in (-0.3, -1.35):
-            side(BODY, [(z, 1.16), (z + 0.12, 1.16), (z + 0.1, 1.8), (z, 1.8)], 0.05, 0, 1, s * 0.83)
-        block(TRIM, s * 0.99, 0.52, 0.0, 0.05, 0.24, 2.0, 0.02)
-        block(CHROME, s * 0.62, 1.96, -0.8, 0.06, 0.05, 1.9, 0.02)
-        for z in (0.85, -0.25, -1.3):
-            block(TRIM, s * 0.993, 0.85, z, 0.008, 0.56, 0.018)
-    block(TRIM, 0, 0.6, 2.3, 1.75, 0.3, 0.16, 0.08)
-    block(TRIM, 0, 0.6, -2.34, 1.75, 0.3, 0.16, 0.08)
-    block(TRIM, 0, 0.9, 2.3, 0.9, 0.22, 0.05, 0.02)
-    lamps(2.28, -2.36, 0.93, 1.04, 0.68)
-    mirrors(0.98, 1.28, 0.94)
-    plates(2.385, -2.43, 0.6)
-    for s in (-1, 1):
-        wheel(s * 0.87, 1.45, 0.4, 0.3)
-        wheel(s * 0.87, -1.4, 0.4, 0.3)
+        block(CHROME, s * 0.62, 1.93, -0.8, 0.045, 0.045, 1.9, 0.018)
+        block(TRIM, s * 0.985, 0.42, 0.02, 0.09, 0.09, 1.9, 0.03)
+        wheel(s * 0.86, 1.45, 0.39, 0.3)
+        wheel(s * 0.86, -1.4, 0.39, 0.3)
 
 
 def van():
-    lower = arched(1.55, -1.45, 0.37, -2.35, 2.35, 0.34,
-                   [(2.42, 0.7), (2.36, 1.12), (1.92, 1.32), (1.42, 2.24), (1.15, 2.38), (-2.28, 2.4), (-2.4, 2.24), (-2.4, 0.5)])
-    side(BODY, lower, 2.04, 0.13, 3)
+    width = shell({
+        'length': 4.84, 'width': 1.02, 'floor': 0.32, 'wheels': (1.55, -1.45, 0.36), 'taper': 0.08,
+        'top': [(-2.42, 1.36), (-2.38, 2.24), (-2.18, 2.4), (-1.0, 2.43), (0.9, 2.41), (1.22, 2.3), (1.98, 1.38), (2.28, 1.18), (2.42, 0.8)],
+        'belt': [(-2.42, 1.34), (1.6, 1.34), (2.0, 1.28), (2.42, 0.78)],
+        'side': [(0.62, 1.86)], 'screen': [(1.28, 1.92)], 'posts': [],
+        'doors': [1.78, 0.56, -0.7],
+    })
+    nose(width, 2.42, 0.46, 0.7, 0.98, 0.3)
+    mirrors(1.82, 1.55, 1.0)
     for s in (-1, 1):
-        side(GLASS, [(0.72, 1.42), (1.82, 1.42), (1.44, 2.14), (0.72, 2.16)], 0.02, 0, 1, s * 1.025)
-        for z in (0.55, -0.55, -1.7):
-            block(TRIM, s * 1.022, 1.36, z, 0.008, 1.6, 0.02)
-        block(CHROME, s * 1.035, 1.24, 0.35, 0.022, 0.04, 0.2, 0.008)
-        block('p_e8e4da', s * 1.028, 1.62, -1.1, 0.008, 0.5, 1.9)
-        block(TRIM, s * 1.0, 0.44, 0.05, 0.1, 0.18, 2.2, 0.04)
-    # the windscreen, leaning back along the nose
-    cabin(GLASS, [(1.36, 1.86, 1.95, 0.9), (2.2, 1.4, 1.47, 0.86)], 0)
-    block(TRIM, 0, 0.6, 2.36, 1.8, 0.3, 0.14, 0.07)
-    block(TRIM, 0, 0.56, -2.4, 1.8, 0.24, 0.14, 0.06)
-    block(TRIM, 0, 0.94, 2.4, 0.9, 0.2, 0.04, 0.015)
-    lamps(2.4, -2.41, 0.96, 1.0, 0.72)
-    mirrors(1.75, 1.55, 1.0)
-    plates(2.45, -2.45, 0.6)
-    for s in (-1, 1):
-        wheel(s * 0.9, 1.55, 0.37, 0.28)
-        wheel(s * 0.9, -1.45, 0.37, 0.28)
+        block('p_e8e4da', s * 1.022, 1.58, -0.9, 0.006, 0.42, 1.9)
+        block(TRIM, s * 1.02, 0.46, 0.05, 0.06, 0.16, 2.2, 0.03)
+        wheel(s * 0.89, 1.55, 0.36, 0.28)
+        wheel(s * 0.89, -1.45, 0.36, 0.28)
 
 
 def truck():

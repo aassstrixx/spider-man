@@ -3,7 +3,7 @@
 // chunk, so the same corner always looks the same.
 import { rng } from '../../core/math';
 import { inPark, type Prop, type PropKind, type Spot } from '../layout';
-import { outline, type Quads } from './buildings';
+import { outline, type Quads, roofAt, tiers } from './buildings';
 import { inRing, onRoadway, type Block, type CityChunk, type P } from './data';
 import { Flag, Kind, Style } from './format';
 import { crossing } from './ground';
@@ -60,7 +60,11 @@ export function rooftop(b: Block, out: Prop[]) {
   const size = (b.x1 - b.x0) * (b.z1 - b.z0);
   const put = (kind: PropKind, margin: number, extra: Partial<Prop> = {}) => {
     const p = roofSpot(b, margin, r);
-    if (p) out.push(prop(kind, p[0], b.h, p[1], yaw, extra));
+    if (!p) return;
+    // (on the topmost step of the building, and clear of the penthouse)
+    const steps = tiers(b), crown = steps.filter((t) => !t.extra).pop()!;
+    if (!inRing(p[0], p[1], crown.ring) || roofAt(b, p[0], p[1]) > b.h) return;
+    out.push(prop(kind, p[0], b.h, p[1], yaw, extra));
   };
   const old = b.style === Style.Walkup || b.style === Style.Prewar || b.style === Style.CastIron;
   if (old && b.h > 16 && b.h < 140 && r() < 0.34 && size > 160) put('water', 2.6);
