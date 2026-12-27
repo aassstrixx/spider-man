@@ -25,6 +25,8 @@ const MIN_SLOPE = 0.42;
 export const AIMED_SLOPE = 0.25;
 /** there are no short swings: a spot nearer than this is not swung from */
 export const MIN_SWING = 30;
+/** among low buildings, where no long line fits: the shortest it may be, tried longest first */
+export const LOW_SWING = [18, 12];
 /** the length a swing is happiest with */
 const EASY_SWING = 50;
 /** how hard the line can brake a fall caught on it, m/s a second: under four a frame, so never a jerk */
@@ -41,6 +43,8 @@ export interface Anchor {
   pivot: Vector3;
   /** which way the pendulum hangs: down, tipped toward the street */
   down: Vector3;
+  /** the shortest this line may be drawn, when under MIN_SWING */
+  least?: number;
   /** current rope length */
   length: number;
   target: number;
@@ -61,6 +65,8 @@ export interface Search {
   side?: number;
   /** only ask whether anything is in reach */
   probe?: boolean;
+  /** a spot this near will do (short lines among low buildings) */
+  least?: number;
   /** last resort: look all the way round, and lower */
   wide?: boolean;
   /** nothing found yet: any long line will do, flatter or back over the shoulder */
@@ -107,7 +113,7 @@ export function findAnchor(physics: Physics, from: Vector3, heading: Vector3, ai
   const base = Math.atan2(flat.x, flat.z);
   const weigh = (h: Hit, bonus: number): boolean => {
     const rise = h.point.y - from.y;
-    if (rise < MIN_RISE || rise < h.distance * (search.desperate ? AIMED_SLOPE : MIN_SLOPE) || h.distance < MIN_SWING || h.normal.y > 0.9) return false;
+    if (rise < MIN_RISE || rise < h.distance * (search.desperate ? AIMED_SLOPE : MIN_SLOPE) || h.distance < (search.least ?? MIN_SWING) || h.normal.y > 0.9) return false;
     // nothing past the boundary of the city takes a line
     if (playEdge(h.point.x, h.point.z).d < -1) return false;
     const dx = h.point.x - from.x, dz = h.point.z - from.z;
@@ -126,7 +132,7 @@ export function findAnchor(physics: Physics, from: Vector3, heading: Vector3, ai
   let lifted = 0;
   const consider = (dir: Vector3, bonus: number) => {
     const h = physics.raycast(from, dir, MAX_RANGE);
-    if (!h || weigh(h, bonus) || Math.abs(h.normal.y) > 0.3 || h.distance >= MIN_SWING || lifted >= (search.wide ? 40 : 14)) return;
+    if (!h || weigh(h, bonus) || Math.abs(h.normal.y) > 0.3 || h.distance >= (search.least ?? MIN_SWING) || lifted >= (search.wide ? 40 : 14)) return;
     // a wall too close at hand to swing from: the same face, further up it
     lifted++;
     for (const up of [12, 22, 34, 46]) {
@@ -170,13 +176,15 @@ export function corridorOffset(physics: Physics, at: Vector3, right: Vector3): n
  * `drop` is how far below the present height the arc may dip; `keep` how much of
  * the bite's own sideways offset the pivot holds on to.
  */
-export function makeAnchor(physics: Physics, hit: { point: Vector3; normal: Vector3 }, mass: Vector3, velocity: Vector3, heading: Vector3, drop: number, chosen = false, keep = 0.3): Anchor | null {
+export function makeAnchor(physics: Physics, hit: { point: Vector3; normal: Vector3 }, mass: Vector3, velocity: Vector3, heading: Vector3, drop: number, chosen = false, keep = 0.3, least = MIN_SWING): Anchor | null {
   const h = new Vector3(heading.x, 0, heading.z).normalize();
   const right = new Vector3(-h.z, 0, h.x);
   const rel = hit.point.clone().sub(mass);
   const length = rel.length();
   if (rel.y < MIN_RISE || rel.y < length * (chosen ? AIMED_SLOPE : MIN_SLOPE)) return null;
-  if (length < MIN_SWING) return null;
+  if (length < least) return null;
+  // (a short line swings low: it may pass nearer what is underneath)
+  const clearance = least < MIN_SWING ? 3.5 : CLEARANCE;
 
   // the highest thing under the coming arc
   let floor = 0;
@@ -187,7 +195,7 @@ export function makeAnchor(physics: Physics, hit: { point: Vector3; normal: Vect
     const y = floorBelow(physics, at);
     if (y !== null) floor = Math.max(floor, y);
   }
-  const bottom = Math.max(floor + CLEARANCE + CHEST, mass.y - drop);
+  const bottom = Math.max(floor + clearance + CHEST, mass.y - drop);
   // (a spot picked for him must be high enough for a long line to clear what is below)
   if (!chosen && hit.point.y - bottom < length * 0.8) return null;
 
@@ -204,8 +212,8 @@ export function makeAnchor(physics: Physics, hit: { point: Vector3; normal: Vect
   down.y = -Math.sqrt(1 - tip * tip);
 
   // caught low down, some line is drawn in on the way down, never to a stub
-  const target = Math.max(MIN_SWING, Math.min(length, Math.max(hit.point.y - bottom, length * 0.93)));
-  return { point: hit.point.clone(), normal: hit.normal.clone(), pivot: hit.point.clone(), down, length, target, reel: REEL };
+  const target = Math.max(least, Math.min(length, Math.max(hit.point.y - bottom, length * 0.93)));
+  return { point: hit.point.clone(), normal: hit.normal.clone(), pivot: hit.point.clone(), down, length, target, reel: REEL, least };
 }
 
 /** Redirect incoming momentum along the arc so attaching never kills speed. */
@@ -281,7 +289,7 @@ export function swingStep(dt: number, mass: Vector3, velocity: Vector3, anchor: 
       }
     } else if (dist < anchor.length - 0.05) {
       // riding inside it: the loose silk is drawn in, which never pulls on him
-      anchor.length = Math.max(dist, anchor.length - 16 * h, MIN_SWING * 0.8);
+      anchor.length = Math.max(dist, anchor.length - 16 * h, (anchor.least ?? MIN_SWING) * 0.8);
     }
   }
   anchor.stretch = 0;
