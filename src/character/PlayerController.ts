@@ -144,6 +144,7 @@ export class PlayerController {
   /** the one trick of this flight has been turned */
   private trickSpent = false;
   private sets = new Variety();
+  private throws = new Variety();
   /** head first in a long fall */
   diving = false;
   /** how much of the second hand is on the line */
@@ -486,8 +487,13 @@ export class PlayerController {
     this.webbed = true;
     this.lastSide = Math.sign((hit.point.x - mass.x) * heading.z - (hit.point.z - mass.z) * heading.x) || -this.lastSide;
     this.takeLine();
-    // out of a dive the legs have to swing through from overhead first
+    // out of a dive the legs have to swing through from overhead first; otherwise
+    // the throw and catch are never made the same way twice running
     if (fast) this.startAction('swing_drop', 0.45, false);
+    else {
+      const way = this.throws.pick(['catch_a', 'catch_b', 'catch_c', 'catch_d', 'plain']);
+      if (way !== 'plain') this.startAction(way, way === 'catch_d' ? 0.4 : 0.34, false);
+    }
     this.events.tether(hit.point);
     return true;
   }
