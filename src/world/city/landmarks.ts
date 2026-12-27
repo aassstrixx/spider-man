@@ -7,6 +7,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import url from '../../assets/models/landmarks.glb?url';
 import { loadStreetModels } from '../streetModels';
 import { loadVehicles } from '../vehicleModels';
+import { loadBoats } from '../boats';
 import { data, inRing, type Block, type CityData } from './data';
 
 export interface Landmark {
@@ -159,6 +160,6 @@ export let landmarks: Landmarks;
 /** load the models and clear their ground; after loadCity() */
 export async function prepareLandmarks() {
   clearGround(data);
-  await Promise.all([loadVehicles(), loadStreetModels()]);
+  await Promise.all([loadVehicles(), loadStreetModels(), loadBoats()]);
   landmarks ??= await loadLandmarks();
 }

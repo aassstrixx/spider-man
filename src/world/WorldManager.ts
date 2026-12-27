@@ -10,6 +10,7 @@ import type { Physics } from '../physics/Physics';
 import { Grapple } from '../traversal/Grapple';
 import type { MapSource } from '../ui/mapData';
 import { buildBridge } from './bridge';
+import { Harbour } from './boats';
 import { Quads, roofAt, shellGeometry, trim } from './city/buildings';
 import { buildingsNear, CHUNK, chunksNear, data, inRing, onLand, ringArea, type CityChunk } from './city/data';
 import { dressChunk, roofSpot, kerbs } from './city/dress';
@@ -93,6 +94,8 @@ export class WorldManager {
   /** the lit lens of each signal head nearby */
   private lenses = new InstancedMesh(new CircleGeometry(0.108, 10).rotateY(Math.PI / 2), new MeshBasicMaterial(), 640);
 
+  readonly harbour: Harbour;
+
   constructor(private scene: Scene, private physics: Physics) {
     this.signMat = new MeshBasicMaterial({ map: signAtlas(), color: new Color(1.08, 1.08, 1.08), side: DoubleSide, alphaTest: 0.35 });
     this.signMat.onBeforeCompile = (s) => {
@@ -129,6 +132,7 @@ export class WorldManager {
     this.buildScreens();
     this.buildTimesSquare();
     this.buildLandmarks();
+    this.harbour = new Harbour(scene, this.propMat, physics, this.grapple);
     this.city.map = cityMap();
     this.rain = new Rain(scene, physics);
     bakeSunShade(this.city.start.x, this.city.start.z);
@@ -523,6 +527,7 @@ export class WorldManager {
   update(dt: number, focus: Vector3) {
     worldUniforms.uTime.value += dt;
     this.rain.update(dt, focus, this.detailRadius);
+    this.harbour.update(dt, focus);
     bakeSunShade(focus.x, focus.z);
     this.stream(focus, 1);
     const k = this.detailRadius / 260;

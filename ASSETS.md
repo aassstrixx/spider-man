@@ -23,7 +23,7 @@ weathered_brown_planks, gravel_road. Cooked by `tools/textures.py` into
 
 ## Models
 
-Trees, street furniture, vehicles, townspeople and landmarks are built by the
+Trees, street furniture, vehicles, boats, townspeople and landmarks are built by the
 scripts in `tools/blender/` (see `docs/blender-pipeline.md`).
 
 ## Photographs

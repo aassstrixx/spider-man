@@ -31,7 +31,7 @@ export class Sheet {
   face(a: number, b: number, c: number) { this.index.push(a, b, c); }
 
   /** a filled outline; long edges are cut so that no triangle spans kilometres */
-  fill(ring: P[], y: number | ((x: number, z: number) => number), kind: Surface, longest = 500, holes: P[][] = []) {
+  fill(ring: P[], y: number | ((x: number, z: number) => number), kind: Surface, longest = 500, holes: P[][] = [], keep?: (x: number, z: number) => boolean) {
     if (ring.length < 3) return;
     const flat = [ring, ...holes].flat();
     const faces = ShapeUtils.triangulateShape(ring.map(([x, z]) => new Vector2(x, z)), holes.map((h) => h.map(([x, z]) => new Vector2(x, z))));
@@ -40,7 +40,14 @@ export class Sheet {
     const emit = (a: P, b: P, c: P, depth: number) => {
       const ab = Math.hypot(a[0] - b[0], a[1] - b[1]), bc = Math.hypot(b[0] - c[0], b[1] - c[1]), ca = Math.hypot(c[0] - a[0], c[1] - a[1]);
       const most = Math.max(ab, bc, ca);
-      if (most <= longest || depth > 9) {
+      let split = most > longest && depth <= 9;
+      // (trimmed to what `keep` allows: halved along its edge until the pieces are a few metres)
+      if (keep && !split) {
+        const held = [a, b, c].filter((p) => keep(p[0], p[1])).length + (keep((a[0] + b[0] + c[0]) / 3, (a[1] + b[1] + c[1]) / 3) ? 1 : 0);
+        if (most > 7 && depth <= 16 && (most > 40 || (held > 0 && held < 4))) split = true;
+        else if (!keep((a[0] + b[0] + c[0]) / 3, (a[1] + b[1] + c[1]) / 3)) return;
+      }
+      if (!split) {
         this.tri(this.vertex(a[0], at(a[0], a[1]), a[1], s), this.vertex(b[0], at(b[0], b[1]), b[1], s), this.vertex(c[0], at(c[0], c[1]), c[1], s));
         return;
       }
@@ -189,7 +196,8 @@ export function parkSheet(): Sheet {
   for (const park of data.index.parks) {
     if (park.name === 'Central Park') continue;
     const paved = /Plaza|Playground|Courts|Institutions|Waterfront/.test(park.kind);
-    for (const ring of park.rings) sheet.fill(ring, 0, paved ? Surface.Plaza : Surface.Lawn, 200);
+    // (some park outlines take in their water: the grass stops at the shore)
+    for (const ring of park.rings) sheet.fill(ring, 0, paved ? Surface.Plaza : Surface.Lawn, 200, [], onLand);
   }
   return sheet;
 }
