@@ -83,8 +83,8 @@ function gait(g: Gait, s: Style): (t: number) => Pose {
 }
 
 const WALK: Style = { lift: 0.075, drop: 0.052, bob: 0.018, lean: 0.07, twist: 0.1, counter: 0.11, roll: 0.055, sway: 0.028, arm: 0.42, elbow: 0.28, armOut: 0.19, fist: 0.4, toeOff: 0.6, heel: 0.3, width: 0.1 };
-const RUN: Style = { lift: 0.4, drop: 0.055, bob: 0.038, lean: 0.27, twist: 0.15, counter: 0.22, roll: 0.06, sway: 0.014, arm: 0.95, elbow: 1.5, armOut: 0.15, fist: 1.05, toeOff: 1.0, heel: 0.12, width: 0.085 };
-const SPRINT: Style = { lift: 0.55, drop: 0.07, bob: 0.042, lean: 0.55, twist: 0.19, counter: 0.3, roll: 0.05, sway: 0.008, arm: 1.45, elbow: 1.65, armOut: 0.14, fist: 0.18, toeOff: 1.15, heel: 0, width: 0.075 };
+const RUN: Style = { lift: 0.47, drop: 0.058, bob: 0.048, lean: 0.3, twist: 0.18, counter: 0.29, roll: 0.06, sway: 0.014, arm: 0.95, elbow: 1.5, armOut: 0.15, fist: 1.05, toeOff: 1.0, heel: 0.12, width: 0.085 };
+const SPRINT: Style = { lift: 0.6, drop: 0.072, bob: 0.052, lean: 0.55, twist: 0.22, counter: 0.37, roll: 0.05, sway: 0.008, arm: 1.45, elbow: 1.65, armOut: 0.14, fist: 0.18, toeOff: 1.15, heel: 0, width: 0.075 };
 
 // ====================================================================== stances
 /** standing, feet planted a comfortable width apart */
