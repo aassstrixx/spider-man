@@ -73,7 +73,9 @@ const r = await page.evaluate(() => {
       const dvy = p.vel.y - vyWas; vyWas = p.vel.y;
       if (p.mode !== 'swing') maxUp = Math.max(maxUp, dvy);
       if (p.mode !== 'swing' && attached < 0 && p.vel.y > 2) hopped = true;
-      if (p.anchor && p.anchor === anchorWas) reel = Math.max(reel, (lenWas - p.anchor.length) * 60);
+      // (a skim or a sling is no pendulum: its line shortens because he flies along past the spot,
+      // never toward it; tests/lowrise.mjs watches those)
+      if (p.anchor && !p.anchor.kind && p.anchor === anchorWas) reel = Math.max(reel, (lenWas - p.anchor.length) * 60);
       anchorWas = p.anchor; lenWas = p.anchor?.length;
       if (p.anchor?.haul) pulled = true;
       if (modes.at(-1) !== p.mode) modes.push(p.mode);

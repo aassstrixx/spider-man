@@ -5,6 +5,7 @@ import { CAPSULE_RADIUS, CENTRE, type Physics, type Hit } from '../physics/Physi
 import { angleDiff, clamp, damp, UP } from '../core/math';
 import { AIMED_SLOPE, arcClear, attachImpulse, CLEARANCE, corridorOffset, findAnchor, floorBelow, lineFor, makeAnchor, MAX_RANGE, MIN_RISE, MIN_SWING, releaseImpulse, swingStep, swingTurn, type Anchor } from '../traversal/Tether';
 import { room, steerClear } from '../traversal/Avoid';
+import { findSkim, findTwin, sighted, SKIM_DIVE, SKIM_HEIGHT, SKIM_LEFT, SKIM_SPEED, type Bite } from '../traversal/LowRise';
 import { crouches, findPerch, pathAt, perchNear, plan, type Path, type Spot } from '../traversal/Perch';
 import { isTrick, STYLE_NAMES, styleGroup, trickGroup, TRICKS, Variety } from './tricks';
 import { StuntTag } from '../fx/StuntTag';
@@ -98,6 +99,16 @@ export class PlayerController {
   private swingArm: 'L' | 'R' = 'R';
   private tetherWanted = false;
   private retry = 0;
+  // ---- where the buildings are low
+  /** a sling has been used: not another until a swing, a skim or a landing */
+  private slung = false;
+  /** running on across a low roof he has come down on, the button still held */
+  private roof: { t: number; dir: Vector3 } | null = null;
+  /** the shape of the skim in hand, and how often its line is looked at */
+  private skimPose = 'skim_a';
+  private sightClock = 0;
+  /** the way and pace he brought into a sling */
+  private slingFrom = new Vector3();
   /** the press that asked for a line has not been answered yet */
   private fresh = false;
   /** keeps a quick tap alive long enough to be answered */
@@ -239,6 +250,8 @@ export class PlayerController {
     this.perched = false;
     this.hold = this.run = null;
     this.settling = 0;
+    this.roof = null;
+    this.slung = false;
     this.called = false;
     this.stunts = 0;
     this.tag.clear();
@@ -467,16 +480,25 @@ export class PlayerController {
     let anchor = hit && this.hang_from(hit, mass, heading, drop);
     if (!anchor) ({ hit, anchor } = this.pickAnchor(mass, heading, usable, drop) ?? { hit: null, anchor: null });
     // (look further: every long line there is, best first, before giving up)
-    for (const desperate of [false, true]) {
-      if (anchor) break;
+    const wider = (desperate: boolean, chosen: boolean) => {
       const list: { hit: Hit; score: number }[] = [];
       findAnchor(this.physics, mass, heading, null, { side: -this.lastSide, wide: true, desperate, list, length: this.lineWant });
       for (const c of list.sort((a, b) => b.score - a.score).slice(0, 16)) {
-        anchor = makeAnchor(this.physics, c.hit, mass, this.vel, heading, drop, true);
+        anchor = makeAnchor(this.physics, c.hit, mass, this.vel, heading, drop, chosen);
         if (anchor) { hit = c.hit; break; }
       }
-    }
+    };
+    // first, anything a full swing fits under
+    if (!anchor) wider(false, false);
+    // nothing does, and there is little room underneath: the buildings are low
+    // here, and he goes on by the low moves instead
+    if (!anchor && clear < 30 && this.lowMove(mass, heading)) return true;
+    // flatter or back over the shoulder, only from high up: lower down such a
+    // line drags him back to where he has been (the wing takes him down to where
+    // the low moves can be made)
+    if (!anchor && clear >= 30) for (const desperate of [false, true]) { if (!anchor) wider(desperate, true); }
     if (!hit || !anchor) return false;
+    this.roof = null;
     anchor.follow = hit.follow;
     if (grounded) { this.vel.y = Math.max(this.vel.y, 11); this.pos.y += 0.3; }
     if (this.mode === 'wall' || this.mode === 'wallrun') this.vel.addScaledVector(this.wallNormal, 9).y += 6;
@@ -500,6 +522,227 @@ export class PlayerController {
     }
     this.events.tether(hit.point);
     return true;
+  }
+
+  // ---------------------------------------------------------------- low buildings
+
+  /**
+   * No swing fits: a sling between two roofs if he has all but lost his way or
+   * is nearly down, and otherwise a skim on a long line to something far ahead.
+   */
+  private lowMove(mass: Vector3, heading: Vector3): boolean {
+    // a roof he is running is run to its edge
+    if (this.roof) return false;
+    const flat = Math.hypot(this.vel.x, this.vel.z);
+    if (!this.slung && (flat < 14 || this.mode === 'ground' || this.clearance(0.4) < 3.5)) {
+      const twin = findTwin(this.physics, this.grapple, mass, heading);
+      if (twin && !twin.left.follow && !twin.right.follow) { this.startSling(twin, heading); return true; }
+    }
+    const bite = findSkim(this.physics, this.grapple, mass, heading, flat, -this.lastSide);
+    if (!bite || bite.follow) return false;
+    this.startSkim(bite, heading);
+    return true;
+  }
+
+  /** a line that is not a pendulum's: taut to the spot, and drawn as any other */
+  private lowAnchor(bite: Bite, kind: 'skim' | 'sling'): Anchor {
+    const d = bite.point.distanceTo(this.chest);
+    return { point: bite.point.clone(), normal: bite.normal.clone(), pivot: bite.point.clone(), down: new Vector3(0, -1, 0), length: d, target: d, reel: 0, kind };
+  }
+
+  private leaveFooting() {
+    if (this.mode === 'ground') { this.vel.y = Math.max(this.vel.y, 9); this.pos.y += 0.3; }
+    if (this.mode === 'wall' || this.mode === 'wallrun') this.vel.addScaledVector(this.wallNormal, 9).y += 6;
+    this.roof = null;
+  }
+
+  private startSkim(bite: Bite, heading: Vector3) {
+    const mass = this.chest;
+    this.leaveFooting();
+    this.takeLine();
+    this.catchDue = false;
+    this.slung = false;
+    this.anchor = this.lowAnchor(bite, 'skim');
+    // on along the way he is going, never toward the spot
+    const flat = Math.hypot(this.vel.x, this.vel.z);
+    const to = heading.clone().setY(0).normalize().multiplyScalar(clamp(flat, SKIM_SPEED, 38));
+    to.y = this.vel.y;
+    this.swerve(to, clamp(to.distanceTo(this.vel) / 85, 0.2, 0.5));
+    this.knocks = 0;
+    this.webbed = true;
+    this.lastSide = Math.sign((bite.point.x - mass.x) * heading.z - (bite.point.z - mass.z) * heading.x) || -this.lastSide;
+    this.skimPose = this.sets.pick(['skim_a', 'skim_b', 'skim_c']);
+    this.startAction(this.throws.pick(['catch_a', 'catch_b', 'catch_c']), 0.34, false);
+    this.events.tether(bite.point);
+  }
+
+  /** drawn along a flat path well over the street while the line is still long */
+  private updateSkim(dt: number, a: Anchor) {
+    this.swingAge += dt;
+    if (this.input.hit('jump')) { this.endSkim(true); return; }
+    const wish = this.wish();
+    let flat = Math.hypot(this.vel.x, this.vel.z);
+    // A and D bear him gently round
+    if (wish.lengthSq() && flat > 3) {
+      const d = angleDiff(Math.atan2(wish.x, wish.z), Math.atan2(this.vel.x, this.vel.z));
+      if (Math.abs(d) < 2.4) this.turnCourse(d, 1.1 * dt, false);
+    }
+    // the speed he brought, and never too little; a lean forward gives a little more
+    flat = Math.hypot(this.vel.x, this.vel.z) || 1e-3;
+    const want = flat < SKIM_SPEED ? Math.min(SKIM_SPEED, flat + 26 * dt)
+      : this.input.held('forward') && flat < 27 ? flat + 4 * dt : flat * (1 - 0.02 * dt);
+    this.vel.x *= want / flat;
+    this.vel.z *= want / flat;
+    // eased to a height over what is below and just ahead, without bobbing
+    let floor = 0;
+    for (const s of [0, 0.25, 0.55]) {
+      const at = this.pos.clone().add(new Vector3(this.vel.x * s, 1.5, this.vel.z * s));
+      floor = Math.max(floor, floorBelow(this.physics, at) ?? 0);
+    }
+    const level = floor + (this.input.held('dive') ? SKIM_DIVE : SKIM_HEIGHT);
+    const w = 4.2;
+    this.vel.y += clamp(w * w * (level - this.pos.y) - 2 * w * this.vel.y, -30, 42) * dt;
+    this.vel.y = clamp(this.vel.y, -15, 14);
+    // down the middle of the street, and round whatever is in the way
+    this.lookClock -= dt;
+    if (this.lookClock <= 0) {
+      this.lookClock = 0.1;
+      const right = new Vector3(-this.vel.z, 0, this.vel.x).normalize();
+      this.drift = wish.lengthSq() && wish.x * this.vel.x + wish.z * this.vel.z < want * 0.8 ? 0 : clamp(corridorOffset(this.physics, this.chest, right) ?? 0, -6, 6);
+    }
+    if (this.drift) {
+      const k = (this.drift * 0.7 * dt) / want, vx = this.vel.x;
+      this.vel.x -= this.vel.z * k;
+      this.vel.z += vx * k;
+    }
+    steerClear(this.physics, this.pos, this.vel, dt, 1);
+    this.face(this.vel, dt, 9);
+    const before = this.vel.clone();
+    const res = this.integrate(dt);
+    a.length = a.target = this.chest.distanceTo(a.point);
+    const flatHit = res.normals.find((n) => Math.abs(n.y) < 0.4);
+    if (flatHit) { this.endSkim(false); this.bounce(flatHit, before, false); return; }
+    if (res.grounded && before.y <= 0.5) { this.vel.y = 8; this.pos.y += 0.15; }
+    // let go with plenty of line still out, or when the spot is falling behind,
+    // or when something has come between it and the hand
+    const to = a.point.clone().sub(this.chest).setY(0).normalize();
+    this.sightClock -= dt;
+    let hidden = false;
+    if (this.sightClock <= 0) { this.sightClock = 0.1; hidden = !sighted(this.physics, this.chest, a.point); }
+    if (a.length <= SKIM_LEFT || this.swingAge >= 1.6 || (this.swingAge >= 1 && a.length < SKIM_LEFT + 5)
+      || (this.swingAge > 0.3 && (to.x * this.vel.x + to.z * this.vel.z) / want < 0.4) || hidden) this.endSkim(false);
+  }
+
+  /** the line is let go and he hops on; jump makes it a higher one */
+  private endSkim(high: boolean) {
+    const off = this.settled();
+    off.y = Math.max(off.y + (high ? 7 : 0), high ? 13 : 6);
+    this.swerve(off, 0.16);
+    this.sinceRelease = 0;
+    this.anchor = null;
+    this.mode = 'air';
+    this.airTime = 0.3;
+    this.clipNow = '';
+    this.action = null;
+    this.events.release(this.speed);
+    this.trickDue = true;
+    this.trickSpent = false;
+    this.trickWait = 0;
+    // (a beat of free flight before the other hand throws)
+    this.retry = 0.22;
+    this.startAction(this.styles.pick(['release', 'release_b', 'release_c']), 0.45, false);
+  }
+
+  private startSling(twin: { left: Bite; right: Bite }, heading: Vector3) {
+    const flat = Math.hypot(this.vel.x, this.vel.z);
+    this.leaveFooting();
+    this.takeLine();
+    this.catchDue = false;
+    this.slung = true;
+    const [lead, other] = this.swingArm === 'R' ? [twin.right, twin.left] : [twin.left, twin.right];
+    this.anchor = this.lowAnchor(lead, 'sling');
+    this.anchor.twin = { point: other.point.clone(), normal: other.normal.clone() };
+    this.slingFrom.copy(heading).setY(0).normalize().multiplyScalar(flat);
+    this.ease = null;
+    this.webbed = true;
+    this.startAction('sling_pull', 0.36, false);
+    this.events.tether(lead.point);
+    this.events.tether(other.point);
+  }
+
+  /** a moment with both lines stretching, then away forward and up */
+  private updateSling(dt: number, a: Anchor) {
+    this.swingAge += dt;
+    // he all but stops, sinking a little as they take his weight
+    const ahead = this.slingFrom.lengthSq() > 1 ? this.slingFrom.clone().normalize() : this.heading();
+    this.vel.x += (ahead.x * 5 - this.vel.x) * damp(7, dt);
+    this.vel.z += (ahead.z * 5 - this.vel.z) * damp(7, dt);
+    this.vel.y += (-1.5 - this.vel.y) * damp(9, dt);
+    this.face(ahead, dt, 12);
+    this.integrate(dt);
+    a.length = a.target = this.chest.distanceTo(a.point);
+    if (this.swingAge >= 0.36 || this.input.hit('jump')) this.fling();
+  }
+
+  private fling() {
+    const ahead = this.slingFrom.lengthSq() > 1 ? this.slingFrom.clone().normalize() : this.heading();
+    this.openHeading(this.chest, ahead);
+    const speed = clamp(this.slingFrom.length() + 10, SKIM_SPEED, 40);
+    this.anchor = null;
+    this.mode = 'air';
+    this.airTime = 0.3;
+    this.clipNow = '';
+    this.sinceRelease = 0;
+    // (up at 14 once the change is in: what gravity takes meanwhile is put on top)
+    this.swerve(ahead.multiplyScalar(speed).setY(14 + GRAVITY * 0.2), 0.18);
+    this.events.release(speed);
+    this.events.boost();
+    this.trickDue = true;
+    this.trickSpent = false;
+    this.trickWait = 0.1;
+    this.retry = 0.6;
+    this.startAction('sling_out', 0.55, false);
+  }
+
+  /** come down fast on a low roof with the button held: he runs straight on */
+  private updateRoof(dt: number): boolean {
+    const run = this.roof!;
+    if (!this.tetherWanted || this.action?.name === 'land_hard') { this.roof = null; return false; }
+    run.t += dt;
+    const wish = this.wish();
+    if (wish.lengthSq() && wish.dot(run.dir) > 0.2) run.dir.lerp(wish, damp(2.5, dt)).normalize();
+    const speed = clamp(Math.hypot(this.vel.x, this.vel.z), 14, 24);
+    this.vel.set(run.dir.x * speed, -4, run.dir.z * speed);
+    this.face(run.dir, dt, 14);
+    const res = this.integrate(dt);
+    // what is a stride or two ahead
+    const look = clamp(speed * 0.14, 1.6, 3.2);
+    const probe = this.pos.clone().addScaledVector(run.dir, look);
+    probe.y += 6;
+    const under = this.physics.raycast(probe, new Vector3(0, -1, 0), 9);
+    const step = under ? under.point.y - this.pos.y : -9;
+    if (step > 1.7) {
+      // a taller part of the roof: up and over it
+      this.leap(speed * 0.8, Math.sqrt(2 * GRAVITY * (Math.min(step, 7) + 1)));
+    } else if (step < -2.2 || run.t > 1.4 || (!res.grounded && run.t > 0.1)) {
+      this.leap(Math.max(speed, 18), 11);
+    } else if (step > 0.45 && !this.action) {
+      // a parapet or a chimney, taken in his stride
+      this.pos.y += step + 0.1;
+      this.startAction('vault', 0.45, false);
+    }
+    return true;
+  }
+
+  private leap(speed: number, up: number) {
+    const dir = this.roof!.dir;
+    this.roof = null;
+    this.jump(up);
+    this.vel.x = dir.x * speed;
+    this.vel.z = dir.z * speed;
+    this.clipNow = 'roof_leap';
+    this.startAction('roof_leap', 0.55, false);
+    this.retry = 0.12;
   }
 
   /** the other hand, a fresh set of shapes and a new flight */
@@ -539,6 +782,13 @@ export class PlayerController {
 
   private release(flip: boolean, auto = false) {
     if (this.mode !== 'swing') return;
+    if (this.anchor?.kind === 'skim') { this.endSkim(false); return; }
+    if (this.anchor?.kind === 'sling') {
+      // (let go before the lines have taken his weight, there is no fling in them)
+      if (this.swingAge > 0.18) this.fling();
+      else { this.anchor = null; this.mode = 'air'; this.action = null; this.airTime = 0.3; }
+      return;
+    }
     // letting go on the upswing is rewarded with extra height and speed
     const angle = Math.atan2(this.vel.y, Math.hypot(this.vel.x, this.vel.z));
     const perfect = !auto && angle > 0.3 && angle < 1.1 && this.speed > 22;
@@ -818,7 +1068,8 @@ export class PlayerController {
     }
     // only being knocked about or a finishing blow holds the line back
     const busy = locked && ['hurt', 'knockdown', 'getup', 'finisher'].includes(this.action!.name);
-    if (this.tetherWanted && !busy && this.mode !== 'swing' && this.mode !== 'zip') {
+    // (the first strides across a roof are his own: the landing has to read)
+    if (this.tetherWanted && !busy && this.mode !== 'swing' && this.mode !== 'zip' && !(this.roof && this.roof.t < 0.3)) {
       this.retry -= dt;
       // a press is answered at once; a held line lets the rise and the trick play out first
       const a = this.action;
@@ -895,6 +1146,7 @@ export class PlayerController {
   }
 
   private updateGround(dt: number, locked: boolean) {
+    if (this.roof && this.updateRoof(dt)) return;
     const wish = locked ? new Vector3() : this.wish();
     const sprint = this.input.held('sprint');
     if (this.hold) { if (this.crouched(dt, locked, wish, sprint)) return; }
@@ -1288,6 +1540,13 @@ export class PlayerController {
     this.autoWing = false;
     this.events.land(fall);
     this.stunts = 0;
+    this.slung = false;
+    // a low roof met at speed with the button held is run across, not stopped on
+    if (this.tetherWanted && !botched && this.pos.y > 3 && this.pos.y < 45 && hspeed > 9 && fall < 34) {
+      this.roof = { t: 0, dir: new Vector3(this.vel.x, 0, this.vel.z).normalize() };
+      if (fall > 17) this.startAction('roll', 0.4, false);
+      return;
+    }
     this.settling = !botched && fall <= 16 && hspeed < 9 ? 0.9 : 0;
     if (botched) {
       this.vel.multiplyScalar(0.4);
@@ -1300,6 +1559,8 @@ export class PlayerController {
 
   private updateSwing(dt: number) {
     const a = this.anchor!;
+    if (a.kind === 'skim') { this.updateSkim(dt, a); return; }
+    if (a.kind === 'sling') { this.updateSling(dt, a); return; }
     if (a.follow) {
       // the bite rides along with what it is stuck to, and the swing with it
       const now = new Vector3();
@@ -1646,7 +1907,11 @@ export class PlayerController {
     // the view steers the wing, except back out over the edge of the city
     const e = playEdge(this.pos.x, this.pos.z);
     const wanted = this.nearEdge && Math.sin(this.camYaw) * e.nx + Math.cos(this.camYaw) * e.nz < 0.2 ? Math.atan2(e.nx, e.nz) : this.camYaw + turn * 0.7;
-    heading += angleDiff(wanted, heading) * damp(2.2, dt);
+    // a wing that opened by itself minds what is ahead: a low block is cleared,
+    // anything taller is gone round, whatever the view is doing
+    const round = this.autoWing && !input.held('dive') ? this.glideRound(heading, v) : null;
+    if (round?.way !== undefined) heading += clamp(angleDiff(round.way, heading), -2.6 * dt, 2.6 * dt);
+    else heading += angleDiff(wanted, heading) * damp(2.2, dt);
 
     // the camera points the nose; W and S push it further, the dive key folds the wings
     let aim = -(this.camPitch - 0.15);
@@ -1657,7 +1922,10 @@ export class PlayerController {
     // opened by itself to save a fall: pull out briskly and hold a safe height
     const auto = this.autoWing && !input.held('dive');
     const clear = auto ? this.clearance(0.8) : 0;
-    if (auto) aim = clamp((12 - clear) * 0.07, -0.08, 0.45);
+    // sinking some five metres a second; over street or water held off a few
+    // metres up, over a low roof let down on to it to run across
+    const sinking = -Math.asin(clamp(3.5 / v, 0, 0.3));
+    if (auto) aim = this.tetherWanted && this.pos.y - clear > 3 && clear < 8 ? sinking : clamp((6 - clear) * 0.1, sinking, 0.45);
     else if (v < 16) aim = Math.min(aim, -0.25 - (16 - v) * 0.04);   // stall
     gamma += (aim - gamma) * damp(auto && gamma < aim ? 6.5 : 2.6, dt);
     const drag = (input.held('dive') ? 0.0016 : 0.0023) * v * v;
@@ -1666,10 +1934,26 @@ export class PlayerController {
     const flat = v * Math.cos(gamma);
     this.vel.set(Math.sin(heading) * flat, v * Math.sin(gamma) - sink, Math.cos(heading) * flat);
     if (this.tetherWanted || (!input.held('sprint') && !input.held('dive'))) steerClear(this.physics, this.pos, this.vel, dt, 0.9);
-    if (auto) this.vel.y = Math.min(this.vel.y, 1.5);
+    if (auto) this.vel.y = round?.over ? Math.max(this.vel.y, Math.min(11, this.vel.y + 40 * dt)) : Math.min(this.vel.y, 1.5);
     this.face(this.vel, dt, 6);
     const res = this.integrate(dt);
     if (res.grounded) this.touchDown(Math.max(7, -this.vel.y), flat);
+  }
+
+  /** what stands in the way of a wing: to be cleared if low, else gone round */
+  private glideRound(heading: number, speed: number): { over?: boolean; way?: number } | null {
+    const dir = new Vector3(Math.sin(heading), 0, Math.cos(heading));
+    const wall = this.physics.raycast(this.chest, dir, clamp(speed * 1.1, 16, 42));
+    if (!wall || Math.abs(wall.normal.y) > 0.4) return null;
+    const above = wall.point.clone().addScaledVector(wall.normal, -0.35);
+    above.y += 30;
+    const top = this.physics.raycast(above, new Vector3(0, -1, 0), 40);
+    const climb = top && top.distance > 0.01 ? top.point.y + 2 - this.pos.y : 99;
+    if (climb < 8 && climb < wall.distance * 0.45) return { over: true };
+    const way = dir.clone();
+    this.openHeading(this.chest, way);
+    if (way.dot(dir) > 0.99) way.copy(dir).addScaledVector(wall.normal, 1.6).setY(0).normalize();
+    return { way: Math.atan2(way.x, way.z) };
   }
 
   private enterWall(n: Vector3, mode: 'wall' | 'wallrun') {
@@ -1875,6 +2159,7 @@ export class PlayerController {
    */
   private hang(dt: number) {
     const a = this.anchor!;
+    if (a.kind) { this.play(a.kind === 'skim' ? this.skimPose : 'sling_hold', 0.16); return; }
     const rope = this.chest.sub(a.pivot);
     const flat = Math.hypot(this.vel.x, this.vel.z) || 1;
     const along = (rope.x * this.vel.x + rope.z * this.vel.z) / flat;
@@ -2143,7 +2428,8 @@ export class PlayerController {
     }
 
     // the second hand takes hold below the first as soon as the line has bitten
-    const gripping = onLine && !(this.action && (this.action.lock || isTrick(this.action.name)));
+    // (a skim and a sling are flown with the other hand elsewhere)
+    const gripping = onLine && !this.anchor!.kind && !(this.action && (this.action.lock || isTrick(this.action.name)));
     const flourish = this.oneHanded * ramp(this.arc, 0.35, 0.8);
     // (coming back to the line after a turn on it, the free arm has a long way to
     // travel, and takes it more gently than just after the catch)
@@ -2172,6 +2458,11 @@ export class PlayerController {
         w = 0.85 * (1 - step(0.18, 0.34)); at = target; rate = 12;
         extend = 0.35 + 0.65 * step(0.08, 0.24);
         curl = step(0.14, 0.26);
+      } else if (onLine && this.anchor!.twin && side === other) {
+        // the second line of a sling, thrown with the other hand
+        w = 1; at = this.anchor!.twin.point; rate = 34;
+        extend = 0.3 + 0.7 * step(0.025, 0.11);
+        curl = 0.12 + 0.88 * step(0.09, 0.18);
       } else if (this.mode === 'air' && this.sinceRelease < 0.22 && side === this.swingArm) {
         // letting go: the hand opens and the arm follows through towards where the line was
         rate = 7;
@@ -2232,6 +2523,8 @@ export class PlayerController {
       // hang from the hand: body axis follows the rope
       const toBite = this.anchor.point.clone().sub(this.chest).normalize();
       const up = this.anchor.pivot.clone().sub(this.chest).normalize().lerp(toBite, 0.55).lerp(UP, 0.18).add(this.sway).normalize();
+      // (drawn along low, he rides it leaning, legs trailing; between two he hangs nearly upright)
+      if (this.anchor.kind) up.copy(toBite).lerp(UP, this.anchor.kind === 'skim' ? 0.42 : 0.85).add(this.sway).normalize();
       const fwd = this.vel.lengthSq() > 4 ? this.vel.clone().normalize() : new Vector3(Math.sin(this.yaw), 0, Math.cos(this.yaw));
       if (Math.abs(fwd.dot(up)) < 0.98) q.copy(basis(up, fwd));
       // and the shoulders bank into a turn

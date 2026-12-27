@@ -50,6 +50,10 @@ export interface Anchor {
   stretch?: number;
   /** the spot is on something that moves: where it is now */
   follow?: (out: Vector3) => boolean;
+  /** a line that does not swing him: drawn along by it, or slung between two */
+  kind?: 'skim' | 'sling';
+  /** the other line of a sling, held in the other hand */
+  twin?: { point: Vector3; normal: Vector3 };
 }
 
 export interface Search {
