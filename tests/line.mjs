@@ -41,6 +41,9 @@ const r = await page.evaluate(({ flights, wild }) => {
     const x = (rand() - 0.5) * 1100, z = (rand() - 0.5) * 1100;
     const h = heights[starts.length % heights.length];
     const at = new V(x, h || 0, z);
+    // (the city is made solid round a place before anything is asked of it)
+    g.world.solidify?.(at, undefined, undefined, undefined, true);
+    g.physics.step();
     if (!h) {
       const floor = g.physics.raycast(new V(x, 3, z), down, 6);
       if (!floor) continue;
@@ -78,6 +81,7 @@ const r = await page.evaluate(({ flights, wild }) => {
     for (const k of keys) g.input.simulate(k, false);
     g.step(1 / 60);
     p.teleport(s.at, s.yaw);
+    g.world.solidify?.(s.at, undefined, undefined, undefined, true);
     if (s.h) { p.mode = 'air'; p.vel.set(Math.sin(s.yaw) * 14, 0, Math.cos(s.yaw) * 14); }
     g.camera.snap(p);
     g.physics.step();
@@ -165,21 +169,22 @@ const r = await page.evaluate(({ flights, wild }) => {
   }
   for (const k of keys) g.input.simulate(k, false);
 
-  /** times the distance turns from growing to shrinking or back */
+  /** times the distance turns from growing to shrinking or back by enough to be seen (80 cm) */
   const turns = (d) => {
-    let last = 0, n = 0;
-    for (let i = 3; i < d.length; i += 1) {
-      const rate = (d[i] - d[i - 3]) * 20;
-      const sign = rate > 1 ? 1 : rate < -1 ? -1 : 0;
-      if (!sign) continue;
-      if (last && sign !== last) n++;
-      last = sign;
+    let way = 0, far = d[0], n = 0;
+    for (const x of d) {
+      if (way >= 0 && x > far) far = x;
+      if (way < 0 && x < far) far = x;
+      if (way === 0 && Math.abs(x - d[0]) > 0.8) { way = Math.sign(x - d[0]); far = x; }
+      else if (way && (far - x) * way > 0.8) { way = -way; far = x; n++; }
     }
     return n;
   };
   const all_ = lines.map((l) => ({ wild: l.wild,
     t: +l.t.toFixed(2), len: +l.len0.toFixed(1), seen: +l.seen0.toFixed(1), min: +l.minLen.toFixed(1), end: l.end, turnsSeen: turns(l.seen), turnsHeld: turns(l.held),
     stretch: +(Math.max(...l.seen) - Math.min(...l.seen)).toFixed(1),
+    // how far it ran out again after drawing in (a spring's way), past the first moment of the catch
+    rebound: +l.seen.slice(24).reduce((m, d) => ({ low: Math.min(m.low, d), most: Math.max(m.most, d - m.low) }), { low: l.seen[24] ?? 0, most: 0 }).most.toFixed(1),
   }));
   const rows = all_.filter((l) => !l.wild), wildRows = all_.filter((l) => l.wild);
   return { rows, wildRows, seconds, starts: starts.length, calm, calmContact, stuck, longest, wildSeconds };
@@ -213,11 +218,13 @@ const check = (name, ok, detail) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${nam
 const times = rows.map((l) => l.t);
 check('a held line carries him', pct(times, 0.5) >= 1 && share((l) => l.t < 0.6) < 0.08, `median ${pct(times, 0.5).toFixed(2)} s, ${(100 * share((l) => l.t < 0.6)).toFixed(0)}% under 0.6 s`);
 check('he never bobs along it', share(bobs) < 0.02, `${rows.filter(bobs).length} of ${rows.length} lines turn about more than once`);
-check('the line he sees keeps its length', pct(rows.map((l) => l.stretch), 0.9) < 10, `9 in 10 within ${pct(rows.map((l) => l.stretch), 0.9).toFixed(1)} m`);
+check('the line he sees does not run out again once drawn in', pct(rows.map((l) => l.rebound), 0.9) < 2.5,
+  `9 in 10 run out by under ${pct(rows.map((l) => l.rebound), 0.9).toFixed(1)} m (drawn in over a line by ${pct(rows.map((l) => l.stretch), 0.9).toFixed(1)} m at most, 9 in 10)`);
 const every = [...rows, ...r.wildRows];
-const short = every.filter((l) => l.min < 29.5 || l.len < 29.5);
+// (caught long, 30 m or more; flown inside its own arc, spare silk may be taken up, never to a stub)
+const short = every.filter((l) => l.len < 29.5 || l.min < 23.5);
 if (short.length) console.log('short:', JSON.stringify(short.slice(0, 5)));
-check('no short lines', !short.length, `${short.length} of ${every.length} under 30 m; shortest ${Math.min(...every.map((l) => Math.min(l.min, l.len))).toFixed(1)} m`);
+check('no short lines', !short.length, `${short.length} of ${every.length} short; shortest catch ${Math.min(...every.map((l) => l.len)).toFixed(1)} m, shortest while swinging ${Math.min(...every.map((l) => l.min)).toFixed(1)} m`);
 const all = (o) => Object.values(o).reduce((a, b) => a + b, 0);
 check('nothing sticks him to a building', !all(r.calm) && !all(r.stuck), `flying straight ${JSON.stringify(r.calm)}, at random ${JSON.stringify(r.stuck)}`);
 check('he is never held against a face', Math.max(r.longest, r.calmContact) < 24, `longest touch ${(Math.max(r.longest, r.calmContact) / 60).toFixed(2)} s`);
