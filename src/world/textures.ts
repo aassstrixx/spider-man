@@ -2,7 +2,7 @@ import { CanvasTexture, SRGBColorSpace } from 'three';
 import { SIGNS, type Business } from './businesses';
 
 // Shop signs, blade signs and the clock face, painted on canvas so no external art is needed.
-const SIGN_COLORS: [string, string][] = [['#2a0e14', '#ffd9b0'], ['#0a2420', '#dfffe8'], ['#10163a', '#ffd257'], ['#f0e6d0', '#3a1e14'], ['#341206', '#ffc890'], ['#0a1e3a', '#dceaff']];
+const SIGN_COLORS: [string, string][] = [['#2a0e14', '#ffd9b0'], ['#24160e', '#fff0d8'], ['#10163a', '#ffd257'], ['#f0e6d0', '#3a1e14'], ['#341206', '#ffc890'], ['#0a1e3a', '#dceaff']];
 /** how each kind of establishment letters its name */
 const LOOK: Partial<Record<Business, [string, string, string]>> = {
   bank: ['#c9b98c', '#1c160c', '700 30px Georgia, serif'],
@@ -90,7 +90,7 @@ function flagship(g: CanvasRenderingContext2D, i: number) {
 
 /** (drawn on nothing: only the tube and its letters show) */
 function windowNeon(g: CanvasRenderingContext2D, i: number) {
-  const color = ['#ff4a5a', '#4ae0ff', '#ffc23a', '#7aff8a', '#ff7ad0'][i % 5];
+  const color = ['#ff4a5a', '#6a9cff', '#ffc23a', '#ffe6b8', '#ff7ad0'][i % 5];
   g.strokeStyle = color; g.lineWidth = 3;
   g.beginPath(); g.roundRect(5, 5, 182, 54, 24); g.stroke();
   g.fillStyle = color;

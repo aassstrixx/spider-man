@@ -19,8 +19,13 @@ export interface Landmark {
   paint: BufferGeometry | null;
 }
 
+/** a lamp of a landmark, for the halo about it: where, which way it faces, its colour (linear) and size */
+export interface Lamp { x: number; y: number; z: number; nx: number; nz: number; color: [number, number, number]; size: number }
+
 export interface Landmarks {
   list: Landmark[];
+  /** the floodlights at the feet of the lit stone, and the lit crowns and masts */
+  lamps: Lamp[];
   /** corners of each solid part, in world space */
   hulls: Float32Array[];
 }
@@ -70,6 +75,7 @@ export async function loadLandmarks(): Promise<Landmarks> {
   gltf.scene.updateMatrixWorld(true);
   const byId = new Map<string, { walls: Walls; paint: Paint }>();
   const hulls: Float32Array[] = [];
+  const lamps: Lamp[] = [];
   let part = 0;
   gltf.scene.traverse((o: Object3D) => {
     if (!(o instanceof Mesh)) return;
@@ -106,7 +112,8 @@ export async function loadLandmarks(): Promise<Landmarks> {
       }
       // face normals, and for windowed walls the run of each side
       const faces: [number, number, number][] = [];
-      const runs = new Map<string, [number, number]>();
+      // (and how far out along its normal that side lies)
+      const runs = new Map<string, [number, number, number, number, number]>();
       for (let t = 0; t < tris.length; t += 3) {
         const [a, b, c] = [tris[t], tris[t + 1], tris[t + 2]];
         const ux = p.getX(b) - p.getX(a), uy = p.getY(b) - p.getY(a), uz = p.getZ(b) - p.getZ(a);
@@ -117,14 +124,34 @@ export async function loadLandmarks(): Promise<Landmarks> {
         faces.push([nx, ny, nz]);
         if (look.kind !== 'f' || Math.abs(ny) > 0.6) continue;
         const key = `${Math.round(nx * 12)},${Math.round(nz * 12)}`;
-        const run = runs.get(key) ?? runs.set(key, [Infinity, -Infinity]).get(key)!;
         const h = Math.hypot(nx, nz) || 1;
+        const run = runs.get(key) ?? runs.set(key, [Infinity, -Infinity, -Infinity, nx / h, nz / h]).get(key)!;
         for (const i of [a, b, c]) {
           // (the way along the wall that the facade shader expects)
           const u = (p.getX(i) * nz - p.getZ(i) * nx) / h;
           run[0] = Math.min(run[0], u);
           run[1] = Math.max(run[1], u);
+          run[2] = Math.max(run[2], p.getX(i) * run[3] + p.getZ(i) * run[4]);
         }
+      }
+      // the lamps that wash this part of the stone stand along its foot
+      if (look.kind === 'f' && (look.lit || FLOODLIT.has(id)) && high - low > 6) {
+        const white = id === 'empire' && low > 255;
+        for (const [u0, u1, out, nx, nz] of runs.values()) {
+          const long = u1 - u0;
+          if (long < 4) continue;
+          const n = Math.max(1, Math.round(long / 9));
+          for (let k = 0; k < n; k++) {
+            const u = u0 + ((k + 0.5) * long) / n;
+            lamps.push({ x: nx * (out + 0.5) + nz * u, y: low + 1, z: nz * (out + 0.5) - nx * u, nx, nz, color: white ? [1, 0.92, 0.82] : [1, 0.66, 0.34], size: 1.3 });
+          }
+        }
+      }
+      // and lit crowns, masts and beacons high up burn as lamps of their own
+      if (look.kind === 'g' && low > 120) {
+        const at = [0, 0, 0];
+        for (const i of tris) { at[0] += p.getX(i) / tris.length; at[1] += p.getY(i) / tris.length; at[2] += p.getZ(i) / tris.length; }
+        lamps.push({ x: at[0], y: at[1], z: at[2], nx: 0, nz: 0, color: [look.color.r, look.color.g, look.color.b], size: Math.min(4, 1 + (high - low) * 0.25) });
       }
       for (let t = 0; t < tris.length; t += 3) {
         const [nx, ny, nz] = faces[t / 3];
@@ -156,12 +183,18 @@ export async function loadLandmarks(): Promise<Landmarks> {
     }
     src.dispose();
   });
+  // (the stone of one front is many parts: one lamp to a few metres is enough)
+  const taken = new Set<string>();
+  const spread = lamps.filter((l) => {
+    const key = `${Math.round(l.x / 8)},${Math.round(l.y / 8)},${Math.round(l.z / 8)}`;
+    return !taken.has(key) && !!taken.add(key);
+  });
   const list = [...byId].map(([id, { walls, paint }]): Landmark => ({
     id,
     walls: walls.position.length ? geometry([['position', walls.position, 3], ['normal', walls.normal, 3], ['color', walls.color, 3], ['aWall', walls.wall, 4], ['aInfo', walls.info, 4]]) : null,
     paint: paint.position.length ? geometry([['position', paint.position, 3], ['normal', paint.normal, 3], ['color', paint.color, 3], ['aGlow', paint.glow, 1]]) : null,
   }));
-  return { list, hulls };
+  return { list, hulls, lamps: spread };
 }
 
 export let landmarks: Landmarks;

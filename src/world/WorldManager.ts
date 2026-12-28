@@ -409,7 +409,7 @@ export class WorldManager {
       for (const p of streetLamps(chunk, inSquare)) posts.push(p);
       for (const p of parkFill(chunk.i, chunk.j)?.props ?? []) if (p.kind === 'lamp') posts.push(p);
     }
-    this.nightLights = new NightLights(this.bridgeLights, posts);
+    this.nightLights = new NightLights(this.bridgeLights, posts, landmarks.lamps);
     this.scene.add(this.nightLights.group);
     this.parkLamps = smallParkLamps(this.city.start.x, this.city.start.z);
     // (those about the start at once, the rest a little every frame)

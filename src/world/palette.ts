@@ -19,11 +19,11 @@ interface Mood {
 }
 export const MOOD: Record<'brooklyn' | 'midtown' | 'neon' | 'docks', Mood> = {
   // each quarter has its own night: plum and tangerine, cobalt and cream,
-  // violet and rose among the screens, deep teal and sodium orange by the water
+  // violet and rose among the screens, deep blue and sodium orange by the water
   brooklyn: { haze: '#321a52', horizon: '#8c4054', street: '#ff9430', accent: '#ffc070' },
-  midtown: { haze: '#0e3286', horizon: '#4a44c4', street: '#ffcc80', accent: '#9ce0ff' },
+  midtown: { haze: '#0e3286', horizon: '#4a44c4', street: '#ffcc80', accent: '#c8d8ff' },
   neon: { haze: '#44186c', horizon: '#a03684', street: '#ff9c90', accent: '#ff66cc' },
-  docks: { haze: '#06424e', horizon: '#1c8274', street: '#ff861c', accent: '#78ffd0' },
+  docks: { haze: '#0a2450', horizon: '#3a4a88', street: '#ff861c', accent: '#ffd090' },
 };
 
 const unit = (x: number, y: number, z: number): [number, number, number] => {
@@ -36,50 +36,54 @@ export const MOON_DIR = unit(-0.38, 0.55, -0.74);
 export const DUSK_DIR = unit(-1, 0, -0.3);
 
 export interface Walls { brick: string[]; stone: string[]; deco: string[]; glass: string[]; office: string[]; trim: string[] }
-/** the materials themselves, in the colours they have by daylight */
+/**
+ * The materials themselves, in the colours they have by daylight: New York's red
+ * and brown brick, brownstone, buff and limestone, grey stone, painted iron in
+ * pale tones, and glass that is a dull blue-grey or bronze until the sky is in
+ * it. No green and no bright paint: the variety is in which of these, and how pale.
+ */
 const brooklyn: Walls = {
-  // brownstone, red and buff brick, and here and there a house its owner has painted
-  brick: ['#8e4434', '#a45a3c', '#73353a', '#b07a50', '#5e3438', '#8a5444', '#a8382c', '#c89a54', '#6a7a62', '#566c86', '#c87a62', '#d8b46a'],
-  stone: ['#c8b294', '#a89080', '#d8c8a8', '#948478', '#c99a86', '#a9b49c', '#e0c48c', '#9aaab8'],
-  deco: ['#b09870', '#8a6a5c', '#c4b090', '#6c6470', '#a86a4a', '#5f8078'], glass: ['#4a6470', '#56586a', '#706058', '#3f7474', '#4a5c8a'],
-  office: ['#a89484', '#807a84', '#b8a488', '#a86e5a', '#7e8e76'],
-  trim: ['#80796c', '#706556', '#3d302e', '#30383e', '#2e4a40', '#5a2a28'],
+  brick: ['#94422e', '#a85636', '#7c3430', '#b4763e', '#603630', '#8c523c', '#a0422e', '#bc925e', '#704436', '#804a36', '#ac6444', '#c8ac80'],
+  stone: ['#cab492', '#a89078', '#dac6a0', '#948a80', '#bc9074', '#aaa69c', '#d4b47e', '#98989c'],
+  deco: ['#ac9878', '#86705f', '#bcac90', '#726c6c', '#9c6c52', '#8c847a'], glass: ['#4c5c6e', '#565a68', '#6a625c', '#465466', '#4c5872'],
+  office: ['#a29284', '#848086', '#b0a28a', '#9e705e', '#8e8a80'],
+  trim: ['#80796c', '#706556', '#3d302e', '#34363c', '#4a3c34', '#5a2a28'],
 };
 const midtown: Walls = {
-  brick: ['#76665e', '#5c6272', '#8a6258', '#a08468', '#94463a', '#b49060', '#5a6e64', '#7a4a52'],
-  stone: ['#c6c8c0', '#a8b0b8', '#d4c8ac', '#b4aab4', '#c8a890', '#e2d8c0', '#9cb0a8'],
-  deco: ['#bca880', '#7c8698', '#8a9a94', '#c4c0c4', '#b4724c', '#5e8a84', '#c8a04c', '#8a5a6a'],
-  glass: ['#3c6478', '#3a5484', '#386c68', '#4a6496', '#4e5270', '#7a6c58', '#2c7088', '#2e5ca0', '#3e7a5a', '#8a6a42', '#7a4658'],
-  office: ['#a4b0b4', '#8c94a8', '#c0b49c', '#b08a78', '#8aa098', '#d0c4b0'],
-  trim: ['#7b807d', '#79705c', '#3d4850', '#2e384b', '#5a4434', '#284a48'],
+  brick: ['#846450', '#686870', '#945a44', '#b08a60', '#984434', '#bc9464', '#7c7268', '#80442e'],
+  stone: ['#c4c2ba', '#a8acb0', '#dac49c', '#b0a8a8', '#c89c74', '#e2d2b0', '#a8a69e'],
+  deco: ['#c2a874', '#848a94', '#98948c', '#c2beb8', '#b06c42', '#8c8680', '#cca462', '#8a5a52'],
+  glass: ['#3e648c', '#425a86', '#505a66', '#506e9a', '#525668', '#7e6a50', '#426a96', '#3c64a0', '#38486a', '#8a6c46', '#605660'],
+  office: ['#a8acb0', '#9094a0', '#bcb09a', '#a88a78', '#989894', '#cabeaa'],
+  trim: ['#7b7d7b', '#79705c', '#40444c', '#343a48', '#5a4434', '#3a3c42'],
 };
 export const WALLS = {
   brooklyn,
   midtown,
   neon: {
-    brick: ['#6c5058', '#585468', '#8a5450', '#4c4c5c', '#a4483c', '#b48a58', '#4a6470'], stone: ['#b8aab0', '#9898a8', '#ccb4a8', '#d8c090', '#8ca8a8'],
-    deco: ['#8c7c94', '#a07874', '#6c7890', '#b07a48', '#4e8480', '#a85a6a'], glass: ['#40486c', '#5a4868', '#38586c', '#6c4858', '#3c6470', '#2a5c98', '#2c7a78', '#8a5a40'],
-    office: ['#98909c', '#a89098', '#8490a0', '#b49478', '#788e86'],
-    trim: ['#797274', '#6e7477', '#312b3e', '#5e5755', '#5a2a34'],
+    brick: ['#6c5456', '#605a66', '#865650', '#545460', '#94503e', '#a88660', '#5c6068'], stone: ['#b4aaac', '#9c9ca4', '#c4b2a6', '#ccb892', '#a4a6a4'],
+    deco: ['#8c8088', '#9a7a72', '#747a88', '#a67a52', '#868a8c', '#98646a'], glass: ['#444a66', '#564c62', '#44586a', '#645058', '#48606e', '#3c5884', '#4c6676', '#7c6048'],
+    office: ['#98929a', '#a29294', '#888e9c', '#ac9478', '#888a84'],
+    trim: ['#797274', '#6e7175', '#312e38', '#5e5755', '#5a2a34'],
   },
   docks: {
-    brick: ['#80482e', '#94643a', '#4c5c50', '#60443c', '#9a3a2c', '#b08446', '#3e5a6a'], stone: ['#b0a080', '#8c9484', '#bcaa8c', '#a8765a'],
-    deco: ['#947450', '#5c7468', '#706058', '#88503c'], glass: ['#3c5c5a', '#46586a', '#6a5c44'], office: ['#8c9080', '#a49070', '#748080', '#9a6650', '#5e7a8a'],
-    trim: ['#776e5c', '#696e60', '#262e2b', '#3d2b21', '#5a2c22'],
+    brick: ['#7e4a34', '#8e6440', '#5c5854', '#604640', '#8e4032', '#a6824c', '#56606a'], stone: ['#aca084', '#928e86', '#b6a890', '#a2765a'],
+    deco: ['#90785a', '#74706a', '#706058', '#825040'], glass: ['#48586a', '#4a586a', '#665a4a'], office: ['#8e8c84', '#9e8e72', '#7a7c82', '#946654', '#6e7a88'],
+    trim: ['#776e5c', '#6a685f', '#2c2c2e', '#3d2b21', '#5a2c22'],
   },
   /** banks: pale stone, bronze and dark glass */
   finance: {
-    brick: ['#6c6460', '#7a6a58', '#8a4e40'], stone: ['#d8d4c4', '#bcb8ac', '#c8bca0', '#a4a8ac', '#e4dccc', '#b8a084'],
-    deco: ['#c0ac7c', '#8c8478', '#a8b0b4', '#c89a52', '#6e928a'], glass: ['#2e4c5c', '#34406c', '#54503c', '#3a5a5a', '#246484', '#7a5c30', '#2c6a50'],
-    office: ['#b0ac9c', '#989ca4', '#c4bca8', '#a89078', '#8ca0a8'],
-    trim: ['#827d70', '#6c5e3f', '#303134', '#453b30', '#2a4640'],
+    brick: ['#6c6460', '#7a6a58', '#8a4e40'], stone: ['#d4d0c2', '#b8b6aa', '#c6baa0', '#a4a6aa', '#ded6c6', '#b29c82'],
+    deco: ['#baa880', '#8c847a', '#a8acb0', '#be9660', '#88888a'], glass: ['#384c60', '#3a4462', '#565042', '#465460', '#3c5a7c', '#745a36', '#4a525c'],
+    office: ['#acaa9c', '#989ca2', '#c0baa6', '#a48e78', '#9ca0a4'],
+    trim: ['#827d70', '#6c5e3f', '#303134', '#453b30', '#3a3c3c'],
   },
   /** the residential north: warm brick and limestone */
   uptown: {
-    brick: ['#94503c', '#a86c4c', '#805048', '#b48c64', '#a83e30', '#c8a260', '#7a3a34', '#6e8068', '#607890', '#c27c66'],
-    stone: ['#d4c4a4', '#bca48c', '#c8b8a8', '#d8b098', '#b4bca4', '#e4cc94'],
-    deco: ['#bc9c6c', '#98786c', '#a8a498', '#b47452', '#6a8c86'], glass: ['#4c6474', '#5c5c74', '#3e7280'], office: ['#bca48c', '#9c9094', '#c8b490', '#b27e66', '#90a08a'],
-    trim: ['#847d6e', '#776953', '#3e2e27', '#31383b', '#2e4c3e', '#642e2a'],
+    brick: ['#98482e', '#aa663e', '#86483c', '#bc925a', '#a23c2a', '#c89e64', '#7e382e', '#80706a', '#6c6468', '#be7656'],
+    stone: ['#d0c2a6', '#b8a490', '#c4b8aa', '#cbae98', '#b4b2a6', '#d8c49a'],
+    deco: ['#b49a72', '#927a6e', '#a4a096', '#a87458', '#88888a'], glass: ['#4e5e72', '#5a5a6e', '#48647c'], office: ['#b6a08a', '#989296', '#c0ae8e', '#a87e68', '#9a9a90'],
+    trim: ['#847d6e', '#776953', '#3e2e27', '#34363a', '#4c4238', '#642e2a'],
   },
 } satisfies Record<string, Walls>;
 
@@ -128,7 +132,7 @@ vec3 hazeColor(vec4 w){ return ${live(0)}; }
 vec3 horizonColor(vec4 w){ return ${live(4)}; }
 // (in a photograph the street lamps are near enough one warm white everywhere)
 vec3 streetColor(vec4 w){ return mix(mix(${mood('street')}, ${vec3('#ffc88a')}, PHOTO * (0.8 - 0.55 * PAINTED)), vec3(1.0, 0.07, 0.24), PAINTED * FALL * 0.6); }
-vec3 accentColor(vec4 w){ return mix(mix(${mood('accent')}, ${vec3('#ffe2c0')}, PHOTO * 0.6 * (1.0 - PAINTED)), vec3(0.05, 0.75, 1.0), PAINTED * FALL * 0.6); }
+vec3 accentColor(vec4 w){ return mix(mix(${mood('accent')}, ${vec3('#ffe2c0')}, PHOTO * 0.6 * (1.0 - PAINTED)), vec3(0.16, 0.34, 1.0), PAINTED * FALL * 0.6); }
 float nightHash(vec2 p){ p = fract(p * vec2(127.34, 311.7)); p += dot(p, p + 34.23); return fract(p.x * p.y); }
 /** how much a direction looks towards where the sun goes down, 0..1 */
 float duskward(vec3 d){ return smoothstep(-0.2, 1.0, dot(normalize(d.xz + 1e-4), normalize(${glsl(DUSK_DIR)}.xz))); }
@@ -143,7 +147,7 @@ vec3 skyGradient(vec3 d, vec2 origin){
   return col + SUNCOL * (0.14 + 0.14 * (1.0 - NIGHT)) * (pow(s, 12.0) * 0.5 + pow(s, 90.0));
 }
 /** the colour of one lit window: mostly warm, some neutral, some cool */
-vec3 windowLight(float k){ return k < 0.55 ? vec3(1.0, 0.5, 0.12) : k < 0.8 ? vec3(1.0, 0.76, 0.4) : vec3(0.42, 0.78, 1.0); }
+vec3 windowLight(float k){ return k < 0.55 ? vec3(1.0, 0.5, 0.12) : k < 0.8 ? vec3(1.0, 0.76, 0.4) : vec3(0.72, 0.82, 1.0); }
 // an imagined skyline for reflections: broad towers by azimuth with large soft
 // lights, smooth everywhere so that glass and water never break into speckle
 vec3 envCity(vec3 d, vec2 origin){

@@ -9,13 +9,15 @@ import {
 } from 'three';
 import { rng } from '../core/math';
 import { CHUNK, Flag, inRing, Kind, onLand, Style, data, type P } from './city/data';
+import { Crown, crownDepth, crownHue, crownLight, lookOf, tiers, washedSetback } from './city/buildings';
+import type { Lamp } from './city/landmarks';
 import { shores, WATER_Y } from './city/ground';
 import { worldUniforms } from './materials';
 import type { Prop } from './layout';
 import { GLSL_SKY, skyUniform } from './sky';
 
 /** what a light is, and so from how far off it is worth a point */
-const enum What { Lamp, Window, Traffic, Bridge, Post }
+const enum What { Lamp, Window, Traffic, Bridge, Post, Arch }
 
 /** room kept for the lamps of the small parks, which are laid out after the start */
 const LATER = 6000;
@@ -147,6 +149,54 @@ function windows(out: Lights) {
   }
 }
 
+/**
+ * A halo for every lamp of the architectural lighting: along the foot of each
+ * washed crown and setback, along each lit strip, and on the corner of those
+ * with a red warning light. They carry to any distance, as the street lamps do.
+ */
+function crowns(out: Lights, landmarks: Lamp[]) {
+  const r = rng(5119);
+  // (aMove carries the way the wall faces: a lamp is not seen from behind it)
+  const row = (ring: P[], y: number, step: number, color: number[], size: number, power: number) => {
+    // (which way round the footprint runs tells which side is out)
+    let area = 0;
+    for (let i = 0; i < ring.length; i++) { const [ax, az] = ring[i], [bx, bz] = ring[(i + 1) % ring.length]; area += ax * bz - bx * az; }
+    const way = area > 0 ? 1 : -1;
+    for (let i = 0; i < ring.length; i++) {
+      const [ax, az] = ring[i], [bx, bz] = ring[(i + 1) % ring.length];
+      const L = Math.hypot(bx - ax, bz - az);
+      if (L < 3) continue;
+      const nx = (way * (bz - az)) / L, nz = (-way * (bx - ax)) / L;
+      const n = Math.max(1, Math.round(L / step));
+      for (let k = 0; k < n; k++) {
+        const t = (k + 0.5) / n;
+        out.add(ax + (bx - ax) * t + nx * 0.6, y, az + (bz - az) * t + nz * 0.6, color, What.Arch, size, r(), power, nx, nz);
+      }
+    }
+  };
+  for (const chunk of data.chunks) {
+    for (const b of chunk.buildings) {
+      if (b.h <= 28) continue;
+      const kind = crownLight(b), look = lookOf(b), hue = crownHue(look.seed);
+      for (const tier of tiers(b)) {
+        const tall = tier.y1 - tier.y0;
+        if (!tier.extra && washedSetback(b, look.style, tier.y0)) row(tier.ring, tier.y0 + 1, 10, [1, 0.66, 0.34], 1.1, 0.8);
+        if (tier.y1 < b.h) continue;
+        if (kind === Crown.Wash) row(tier.ring, tier.y1 - crownDepth(tall) + 0.8, 9, hue, 1.5, 1);
+        else if (kind === Crown.Strip) row(tier.ring, tier.y1 - 1.7, 7, hue, 1.1, 0.9);
+        else if (kind === Crown.Beacon && !tier.extra) {
+          const [x, z] = tier.ring[0];
+          out.add(x, tier.y1 + 1.2, z, [1, 0.05, 0.03], What.Post, 1.2, r(), 1.3);
+        }
+      }
+    }
+  }
+  for (const l of landmarks) {
+    // (the masts and crowns face every way: aMove stays nothing)
+    out.add(l.x, l.y, l.z, l.color, What.Arch, l.size, r(), 1, l.nx, l.nz);
+  }
+}
+
 interface Quay { x: number; z: number; /** unit vector out over the water */ nx: number; nz: number }
 
 /** the lamps along every bank */
@@ -219,6 +269,11 @@ const POINTS_VERTEX = `
       show = smoothstep(280.0, 460.0, dist) * step(fract(phase * 7.31), 0.35 + 0.65 * clamp(HOMES, 0.0, 1.0));
     } else if (what == 3) show = smoothstep(90.0, 220.0, dist);
     else if (what == 4) show = smoothstep(2.0, 9.0, dist);
+    else if (what == 5) {
+      // a building's lamp: not seen from behind its own wall
+      vec2 faces = aMove.xz;
+      show = smoothstep(4.0, 14.0, dist) * (dot(faces, faces) < 0.5 ? 1.0 : smoothstep(-0.02, 0.2, dot(faces, -normalize(ray.xz))));
+    }
     else show = smoothstep(170.0, 420.0, dist);
     // light comes through the air better than shapes do
     float air = exp(-dist * 0.00012 * (1.0 + 7.0 * FOGGY + 1.6 * FALL + 1.6 * SNOW));
@@ -227,16 +282,21 @@ const POINTS_VERTEX = `
     // (far off many lamps share a pixel: each gives less, or they burn into a slab;
     // and the furthest towns sink into the haze)
     air *= 1.0 - 0.72 * smoothstep(4500.0, 12000.0, dist);
-    // (the painted picture keeps a quieter blue night: the lamps are a little turned down)
     // (a lamp post is lit whenever the lamps are, and burns without a flicker)
     if (what == 4) { night = uOn; twinkle = 1.0; }
-    vColor = col * show * night * air * twinkle * clamp(1300.0 / dist, 0.3, 1.1) * (1.0 - 0.2 * PAINTED);
+    // (floodlights come on as the dusk deepens, and most go out in the small hours)
+    if (what == 5) { night = uOn * smoothstep(0.1, 0.8, NIGHT) * (1.0 - 0.85 * SMALLHOURS); twinkle = 1.0; air = sqrt(air) * (1.0 - 0.6 * smoothstep(1500.0, 5000.0, dist)); }
+    vColor = col * show * night * air * twinkle * clamp(1300.0 / dist, what == 5 ? 0.5 : 0.3, 1.1);
     float core = clamp(size * 900.0 / dist, 1.45, 4.0), wide = core;
     if (what == 4) {
       // a soft halo about the lamp, as wide in the street as the lamp's glare is;
       // brought a little forward so that the lamp's own hood does not cut it
       wide = max(core, min(size * 650.0 / dist, 44.0));
       p -= ray * min(0.7 / dist, 0.3);
+    } else if (what == 5) {
+      // the glare about a floodlight: wide in the air, and never less than a few pixels
+      wide = clamp(size * 1400.0 / dist, max(core * 2.6, mix(6.0, 3.0, smoothstep(700.0, 2500.0, dist))), 70.0);
+      p -= ray * min(3.5 / dist, 0.3);
     }
     vCore = core / wide;
     vec4 mv = viewMatrix * vec4(p, 1.0);
@@ -277,7 +337,7 @@ const STREAK_VERTEX = `
     vec3 w = vec3(aAt.x + to.x * position.y * len + side.x * position.x * wide, ${(WATER_Y + 0.14).toFixed(2)}, aAt.z + to.y * position.y * len + side.y * position.x * wide);
     vQ = position.xy; vLen = len;
     float air = exp(-dist * 0.00016 * (1.0 + 9.0 * FOGGY + 2.0 * FALL));
-    vColor = aColor * air * smoothstep(0.55, 0.95, NIGHT) * (1.0 - 0.25 * PAINTED);
+    vColor = aColor * air * smoothstep(0.55, 0.95, NIGHT);
     gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.0);
   }`;
 const STREAK_FRAGMENT = `
@@ -305,8 +365,8 @@ export class NightLights {
   /** where the next of the later lamps goes */
   private next: number;
 
-  /** `bridge`: every lamp the bridges hang; `posts`: the lamp posts of streets, squares and the great park */
-  constructor(bridge: Vector3[], posts: Prop[]) {
+  /** `bridge`: every lamp the bridges hang; `posts`: the lamp posts of streets, squares and the great park; `landmarks`: their floodlights */
+  constructor(bridge: Vector3[], posts: Prop[], landmarks: Lamp[]) {
     const lights = new Lights();
     const phases = rng(2207);
     for (const p of posts) lights.post(p, phases());
@@ -314,6 +374,7 @@ export class NightLights {
     windows(lights);
     const banks = quays(lights);
     townsAcross(lights);
+    crowns(lights, landmarks);
     const r = rng(1931);
     for (const p of bridge) lights.add(p.x, p.y, p.z, LED, What.Bridge, 2.2, r(), 0.9);
     this.count = lights.info.length / 3;

@@ -55,13 +55,20 @@ ShaderChunk.fog_fragment = /* glsl */`
       layered = min(layered, 0.9);
       vec3 air = mix(haze, horizonColor(fw), 0.25 + 0.35 * t * t);
       // lit things carry through the air more than what they stand on
-      float carried = smoothstep(mix(0.5, 0.1, NIGHT), mix(1.3, 0.5, NIGHT), max(gl_FragColor.r, max(gl_FragColor.g, gl_FragColor.b)));
-      gl_FragColor.rgb = mix(gl_FragColor.rgb, air, layered * (1.0 - mix(0.55, 0.8, NIGHT) * carried));
-      // and after dark the depth of the streets holds a cool white-cyan light
+      float bright = max(gl_FragColor.r, max(gl_FragColor.g, gl_FragColor.b));
+      float carried = smoothstep(mix(0.5, 0.1, NIGHT), mix(1.3, 0.5, NIGHT), bright);
+      float through = mix(0.55, 0.85, NIGHT) * carried;
+      #if defined(TOON) && defined(OPAQUE)
+        // (what shines of itself says so in its alpha, see glowMask.ts: a lit window
+        // or crown goes through the layers as it would through clear air)
+        through = max(through, 0.92 * gl_FragColor.a * smoothstep(0.2, 0.45, NIGHT) * smoothstep(0.08, 0.4, bright));
+      #endif
+      gl_FragColor.rgb = mix(gl_FragColor.rgb, air, layered * (1.0 - through));
+      // and after dark the depth of the streets holds the pale light of their lamps
       float canyon = exp(-up / 20.0) * smoothstep(40.0, 380.0, dist) * smoothstep(0.55, 0.9, NIGHT) * mix(0.25, 1.0, CYANWIN);
       // (seen steeply from above it thins, or the streets turn into flat pale bands)
       canyon *= 1.0 - 0.6 * smoothstep(0.25, 0.7, -ray.y);
-      gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.16, 0.42, 0.62), canyon * 0.24 * (1.0 - carried));
+      gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.42, 0.3, 0.28), canyon * 0.22 * (1.0 - carried));
       if (FOGGY > 0.01) {
         float murk = (1.0 - exp(-max(dist - 14.0, 0.0) * 0.0085)) * FOGGY * mix(1.0, 0.45, smoothstep(40.0, 260.0, up));
         gl_FragColor.rgb = mix(gl_FragColor.rgb, uSky[18] + haze * 0.25, murk);

@@ -120,7 +120,7 @@ const PHOTO_TIMELINE: [number, Look][] = [
 // The hours of the painted picture (the default, comic and realism): each has one
 // hue that leads, dark shapes near at hand and distance that goes paler in
 // layers. Night is blue-violet grey, never black; day washes to warm white
-// behind teal shade; the sun sets pink; the blue hour keeps its lamps orange.
+// behind cool shade; the sun sets pink; the blue hour keeps its lamps orange.
 const paintedNight: Look = {
   top: '#10143a', mid: '#242a62', low: '#43468c', after: '#54478c', haze: '#30376e', horizon: '#565a98', wash: 1,
   sun: '#6f90ff', sunI: 0.95, fill: '#5c46b4', fillI: 0.55, hemiSky: '#5060c0', hemiGround: '#262052', hemiI: 1.15,
@@ -129,21 +129,21 @@ const paintedNight: Look = {
 };
 const paintedDawn: Look = {
   top: '#2a2a72', mid: '#6a5aa8', low: '#f09aa8', after: '#ffb496', haze: '#b084b0', horizon: '#ffc0b0', wash: 1,
-  sun: '#ffaa9a', sunI: 1.7, fill: '#4a4c96', fillI: 0.6, hemiSky: '#8486c8', hemiGround: '#3c2c4c', hemiI: 1.5,
+  sun: '#ffbc9c', sunI: 1.7, fill: '#4a4c96', fillI: 0.6, hemiSky: '#8e8cbc', hemiGround: '#3c2e3c', hemiI: 1.5,
   night: 0.6, dir: 0, disc: '#ffe0cc', cloud: '#8a6aa8', cloudLit: '#ffc4bc', grey: '#5a5480', murk: '#b094b0',
-  shade: [0.86, 0.94, 1.18], light: [1.1, 0.97, 0.96], sat: 1.22, bloom: 0.55,
+  shade: [0.92, 0.95, 1.12], light: [1.07, 0.98, 0.95], sat: 1.1, bloom: 0.55,
 };
 const paintedDay: Look = {
   top: '#3a7cc4', mid: '#86b8dc', low: '#f8e6cc', after: '#fff2d8', haze: '#f0dfce', horizon: '#fff0d8', wash: 1,
-  sun: '#ffdcaa', sunI: 3.3, fill: '#5492b4', fillI: 0.9, hemiSky: '#a6c2da', hemiGround: '#765866', hemiI: 2.35,
+  sun: '#ffeacc', sunI: 3.2, fill: '#8a9cc0', fillI: 0.85, hemiSky: '#b4c2d8', hemiGround: '#786a62', hemiI: 2.35,
   night: 0, dir: 1, disc: '#fff8e4', cloud: '#b8c8dc', cloudLit: '#fff8ea', grey: '#9aa4b4', murk: '#d8d0c8',
-  shade: [0.8, 1.0, 1.14], light: [1.12, 1.0, 0.87], sat: 1.34, bloom: 0.34,
+  shade: [0.94, 0.98, 1.08], light: [1.05, 1.0, 0.94], sat: 1.12, bloom: 0.34,
 };
 const paintedSunset: Look = {
   top: '#9a4c94', mid: '#d8689e', low: '#f494ae', after: '#ffb8a8', haze: '#e488b0', horizon: '#fab4be', wash: 1,
-  sun: '#ff86a0', sunI: 1.1, fill: '#173a62', fillI: 0.55, hemiSky: '#32507c', hemiGround: '#081c2a', hemiI: 1.05,
-  night: 0.35, dir: 2, disc: '#ffdcc8', cloud: '#c86498', cloudLit: '#ffc0c4', grey: '#86547e', murk: '#cc7ea6',
-  shade: [0.7, 0.92, 1.12], light: [1.08, 0.95, 1.01], sat: 1.22, bloom: 0.45,
+  sun: '#ffa27c', sunI: 1.2, fill: '#2a3058', fillI: 0.55, hemiSky: '#585a80', hemiGround: '#201820', hemiI: 1.05,
+  night: 0.45, dir: 2, disc: '#ffdcc8', cloud: '#c86498', cloudLit: '#ffc0c4', grey: '#86547e', murk: '#cc7ea6',
+  shade: [0.88, 0.92, 1.1], light: [1.06, 0.97, 0.98], sat: 1.12, bloom: 0.45,
 };
 const paintedBlue: Look = {
   top: '#0e1450', mid: '#242a7c', low: '#4e3a84', after: '#e0845c', haze: '#2a2c6c', horizon: '#6e4a70', wash: 1,
@@ -213,7 +213,7 @@ for (const lib of Object.values(ShaderLib)) (lib.uniforms as Record<string, unkn
 /** the colours each district has at night: brooklyn, midtown, the screens, docks */
 export const DISTRICT_AIR = [
   { haze: '#321a52', horizon: '#8c4054' }, { haze: '#0e3286', horizon: '#4a44c4' },
-  { haze: '#44186c', horizon: '#a03684' }, { haze: '#06424e', horizon: '#1c8274' },
+  { haze: '#44186c', horizon: '#a03684' }, { haze: '#0a2450', horizon: '#3a4a88' },
 ];
 
 // Who is still up, hour by hour: offices empty through the evening, homes fill
@@ -310,15 +310,15 @@ export const sky = {
       put(k, veil(new Color(m.haze).lerp(colour('haze'), wash), 0.55, 0.85));
       put(4 + k, veil(new Color(m.horizon).lerp(colour('horizon'), wash), 0.7, 0.9));
     });
-    // how cyan the lit windows are: the dead of night yes, the blue hour and dusk keep them warm
+    // how cool the lit windows are: the dead of night yes, the blue hour and dusk keep them warm
     const night21 = Math.max(0, Math.min(1, this.hour > 12 ? (this.hour - 19.7) / 1.3 : (5.7 - this.hour) / 1.1));
     skyData[21 * 3] = painted ? night21 : 0;
     // how much it is the pink end of the day
     skyData[20 * 3 + 2] = painted ? Math.max(0, 1 - Math.abs(this.hour - 18.4) / 1.2) : 0;
-    // and a wet night turns the streets' air magenta under a pale cyan distance
+    // and a wet night turns the streets' air magenta under a pale blue distance
     const wetNight = painted ? fall * night_ : 0;
     if (wetNight > 0) DISTRICT_AIR.forEach((_, k) => {
-      for (const [slot, c, much] of [[k, '#5c2064', 0.6], [4 + k, '#58b4e0', 0.6]] as const) {
+      for (const [slot, c, much] of [[k, '#5c2064', 0.6], [4 + k, '#6c94e0', 0.6]] as const) {
         const now = new Color().fromArray(skyData, slot * 3).lerp(new Color(c), much * wetNight);
         put(slot, now);
       }
@@ -359,9 +359,9 @@ export const sky = {
     }
     light.sat = num('sat') * (1 - 0.16 * overcast - 0.12 * fog);
     light.bloom = num('bloom') * (1 + 0.3 * fog * night_);
-    // two lamps against each other in the rain: cyan from one side, red from the other
+    // two lamps against each other in the rain: blue from one side, red from the other
     if (wetNight > 0) {
-      light.sun.lerp(new Color('#3ac8ff'), 0.7 * wetNight);
+      light.sun.lerp(new Color('#6a90ff'), 0.7 * wetNight);
       light.sunI += 0.4 * wetNight;
       light.fill.lerp(new Color('#e0307c'), 0.62 * wetNight);
       light.fillI += 0.35 * wetNight;

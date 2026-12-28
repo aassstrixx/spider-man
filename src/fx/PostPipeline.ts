@@ -111,11 +111,16 @@ export class PostPipeline {
               float dist = away_(near);
               if (abs(dist - uHero.z) < 1.8 && length((uv - uHero.xy) * vec2(uRes.x / uRes.y, 1.0)) < uHeroR) continue;
               outer = out_ * (1.0 - smoothstep(170.0, 560.0, dist));
-              // (the hero's own colours: rose-red down one side, cyan down the other, pale on top)
-              tint = axis == 0 ? (high > low ? vec3(1.0, 0.08, 0.36) : vec3(0.05, 0.78, 0.95))
-                : (high > low ? vec3(0.05, 0.78, 0.95) : vec3(0.8, 0.9, 1.0));
+              // (the hero's own colours: rose-red down one side, an azure blue down the other,
+              // pale on top; the blue kept clear of teal, or the houses read as lit green)
+              tint = axis == 0 ? (high > low ? vec3(1.0, 0.08, 0.36) : vec3(0.08, 0.62, 1.0))
+                : (high > low ? vec3(0.08, 0.62, 1.0) : vec3(0.8, 0.9, 1.0));
             }
           }
+          // where something shines, or its glow lies on the air, the drawing gives way to the light
+          float halo = luma(texture2D(tBloom, uv).rgb) * uBloom;
+          outer *= 1.0 - 0.75 * smoothstep(0.04, 0.22, halo);
+          line *= 1.0 - clamp(texture2D(tColor, uv).a, 0.0, 1.0) * smoothstep(0.03, 0.15, halo);
           float nearHere = 1.0 - smoothstep(90.0, 360.0, away_(here));
           if (abs(away_(here) - uHero.z) < 1.8 && length((uv - uHero.xy) * vec2(uRes.x / uRes.y, 1.0)) < uHeroR) nearHere = 0.0;
           p = mix(p, vec3(0.04, 0.02, 0.07), line * nearHere * 0.85 * uEdge);

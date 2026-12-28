@@ -40,6 +40,41 @@ export function lookOf(b: Block): Look {
   return { style, color, trim: pick(walls.trim, r()), seed: b.seed };
 }
 
+/** the architectural lighting at the head of a tower after dark */
+export const enum Crown { None, Wash, Strip, Beacon }
+
+/**
+ * Which towers are lit at the top, and how. Worked out here alone, so that the
+ * walls (drawn by the facade shader) and the halos about their lamps
+ * (nightLights.ts) always agree. Real towers: a minority of the tall ones.
+ */
+export function crownLight(b: Block): Crown {
+  if (b.h < 45) return Crown.None;
+  const r = rng(b.seed * 97 + Math.round(b.x * 11) + Math.round(b.z * 5) + 3);
+  const a = r(), c = r();
+  const share = b.h > 150 ? 0.7 : b.h > 100 ? 0.45 : b.h > 70 ? 0.24 : b.style === Style.Prewar ? 0.08 : 0;
+  if (a < share) return c < 0.7 ? Crown.Wash : Crown.Strip;
+  return b.h > 60 && c < 0.2 ? Crown.Beacon : Crown.None;
+}
+
+/** how far down from the parapet a washed crown is lit, for a tier this tall (the facade shader's measure) */
+export const crownDepth = (tall: number) => Math.min(tall, Math.min(14, Math.max(5, tall * 0.18)));
+
+/**
+ * The colour a building's lamps burn, linear: warm white mostly, amber, and now
+ * and then red or blue, as in the real city. The same sum as `crownHue` in materials.ts.
+ */
+export function crownHue(seed: number): [number, number, number] {
+  const k = (seed * 73 + 11) % 100;
+  return k < 55 ? [1, 0.76, 0.46] : k < 85 ? [1, 0.5, 0.13] : k < 93 ? [1, 0.09, 0.04] : [0.2, 0.34, 1];
+}
+
+/** old stone setbacks high above the street are washed from their own ledge */
+export function washedSetback(b: Block, style: number, foot: number): boolean {
+  if (foot <= 28 || (style !== 1 && style !== 12 && style !== 13)) return false;
+  return rng(b.seed * 131 + Math.round(b.x * 3) + Math.round(b.z * 7) + 11)() < 0.4;
+}
+
 /** the footprint turned so that walls face outwards */
 export function outline(b: Block): P[] {
   return ringArea(b.ring) > 0 ? [...b.ring].reverse() : b.ring;
@@ -155,10 +190,13 @@ export function shellGeometry(blocks: Block[]): BufferGeometry {
     const look = lookOf(b);
     COLOR.set(look.color);
     rgb = [COLOR.r * 255, COLOR.g * 255, COLOR.b * 255];
+    const crown = crownLight(b);
     for (const tier of tiers(b)) {
       const ring = ringArea(tier.ring) > 0 ? [...tier.ring].reverse() : tier.ring, n = ring.length, foot = tier.y0, H = tier.y1;
       // (aInfo.w: the height a storey stack starts from, so it carries no shops and counts its own floors)
       const base = Math.min(255, Math.round(foot));
+      // (form bits: 4 washed from its own foot, 64 and 128 the lighting of the head)
+      const lights = (washedSetback(b, look.style, foot) ? 4 : 0) | (H >= b.h ? crown << 6 : 0);
       for (let k = 0; k < n; k++) {
         const [ax, az] = ring[k], [bx, bz] = ring[(k + 1) % n];
         const L = Math.hypot(bx - ax, bz - az);
@@ -166,7 +204,7 @@ export function shellGeometry(blocks: Block[]): BufferGeometry {
         const nx = -(bz - az) / L, nz = (bx - ax) / L;
         // what is at the foot of this wall: shops (0), windows down to the ground (8), bare brick (16)
         const front = foot === 0 ? facing(b, k, ax, az, bx, bz).front : 'home';
-        tag = [look.style, look.seed, front === 'home' ? 8 : front === 'blank' || (tier.extra && H - foot < 3.5) ? 16 : 0, base];
+        tag = [look.style, look.seed, (front === 'home' ? 8 : front === 'blank' || (tier.extra && H - foot < 3.5) ? 16 : 0) | lights, base];
         const p = vertex(ax, foot, az, nx, 0, nz, 0, 0, L, H - foot);
         vertex(bx, foot, bz, nx, 0, nz, L, 0, L, H - foot);
         vertex(bx, H, bz, nx, 0, nz, L, H - foot, L, H - foot);
