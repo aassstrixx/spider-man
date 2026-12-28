@@ -63,6 +63,10 @@ const SAME_SPOT = 1.1;
 const ONE_HANDED = new Set(['line_star', 'line_flag', 'line_dangle', 'line_sit', 'line_invert_split', 'line_surf']);
 const ramp = (v: number, from: number, to: number) => clamp((v - from) / (to - from), 0, 1);
 
+/** the ends of the figure whose speed says whether a pose is calm or quick */
+const TIPS = ['head', 'handL', 'handR', 'footL', 'footR'];
+/** metres a second past which a pose goes from twos to ones, and for how long after */
+const QUICK = 2, QUICK_FOR = 0.12;
 /** the blows: drawn on twos like the tricks, on the ground too */
 const STRIKES = new Set(['punch1', 'punch2', 'kick', 'uppercut', 'airkick', 'burst', 'finisher', 'dodge', 'wallbounce']);
 
@@ -228,7 +232,7 @@ export class PlayerController {
   nearEdge = false;
   private swingAge = 0;
   /** the pose last drawn: when, what of, and how the figure was turned and set then */
-  private drawing = { clock: 0, mode: '', action: null as object | null, anchor: null as object | null, turn: new Quaternion(), offset: new Vector3() };
+  private drawing = { clock: 0, quick: 0, mode: '', action: null as object | null, anchor: null as object | null, tips: TIPS.map(() => new Vector3()) };
   /** how long since the hook button was last down: while on the hook nothing takes him onto a wall */
   private sinceHook = 9;
   /** this flight has been on a line: until he lands, only steering into a wall takes hold of it */
@@ -2394,28 +2398,36 @@ export class PlayerController {
   }
 
   /**
-   * In the comic styles his pose is drawn twelve times a second in all of flight,
-   * and in tricks and strikes wherever they happen. Only the drawing is held: where
-   * he is, the camera and the line run on every frame, and the line is tied to the
-   * fist as it is drawn. A new move, mode or line is drawn at once.
+   * In the comic styles his pose is timed the way the film times it, twos and
+   * ones mixed: a pose that is calm is held for a twelfth of a second, one that
+   * moves fast for a twenty-fourth, and a blow is always on twos. Only the
+   * limbs are ever held. Where he is, how the whole figure is turned, the camera
+   * and the line run on every frame.
    */
   private twos(dt: number) {
-    const m = this.model, root = m.root;
+    const m = this.model, root = m.root, d = this.drawing;
     const flying = this.mode === 'air' || this.mode === 'swing' || this.mode === 'zip' || this.mode === 'glide';
     const name = this.action?.name;
-    const held = comic.twos.value > 0 && (flying || (!!name && (isTrick(name) || STRIKES.has(name))));
-    const fresh = !held || this.mode !== this.drawing.mode || this.action !== this.drawing.action || this.anchor !== this.drawing.anchor
-      || (this.drawing.clock += dt) >= HOLD - 1e-4;
+    const strike = !!name && STRIKES.has(name);
+    const held = comic.twos.value > 0 && (flying || strike || (!!name && isTrick(name)));
+    // how fast head, hands and feet are moving within the figure itself
+    root.updateMatrixWorld(true);
+    let fastest = 0;
+    TIPS.forEach((bone, i) => {
+      const at = root.worldToLocal(m.worldPos(bone));
+      if (dt > 0) fastest = Math.max(fastest, at.distanceTo(d.tips[i]) / dt);
+      d.tips[i].copy(at);
+    });
+    // (and it stays on ones for a moment after, or the timing would stutter)
+    d.quick = fastest > QUICK ? QUICK_FOR : Math.max(0, d.quick - dt);
+    const hold = d.quick > 0 && !strike ? HOLD / 2 : HOLD;
+    const fresh = !held || this.mode !== d.mode || this.action !== d.action || this.anchor !== d.anchor
+      || (d.clock += dt) >= hold - 1e-4;
     if (fresh) {
-      this.drawing.clock = this.drawing.clock >= HOLD - 1e-4 ? (this.drawing.clock - HOLD) % HOLD : 0;
-      this.drawing.mode = this.mode;
-      this.drawing.action = this.action;
-      this.drawing.anchor = this.anchor;
-      this.drawing.turn.copy(root.quaternion);
-      this.drawing.offset.copy(root.position).sub(this.pos);
-    } else {
-      root.quaternion.copy(this.drawing.turn);
-      root.position.copy(this.pos).add(this.drawing.offset);
+      d.clock = d.clock >= hold - 1e-4 ? (d.clock - hold) % hold : 0;
+      d.mode = this.mode;
+      d.action = this.action;
+      d.anchor = this.anchor;
     }
     m.show(fresh);
     root.updateMatrixWorld(true);
