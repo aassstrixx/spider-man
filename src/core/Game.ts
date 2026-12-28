@@ -101,6 +101,7 @@ export class Game {
     this.life = new Life(this.scene, this.world.city);
     this.life.hook(this.world.grapple);
     this.life.harbour = this.world.harbour;
+    this.life.birds = this.world.birds;
     this.world.traffic = (fleet) => this.life.traffic.draw(fleet);
     this.fx = new EffectsManager(this.scene);
     this.fx.setQuality(this.settings.data.quality);

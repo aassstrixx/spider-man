@@ -1,6 +1,7 @@
 // The living city round the player: people at their spots (cafés, carts, the
 // red steps), people on foot (walkers.ts) and the traffic (traffic.ts).
 import type { Grapple } from '../traversal/Grapple';
+import type { Birds } from './birds';
 import type { Harbour } from './boats';
 import { Frustum, Matrix4, Sphere, type PerspectiveCamera, type Scene, type Vector3 } from 'three';
 import { parkHeight } from './city/park';
@@ -42,6 +43,8 @@ export class Life {
   hook(grapple: Grapple) { this.traffic.hook(grapple); }
   /** boats' horns are heard with the rest of the city (the boats belong to the world) */
   harbour: Harbour | null = null;
+  /** and so is the clatter of pigeons getting up */
+  birds: Birds | null = null;
 
   constructor(scene: Scene, private city: City) {
     this.crowd = new Crowd(scene, CAPACITY);
@@ -83,6 +86,7 @@ export class Life {
       if (level > 0.05) this.sound.events.push({ ...e, level });
     }
     for (const e of this.harbour?.horns ?? []) this.sound.events.push({ ...e });
+    for (const e of this.birds?.calls ?? []) this.sound.events.push({ ...e });
     this.scan -= dt;
     if (this.scan <= 0) {
       this.scan = 0.5;

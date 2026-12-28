@@ -26,6 +26,8 @@ import { composeSquare, glowMesh } from './city/boards';
 import { signage, standLegs } from './city/signage';
 import { buildSquare, inSquare } from './city/square';
 import { Detail } from './detail';
+import { Birds } from './birds';
+import { Planes } from './planes';
 import { Relief } from './relief';
 import { streetModels } from './streetModels';
 import { signal, signalClock } from './traffic';
@@ -132,6 +134,9 @@ export class WorldManager {
   private rain: Rain;
   private detail: Detail;
   private relief: Relief;
+  readonly birds: Birds;
+  private planes: Planes;
+  private was = new Vector3();
   private solids: Solids;
   private styles = propStyles();
   private facade = facadeMaterial(true);
@@ -208,6 +213,8 @@ export class WorldManager {
     this.lenses.frustumCulled = false;
     this.detail = new Detail(physics, this.styles);
     this.relief = new Relief(scene, this.propMat);
+    this.birds = new Birds(scene);
+    this.planes = new Planes(scene);
     this.city = {
       roofs: [], spots: [], screens: [], stops: [], doors: [],
       zones: data.index.parks.filter((p) => p.rings[0]).map((p) => {
@@ -745,6 +752,12 @@ export class WorldManager {
     worldUniforms.uTime.value += dt;
     this.rain.update(dt, focus, this.detailRadius);
     this.harbour.update(dt, focus);
+    // (how fast the player goes tells the birds how early to be off)
+    const moved = this.was.distanceTo(focus);
+    // (a jump across the city is no rush at them)
+    this.birds.update(dt, focus, dt > 0 && moved < 12 ? moved / dt : 0);
+    this.was.copy(focus);
+    this.planes.update(dt, focus, worldUniforms.uNight.value);
     bakeSunShade(focus.x, focus.z);
     this.stream(focus, 1);
     this.show(focus, eye);
