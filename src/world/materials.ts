@@ -5,7 +5,7 @@ import { GLSL_PALETTE } from './palette';
 import { useReflections } from '../render/reflections';
 import { GLSL_SHADE, shadeUniforms } from './sunShade';
 import { GLSL_SURFACES, surfaceUniforms } from './surfaces';
-import { GLSL_TOON_FACADE } from '../render/toonFacade';
+import { GLSL_PAINT_FACADE } from '../render/paintFacade';
 
 /** uRain is how wet the surfaces are, uNight how far the lamps carry the picture, uFlash a flash of lightning */
 export const worldUniforms = { uNight: { value: 0 }, uTime: { value: 0 }, uRain: { value: 0 }, uFlash: { value: 0 } };
@@ -130,7 +130,7 @@ export function facadeMaterial(merged = false): MeshToonMaterial {
       vWorld = (modelMatrix * vec4(position, 1.0)).xyz;` : `#include <begin_vertex>
       vLocal = position * aSize; vSize = aSize; vN = normal; vInfo = aInfo; vBase = instanceMatrix[3][1] - aSize.y * 0.5;
       vWorld = (modelMatrix * instanceMatrix * vec4(position, 1.0)).xyz;`);
-    s.fragmentShader = 'uniform float uNight; uniform float uTime; uniform float uRain; varying vec3 vLocal; varying vec3 vSize; varying vec3 vN; varying vec3 vInfo; varying vec3 vWorld; varying float vBase;\n' + GLSL_PALETTE + GLSL_SURFACES + NOISE + GLSL_TOON_FACADE + RIPPLES + PULSE + ROOM +
+    s.fragmentShader = 'uniform float uNight; uniform float uTime; uniform float uRain; varying vec3 vLocal; varying vec3 vSize; varying vec3 vN; varying vec3 vInfo; varying vec3 vWorld; varying float vBase;\n' + GLSL_PALETTE + GLSL_SURFACES + NOISE + GLSL_PAINT_FACADE + RIPPLES + PULSE + ROOM +
       s.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
       {
         int style = int(vInfo.x + 0.5);
@@ -190,7 +190,7 @@ export function facadeMaterial(merged = false): MeshToonMaterial {
           }
           roof = mix(roof, base * 0.14 + vec3(0.036, 0.034, 0.038), 1.0 - smoothstep(0.5, 0.6, edge));
           roof = mix(roof, ${SNOW_COL}, SNOW * smoothstep(0.1, 0.55, vnoise(q * 0.3 + seed * 3.0) + SNOW * 0.4));
-          toonRoof(roof, edge, seed);
+          paintRoof(roof, edge, seed);
           diffuseColor.rgb = roof * (1.0 - 0.45 * band(edge, 0.56, 0.75));
         } else {
           float h = vLocal.y + vSize.y * 0.5;
@@ -262,7 +262,7 @@ export function facadeMaterial(merged = false): MeshToonMaterial {
           vec3 frameCol = h21(vec2(seed, 11.0)) < 0.5 ? vec3(0.34, 0.3, 0.26) : h21(vec2(seed, 12.0)) < 0.5 ? vec3(0.035, 0.028, 0.035) : vec3(0.03, 0.07, 0.065);
           vec3 relief = surfRelief(stuff, st, span);
 
-          float fine = 1.0 - smoothstep(0.22 - 0.17 * PAINTED, 0.6 - 0.42 * PAINTED, max(fwidth(g.x), fwidth(g.y)));
+          float fine = 1.0 - smoothstep(0.22 - 0.06 * PAINTED, 0.6 - 0.24 * PAINTED, max(fwidth(g.x), fwidth(g.y)));
           if (style == 1) wall *= 1.0 - 0.14 * band(fract(h / 3.3), 0.0, 0.03) * fine;
           if ((style == 1 || style == 3) && h < first + 3.2) wall *= 1.0 - 0.3 * band(fract(h / 0.55), 0.0, 0.1) * fine;
           if (style == 7) wall *= 1.0 - 0.1 * band(fract(h / 0.24), 0.0, 0.18) * (1.0 - smoothstep(0.2, 0.6, fwidth(h / 0.24)));
@@ -339,12 +339,7 @@ export function facadeMaterial(merged = false): MeshToonMaterial {
             lampCol = kind < 0.5 ? vec3(0.95, 0.93, 0.84) : kind < 0.8 ? vec3(0.76, 0.87, 1.0) : vec3(1.0, 0.78, 0.5);
           }
 
-          // (the animated style's night: most windows cyan, a few crimson)
-          if (CYANWIN > 0.0) {
-            float hue_ = h21(id.yx * 1.7 + seed * 11.0);
-            vec3 cold = hue_ < 0.035 ? vec3(1.0, 0.06, 0.24) : hue_ < 0.8 ? mix(vec3(0.16, 0.72, 1.0), vec3(0.62, 0.9, 1.0), hue_) : lampCol;
-            lampCol = mix(lampCol, cold, CYANWIN * 0.92);
-          }
+          paintLamp(lampCol, id, seed);
 
           // glazing: dark glass that mirrors the painted city around it
           vec3 R = reflect(V, N);
@@ -441,7 +436,7 @@ export function facadeMaterial(merged = false): MeshToonMaterial {
             float within = step(0.0, g.x) * step(g.x, cols) * step(0.0, g.y) * step(first + (floor(g.y) + 1.0) * cell.y, vSize.y + 0.05);
             float cover = pulse(g.x, win.x, win.y, fw.x) * pulse(g.y, win.z, win.w, fw.y) * within;
             if (style == 15) cover *= step(mod(id.x, 4.0), 2.5);
-            float blur = smoothstep(0.16 - 0.11 * PAINTED, 0.55 - 0.33 * PAINTED, max(fw.x, fw.y));
+            float blur = smoothstep(0.16, 0.55, max(fw.x, fw.y));
             float share = mix(lit, chance, blur);
             vec3 farGlow = mix(reflection * 0.95, lampCol * mix(0.9, 0.5, PHOTO) * mix(0.12, 1.0, mix(NIGHT, smoothstep(0.3, 1.0, NIGHT), PHOTO)) + reflection * 0.8 * (1.0 - NIGHT), share);
             vec3 farWall = wall * (1.0 + 0.16 * (step(0.12, fract(g.y)) - 0.88) * (1.0 - blur));
@@ -456,8 +451,7 @@ export function facadeMaterial(merged = false): MeshToonMaterial {
             // whole floors of an office are lit or dark together
             float storey = step(0.62, h21(vec2(floor(g.y), seed * 41.0 + face * 0.1)));
             share = mix(share, curtainWall ? storey * 0.55 : share, smoothstep(0.3, 0.7, max(fw.x, fw.y)));
-            // (painted: a few floors and bays at a time take one tone, so blocks read as shapes)
-            farWall *= 1.0 + PAINTED * 0.5 * (h21(vec2(floor(g.y / 5.0), floor(g.x / 7.0) + seed * 31.0)) - 0.5);
+            paintCalm(cover, farWall, wall, win, within, fw, g, seed);
             col = mix(col, mix(farWall, pane, cover), far);
             glow = mix(glow, farGlow * cover, far);
           }
@@ -522,7 +516,7 @@ export function facadeMaterial(merged = false): MeshToonMaterial {
           }
           col *= mix(mix(0.7, 0.86, PHOTO), 1.0, clamp(wy / 10.0, 0.0, 1.0));
           col *= 1.0 - 0.16 * smoothstep(vSize.y - 2.6, vSize.y - 0.4, h);
-          toonFacade(col, glow, N, u, h, wy, width, seed, face, g, cols, first, cell.y, lampCol, fine);
+          paintFacade(col, glow, N, u, h, wy, width, seed, face, g, cols, first, cell.y, lampCol, fine, glass, win);
           // the street lamps light the lower storeys
           glow += streetColor(dw) * col * 0.42 * exp(-max(wy - 3.0, 0.0) / 9.0) * (1.0 - glass) * NIGHT;
           diffuseColor.rgb = col;

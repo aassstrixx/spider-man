@@ -118,8 +118,8 @@ vec4 districtW(vec2 p){
 vec3 hazeColor(vec4 w){ return ${live(0)}; }
 vec3 horizonColor(vec4 w){ return ${live(4)}; }
 // (in a photograph the street lamps are near enough one warm white everywhere)
-vec3 streetColor(vec4 w){ return mix(mix(${mood('street')}, ${vec3('#ffc88a')}, PHOTO * 0.8), vec3(1.0, 0.07, 0.24), step(0.001, KEYS) * FALL * 0.75); }
-vec3 accentColor(vec4 w){ return mix(mix(${mood('accent')}, ${vec3('#ffe2c0')}, PHOTO * 0.6), vec3(0.05, 0.75, 1.0), step(0.001, KEYS) * FALL * 0.6); }
+vec3 streetColor(vec4 w){ return mix(mix(${mood('street')}, ${vec3('#ffc88a')}, PHOTO * (0.8 - 0.55 * PAINTED)), vec3(1.0, 0.07, 0.24), PAINTED * FALL * 0.6); }
+vec3 accentColor(vec4 w){ return mix(mix(${mood('accent')}, ${vec3('#ffe2c0')}, PHOTO * 0.6 * (1.0 - PAINTED)), vec3(0.05, 0.75, 1.0), PAINTED * FALL * 0.6); }
 float nightHash(vec2 p){ p = fract(p * vec2(127.34, 311.7)); p += dot(p, p + 34.23); return fract(p.x * p.y); }
 /** how much a direction looks towards where the sun goes down, 0..1 */
 float duskward(vec3 d){ return smoothstep(-0.2, 1.0, dot(normalize(d.xz + 1e-4), normalize(${glsl(DUSK_DIR)}.xz))); }

@@ -31,25 +31,17 @@ const SKY_FRAGMENT = `
     return fbm(p + warp * 0.9) + (n(p * vec2(38.0, 13.0)) - 0.5) * 0.035;
   }
   void main(){
+    float soft = PHOTO * (1.0 - PAINTED);                  // a photograph's sky, not a painted one
     vec3 d = normalize(vDir);
     vec4 w = districtW(cameraPosition.xz + d.xz * 420.0);
     // the washes of the sky are not quite level: broad strokes drag through them
-    float stroke = (fbm(vec2(atan(d.z, d.x) * 2.6, d.y * 17.0)) - 0.5) * (1.0 - PHOTO);
+    float stroke = (fbm(vec2(atan(d.z, d.x) * 2.6, d.y * 17.0)) - 0.5) * (1.0 - soft);
     vec3 col = skyGradient(normalize(d + vec3(0.0, stroke * (0.07 + 0.09 * PAINTED), 0.0)), cameraPosition.xz);
     if (PAINTED > 0.0) {
-      // flat patches of paint, and here and there a thin stroke dragged across them
+      // flat patches of paint
       vec2 sky_ = vec2(atan(d.z, d.x) * 5.0, d.y * 17.0);
       float patch_ = fbm(sky_ * vec2(1.0, 1.6) + fbm(sky_ * 2.0) * 1.3);
       col *= 1.0 + (smoothstep(0.4, 0.45, patch_) + smoothstep(0.56, 0.61, patch_) - 1.0) * 0.07 * PAINTED;
-      vec2 cell_ = vec2(atan(d.z, d.x) * 7.0, d.y * 16.0), id_ = floor(cell_), at_ = fract(cell_) - 0.5;
-      float pick_ = nightHash(id_ + 31.0);
-      if (pick_ > 0.93) {
-        float slant = (nightHash(id_ + 7.0) - 0.5) * 1.3;
-        float off_ = abs(at_.y - at_.x * slant) / max(fwidth(cell_.y), 1e-4);
-        float along_ = 1.0 - smoothstep(0.18, 0.42, abs(at_.x));
-        col = mix(col, mix(vec3(1.0, 0.86, 0.9), vec3(0.16, 0.1, 0.34), step(0.965, pick_)),
-          (1.0 - smoothstep(0.5, 1.3, off_)) * along_ * 0.5 * PAINTED * (1.0 - smoothstep(0.55, 0.9, NIGHT)) * step(0.02, d.y) * step(d.y, 0.55));
-      }
     }
     vec3 sun = SUNDIR;
     float md = max(dot(d, sun), 0.0), t = duskward(d);
@@ -67,7 +59,7 @@ const SKY_FRAGMENT = `
     float disc = (1.0 - smoothstep(0.94, 1.03, rq)) * front;
     float seas = smoothstep(0.42, 0.66, fbm(mq * 2.1 + 3.0)) * moonish;
     // (a photograph has a soft glare round the sun, not printed rings)
-    col += SUNCOL * front * (1.0 - moonish) * mix((1.0 - smoothstep(1.9, 2.0, rq)) * 0.2 + (1.0 - smoothstep(3.5, 3.65, rq)) * 0.08, exp(-rq * 0.9) * 0.45, PHOTO);
+    col += SUNCOL * front * (1.0 - moonish) * mix((1.0 - smoothstep(1.9, 2.0, rq)) * 0.2 + (1.0 - smoothstep(3.5, 3.65, rq)) * 0.08, exp(-rq * 0.9) * 0.45, soft);
     col = mix(col, SUNCOL * mix(1.5, 1.15 - 0.3 * seas - 0.18 * rq * rq, moonish), disc * step(0.01, max(SUNCOL.r, SUNCOL.b)));
     // clouds: two layers, each with a shaded body and an edge lit from the sun's side
     for (int k = 1; k >= 0; k--) {
@@ -78,12 +70,12 @@ const SKY_FRAGMENT = `
       // overcast closes the gaps
       float edge = 0.55 - 0.3 * OVERCAST + fk * 0.02;
       // blocked-in masses on the drawn page, soft vapour in a photograph
-      float cloud = smoothstep(edge - 0.04 * PHOTO, edge + 0.035 + 0.1 * OVERCAST + 0.2 * PHOTO, c1) * smoothstep(0.015, 0.11, d.y) * (1.0 - smoothstep(0.6 + 0.4 * OVERCAST, 0.98 + 0.4 * OVERCAST, d.y));
+      float cloud = smoothstep(edge - 0.04 * soft, edge + 0.035 + 0.1 * OVERCAST + 0.2 * soft, c1) * smoothstep(0.015, 0.11, d.y) * (1.0 - smoothstep(0.6 + 0.4 * OVERCAST, 0.98 + 0.4 * OVERCAST, d.y));
       if (cloud <= 0.001) continue;
       // sampled a little towards the sun: where the mass thins that way, it catches light
       float toward = cloudAt(cp + normalize(sun.xz + 1e-4) * 0.085 - vec2(0.0, 0.045));
-      float lit = smoothstep(0.012 - 0.04 * PHOTO, 0.05 + 0.08 * PHOTO, c1 - toward);
-      float core = smoothstep(edge + 0.1, edge + 0.135 + 0.2 * PHOTO, c1);
+      float lit = smoothstep(0.012 - 0.04 * soft, 0.05 + 0.08 * soft, c1 - toward);
+      float core = smoothstep(edge + 0.1, edge + 0.135 + 0.2 * soft, c1);
       vec3 c = mix(uSky[16], horizonColor(w) * 0.85, (1.0 - smoothstep(0.02, 0.4, d.y)) * 0.55);
       c = mix(c, c * 0.78, core * (1.0 - lit));
       c = mix(c, uSky[17], lit * (0.85 - 0.45 * OVERCAST));
@@ -98,7 +90,7 @@ const SKY_FRAGMENT = `
     float swell = fbm(round_ * 3.2 + 11.0);
     float heap = fbm(round_ * 11.0 + vec2(uTime * 0.004, d.y * 26.0));
     float top = 0.045 + 0.17 * swell * swell + (heap - 0.5) * 0.085;
-    float bank = (1.0 - smoothstep(top - 0.006, top, d.y)) * smoothstep(0.006, 0.03, d.y) * smoothstep(0.34, 0.46, swell) * (1.0 - FOGGY) * (1.0 - OVERCAST * 0.6) * (1.0 - 0.75 * PHOTO);
+    float bank = (1.0 - smoothstep(top - 0.006, top, d.y)) * smoothstep(0.006, 0.03, d.y) * smoothstep(0.34, 0.46, swell) * (1.0 - FOGGY) * (1.0 - OVERCAST * 0.6) * (1.0 - 0.75 * soft);
     if (bank > 0.001) {
       vec3 c = mix(uSky[16], horizonColor(w) * 0.9, 1.0 - smoothstep(0.02, top, d.y));
       c = mix(c, uSky[17], smoothstep(top - 0.045, top - 0.006, d.y - (heap - 0.5) * 0.04) * 0.85);

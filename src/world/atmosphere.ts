@@ -46,7 +46,27 @@ ShaderChunk.fog_fragment = /* glsl */`
     // cool night air, a little warmer towards the last of the dusk
     float t = duskward(ray);
     vec3 haze = mix(hazeColor(fw), horizonColor(fw), t * t * 0.45);
-    if (PHOTO > 0.5) {
+    if (PAINTED > 0.0) {
+      // painted air: distance in layers, each paler than the one before, so the far
+      // city flattens into calm shapes
+      float layered = 0.03 * smoothstep(60.0, 200.0, dist) + 0.09 * smoothstep(170.0, 240.0, dist) + 0.14 * smoothstep(360.0, 460.0, dist)
+        + 0.2 * smoothstep(660.0, 820.0, dist) + 0.3 * smoothstep(1150.0, 1450.0, dist);
+      layered *= mix(1.0, 0.85, smoothstep(60.0, 320.0, up)) * (1.0 + 0.1 * NIGHT);
+      layered = min(layered, 0.9);
+      vec3 air = mix(haze, horizonColor(fw), 0.25 + 0.35 * t * t);
+      // lit things carry through the air more than what they stand on
+      float carried = smoothstep(mix(0.5, 0.1, NIGHT), mix(1.3, 0.5, NIGHT), max(gl_FragColor.r, max(gl_FragColor.g, gl_FragColor.b)));
+      gl_FragColor.rgb = mix(gl_FragColor.rgb, air, layered * (1.0 - mix(0.55, 0.8, NIGHT) * carried));
+      // and after dark the depth of the streets holds a cool white-cyan light
+      float canyon = exp(-up / 20.0) * smoothstep(40.0, 380.0, dist) * smoothstep(0.55, 0.9, NIGHT) * mix(0.25, 1.0, CYANWIN);
+      gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.16, 0.42, 0.62), canyon * 0.26 * (1.0 - carried));
+      if (FOGGY > 0.01) {
+        float murk = (1.0 - exp(-max(dist - 14.0, 0.0) * 0.0085)) * FOGGY * mix(1.0, 0.45, smoothstep(40.0, 260.0, up));
+        gl_FragColor.rgb = mix(gl_FragColor.rgb, uSky[18] + haze * 0.25, murk);
+      }
+      vec3 beyond = skyGradient(normalize(vec3(ray.x, max(ray.y, 0.0) * 0.5 + 0.035, ray.z)), cameraPosition.xz);
+      gl_FragColor.rgb = mix(gl_FragColor.rgb, beyond * 0.95, smoothstep(ff * 0.6, ff * 1.45, dist) * 0.85);
+    } else if (PHOTO > 0.5) {
       // clear air: things pale and cool evenly with distance, sooner in weather
       vec3 air = mix(hazeColor(fw), horizonColor(fw), 0.35 + 0.4 * t * t);
       float thickness = (0.00017 + 0.00029 * FALL + 0.00012 * SNOW) * mix(1.0, 0.5, smoothstep(40.0, 320.0, up));
@@ -58,23 +78,6 @@ ShaderChunk.fog_fragment = /* glsl */`
       float end = smoothstep(ff * 0.6, ff * 1.5, dist);
       vec3 beyond = skyGradient(normalize(vec3(ray.x, max(ray.y, 0.0) * 0.5 + 0.035, ray.z)), cameraPosition.xz);
       gl_FragColor.rgb = mix(gl_FragColor.rgb, beyond * 0.95, end * 0.85);
-    } else if (KEYS > 0.0) {
-      // the animated style: distance in layers, each paler than the one before,
-      // so the far city flattens into shapes
-      float layered = 0.03 * smoothstep(60.0, 200.0, dist) + 0.09 * smoothstep(170.0, 240.0, dist) + 0.14 * smoothstep(360.0, 460.0, dist)
-        + 0.2 * smoothstep(660.0, 820.0, dist) + 0.3 * smoothstep(1150.0, 1450.0, dist);
-      layered *= mix(1.0, 0.85, smoothstep(60.0, 320.0, up)) * (1.0 + 0.12 * NIGHT);
-      layered = min(layered, 0.9);
-      vec3 air = mix(haze, horizonColor(fw), 0.25 + 0.35 * t * t);
-      // lit things carry through the air more than what they stand on
-      float carried = smoothstep(mix(0.5, 0.08, NIGHT), mix(1.3, 0.42, NIGHT), max(gl_FragColor.r, max(gl_FragColor.g, gl_FragColor.b)));
-      gl_FragColor.rgb = mix(gl_FragColor.rgb, air, layered * (1.0 - mix(0.55, 0.85, NIGHT) * carried));
-      if (FOGGY > 0.01) {
-        float murk = (1.0 - exp(-max(dist - 14.0, 0.0) * 0.0085)) * FOGGY * mix(1.0, 0.45, smoothstep(40.0, 260.0, up));
-        gl_FragColor.rgb = mix(gl_FragColor.rgb, uSky[18] + haze * 0.25, murk);
-      }
-      vec3 beyond = skyGradient(normalize(vec3(ray.x, max(ray.y, 0.0) * 0.5 + 0.035, ray.z)), cameraPosition.xz);
-      gl_FragColor.rgb = mix(gl_FragColor.rgb, beyond * 0.95, smoothstep(ff * 0.6, ff * 1.45, dist) * 0.85);
     } else {
     // looking down from height the air is clear; haze gathers along level lines of sight
     float level = 1.0 - smoothstep(0.1, 0.65, abs(ray.y));

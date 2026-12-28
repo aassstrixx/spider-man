@@ -23,8 +23,7 @@ vec3 glassMirror(vec3 fallback, vec3 p, vec3 R){
   if (R.y < -0.02) t = min(t, max(p.y, 0.0) / -R.y);
   vec3 d = normalize(o + R * t);
   vec2 uv = vec2(atan(d.z, d.x) * 0.159155 + 0.5, asin(clamp(d.y, -1.0, 1.0)) * 0.318310 + 0.5);
-  // (painted: windows hold the street in upright strokes)
-  uv.y += (fract(sin(floor(uv.x * 240.0) * 17.31) * 43758.5453) - 0.5) * 0.045 * PAINTED;
+  // (painted: windows hold the street as soft washes rather than a sharp mirror)
   return mix(fallback, textureLod(uProbe, uv, 0.7 + 1.4 * PAINTED).rgb, trust);
 }
 
@@ -38,9 +37,6 @@ vec3 groundMirror(vec3 fallback, vec3 p, vec3 V, vec3 R, float fres, float puddl
   if (h.w <= 0.0) return flat_;
   vec3 tilt = R - reflect(V, vec3(0.0, 1.0, 0.0));
   vec2 uv = h.xy / h.w + tilt.xz * 0.11;
-  // (painted: the mirror is dragged down in strokes, side by side)
-  float strip = fract(sin(floor(p.x * 2.3 + p.z * 0.4) * 41.7) * 43758.5453) - 0.5;
-  uv.x += strip * 0.006 * PAINTED;
   float rough = 1.0 - puddle;
   // grain of the road: broken up along the smear, never a perfect glass
   float grain = fract(sin(dot(floor(p.xz * 17.0), vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
