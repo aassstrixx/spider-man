@@ -152,7 +152,8 @@ const drop = await page.evaluate(() => {
 check('letting go of Shift keeps hold, Space jumps off', drop.mode === 'air', JSON.stringify(drop));
 
 // one turn for each flight: after a release, after a launch, and never a string of them
-const TRICK_NAMES = 'twist|screw|spin|star|scissor|butterfly|grab|lotus|scorpion|flare|windmill|flip|pike|double|swan|webster|arabian|cannonball|backflip|layout|jackknife|gainer|full_out|eagle|kickout|rodeo|pir_\\w+|axel_[lr]|straddle|stag_[lr]|coil_[lr]|split_flip|knee_grab|heron|reach_flip|hurdle_twist|corkscrew_[lr]|wallflip|wallspin|snap_\\w+|line_(spin|flip|scissor|fan|whirl|overhead|cork|stag|pretzel|heron|knees)';
+// (the game's own list of its tricks, so that new ones are counted too)
+const TRICK_NAMES = await page.evaluate(async () => Object.values((await import('/src/character/tricks.ts')).TRICKS).flat().join('|'));
 const flights = await page.evaluate((names) => {
   const g = window.__game, T = window.T, p = g.player, TRICK = new RegExp(`^(${names})$`);
   // open air down an avenue: room ahead, towers to both sides to hang from
