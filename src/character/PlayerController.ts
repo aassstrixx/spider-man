@@ -986,7 +986,10 @@ export class PlayerController {
   private autoTrick() {
     if (!this.trickDue || this.mode !== 'air' || this.action || this.airTime < 0.25 || this.clearance() < 3.5) return;
     const vy = this.vel.y, flat = Math.hypot(this.vel.x, this.vel.z);
-    const headfirst = this.diving || this.input.held('dive') || vy < -17;
+    // (one more that would still be turning when the fall gets fast is a diver's,
+    // arms swept back, where there is the height for a dive at all)
+    const late = this.encore && vy - GRAVITY * 0.7 < -17 && this.clearance(0.8) > 20;
+    const headfirst = this.diving || this.input.held('dive') || vy < -17 || late;
     const list: readonly string[] = headfirst ? TRICKS.dive
       : Math.abs(this.turning) > 0.7 ? (this.turning > 0 ? TRICKS.left : TRICKS.right)
         : vy > 8 ? TRICKS.rising : vy < -22 ? TRICKS.falling : flat > 28 ? TRICKS.racing

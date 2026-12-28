@@ -980,7 +980,7 @@ export function buildClips(): AnimationClip[] {
   const ringShape = AIR({ spine: [-0.42, 0, 0], chest: [-0.45, 0, 0], neck: [-0.2, 0, 0], head: [-0.4, 0, 0], aL: [0.55, 0.83, -0.06], fL: [0.2, 0.9, -0.39], aR: [0.55, 0.83, -0.06], fR: [0.2, 0.9, -0.39], tL: [0.1, -0.34, 0.94], sL: [0, -0.9, 0.44], tR: [0.12, -0.55, -0.83], sR: [0, 0.82, -0.57], pL: 1.15, pR: 1.15, gL: 0.05, gR: 0.05, oL: 1, oR: 1 });
   air('ring_leap', 1.1, ringShape, swing(1, 0.2, 0.15));
   // flat and near upside down, the legs wheeling wide
-  const wheel: Pose = { ...starShape, spine: [0.1, 0, 0], tL: [0.82, -0.3, 0.49], sL: [0.6, -0.5, -0.62], tR: [0.72, -0.56, -0.41], sR: [0.6, -0.1, -0.79], aL: [0.75, 0.66, 0.1], fL: [0.5, 0.86, 0.1], aR: [0.95, -0.2, 0.24], fR: [0.7, -0.4, 0.59] };
+  const wheel: Pose = { ...starShape, spine: [0.1, 0, 0], tL: [0.68, -0.48, 0.55], sL: [0.55, -0.6, -0.58], tR: [0.6, -0.72, -0.35], sR: [0.5, -0.4, -0.77], aL: [0.75, 0.66, 0.1], fL: [0.5, 0.86, 0.1], aR: [0.95, -0.2, 0.24], fR: [0.7, -0.4, 0.59] };
   trick('airflare', 1.2, [[0, out], [0.28, wheel], [0.52, { ...wheel, tL: wheel.tR, sL: wheel.sR, tR: wheel.tL, sR: wheel.sL }], [0.74, wheel], [1, out]],
     (a, t) => ({ hips: [2.1 * sin(Math.PI * t) ** 1.5, TAU * 2 * a, 0.4 * sin(TAU * t)] }), { stiffness: 1.7 });
   // laid on his back on the air, knees drawn, hands behind his head
