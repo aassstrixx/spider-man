@@ -1,10 +1,13 @@
 export type Quality = 'low' | 'medium' | 'high';
 export type Comic = 'off' | 'light' | 'full';
+export type HeroMotion = 'film' | 'smooth';
 
 export interface SettingsData {
   quality: Quality;
   /** the style of the picture: 'full' the drawn page, 'light' comic and realism, 'off' realism */
   comic: Comic;
+  /** how the hero moves: 'film' drawn like a cartoon figure, 'smooth' on every frame */
+  motion: HeroMotion;
   /** which defaults these settings were saved under */
   rev: number;
   sensitivity: number;
@@ -22,7 +25,7 @@ export const DEFAULT_BINDINGS: Record<string, string> = {
 
 const KEY = 'broken-dimension.settings.v1';
 const DEFAULTS: SettingsData = {
-  quality: 'medium', comic: 'light', rev: 2, sensitivity: 1, invertY: false, music: 0.5, sfx: 0.8,
+  quality: 'medium', comic: 'light', motion: 'film', rev: 2, sensitivity: 1, invertY: false, music: 0.5, sfx: 0.8,
   bindings: { ...DEFAULT_BINDINGS },
 };
 

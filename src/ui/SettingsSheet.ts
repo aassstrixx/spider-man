@@ -1,7 +1,7 @@
 // The settings page, the same one in the main menu and in the pause menu. All of
 // its sections are on one scrolling sheet; the tabs jump between them.
 import type { Input } from '../core/Input';
-import type { Settings, Quality, Comic } from '../core/Settings';
+import type { Settings, Quality, Comic, HeroMotion } from '../core/Settings';
 import { DEFAULT_BINDINGS } from '../core/Settings';
 import { sky, TIME_NAMES, WEATHER_NAMES } from '../world/sky';
 import { isFullscreen, onFullscreen, setFullscreen } from '../desktop/bridge';
@@ -119,6 +119,7 @@ export class SettingsSheet {
     const set = this.settings, d = set.data;
     this.choice<Quality>(s, 'Качество графики', d.quality, [['low', 'Низкое'], ['medium', 'Среднее'], ['high', 'Высокое']], (v) => set.set('quality', v));
     this.choice<Comic>(s, 'Стиль картинки', d.comic, [['full', 'Комикс'], ['light', 'Комикс + реализм'], ['off', 'Реализм']], (v) => set.set('comic', v));
+    this.choice<HeroMotion>(s, 'Анимация героя', d.motion, [['film', 'Как в мультфильме'], ['smooth', 'Плавная']], (v) => set.set('motion', v));
     const full = this.choice<'0' | '1'>(s, 'Полный экран', '0', [['0', 'Нет'], ['1', 'Да']], (v) => setFullscreen(v === '1'));
     watchFull = (on) => full.set(on ? '1' : '0');
     if (!watching) { watching = true; onFullscreen((on) => watchFull?.(on)); }

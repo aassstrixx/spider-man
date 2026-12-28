@@ -128,7 +128,7 @@ function haloMaterial(uniforms: Record<string, { value: unknown }>): MeshBasicMa
         vSide = haloDir.x;
         float near = 0.022 * projectionMatrix[1][1] * uView.y * 0.5 / max(gl_Position.w, 0.1);
         float inkPx = min(uView.y * 0.0021, near);
-        float edgePx = min(uView.y * 0.0014, near * 0.65);
+        float edgePx = min(uView.y * 0.0022, near * 1.0);
         gl_Position.xy += haloDir * (inkPx + edgePx) * uInk * 2.0 / uView * gl_Position.w;
         if (uInk <= 0.0) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
       #endif`);
@@ -155,7 +155,7 @@ function fringeMaterial(uniforms: Record<string, { value: unknown }>, color: str
         outDir /= max(length(outDir), 1e-4);
         // (thinner with distance, or the colours would swallow the black figure)
         float scale = min(1.0, 2.0 * projectionMatrix[1][1] / max(gl_Position.w, 0.1)) * uView.y / 1080.0;
-        vec2 shift = outDir * 1.5 + vec2(uSide * 1.9, uSide * 0.55);
+        vec2 shift = outDir * 2.3 + vec2(uSide * 3.0, uSide * 0.9);
         // it lies behind the figure, never across him
         vec4 deeper = projectionMatrix * (mvPosition - vec4(0.0, 0.0, 0.3, 0.0));
         gl_Position.z = deeper.z / deeper.w * gl_Position.w;

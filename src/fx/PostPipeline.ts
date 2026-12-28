@@ -94,7 +94,7 @@ export class PostPipeline {
           float line = 0.0, outer = 0.0; vec3 tint = vec3(0.0);
           // (two reaches, the nearer one stronger: a soft edge, not a step)
           for (int k = 0; k < 2; k++) {
-            float r = k == 0 ? 1.0 : 2.4, weight = k == 0 ? 1.0 : 0.55;
+            float r = k == 0 ? 1.3 : 3.2, weight = k == 0 ? 1.0 : 0.85;
             vec4 s = vec4(nearness(uv - vec2(px.x * r, 0.0)), nearness(uv + vec2(px.x * r, 0.0)),
                           nearness(uv - vec2(0.0, px.y * r)), nearness(uv + vec2(0.0, px.y * r)));
             // a flat surface seen at any angle cancels out here: only a step is left
@@ -110,16 +110,17 @@ export class PostPipeline {
               if (nearness(uv + dir * (r + 4.0)) < mix(here, near, 0.55)) continue;
               float dist = away_(near);
               if (abs(dist - uHero.z) < 1.8 && length((uv - uHero.xy) * vec2(uRes.x / uRes.y, 1.0)) < uHeroR) continue;
-              outer = out_ * (1.0 - smoothstep(110.0, 420.0, dist));
-              tint = axis == 0 ? (high > low ? vec3(0.92, 0.16, 0.45) : vec3(0.16, 0.7, 0.85))
-                : (high > low ? vec3(0.16, 0.7, 0.85) : vec3(0.72, 0.82, 1.0));
+              outer = out_ * (1.0 - smoothstep(170.0, 560.0, dist));
+              // (the hero's own colours: rose-red down one side, cyan down the other, pale on top)
+              tint = axis == 0 ? (high > low ? vec3(1.0, 0.08, 0.36) : vec3(0.05, 0.78, 0.95))
+                : (high > low ? vec3(0.05, 0.78, 0.95) : vec3(0.8, 0.9, 1.0));
             }
           }
-          float nearHere = 1.0 - smoothstep(60.0, 260.0, away_(here));
+          float nearHere = 1.0 - smoothstep(90.0, 360.0, away_(here));
           if (abs(away_(here) - uHero.z) < 1.8 && length((uv - uHero.xy) * vec2(uRes.x / uRes.y, 1.0)) < uHeroR) nearHere = 0.0;
-          p = mix(p, vec3(0.06, 0.035, 0.09), line * nearHere * 0.5 * uEdge);
-          // (dimmer on a dark picture, or the night would fill with neon)
-          return mix(p, tint * (0.55 + 0.5 * smoothstep(0.05, 0.6, luma(p))), outer * 0.6 * uEdge);
+          p = mix(p, vec3(0.04, 0.02, 0.07), line * nearHere * 0.85 * uEdge);
+          // (a little dimmer on a dark picture)
+          return mix(p, tint * (0.82 + 0.22 * smoothstep(0.05, 0.6, luma(p))), outer * 0.95 * uEdge);
         }
         void main(){
           vec2 uv = vUv;
