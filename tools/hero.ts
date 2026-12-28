@@ -112,10 +112,10 @@ export const handPrims = (s: number): Prim[] => [forearmTube(s), ...palmPrims(s)
 // parted from its neighbours by shallow grooves.
 const TORSO: [number, number, number, number, number, number][] = [
   // y, half width, front, back, centre z, squareness
-  [0.855, 0.045, 0.034, 0.044, -0.012, 2], [0.885, 0.108, 0.06, 0.07, -0.012, 2.2], [0.93, 0.138, 0.075, 0.08, -0.012, 2.3],
-  [0.99, 0.134, 0.081, 0.077, -0.008, 2.3], [1.05, 0.132, 0.081, 0.069, -0.002, 2.35], [1.11, 0.13, 0.081, 0.067, 0.002, 2.4],
-  [1.18, 0.139, 0.086, 0.074, 0.002, 2.45], [1.25, 0.149, 0.092, 0.086, -0.005, 2.5], [1.31, 0.162, 0.096, 0.094, -0.01, 2.55],
-  [1.37, 0.167, 0.093, 0.093, -0.015, 2.5], [1.42, 0.158, 0.083, 0.084, -0.019, 2.25], [1.455, 0.122, 0.064, 0.072, -0.02, 2],
+  [0.855, 0.045, 0.034, 0.044, -0.012, 2], [0.885, 0.1, 0.06, 0.07, -0.012, 2.2], [0.93, 0.124, 0.075, 0.08, -0.012, 2.2],
+  [0.99, 0.116, 0.078, 0.074, -0.008, 2.15], [1.05, 0.112, 0.078, 0.064, -0.002, 2.15], [1.11, 0.114, 0.078, 0.062, 0.002, 2.2],
+  [1.18, 0.128, 0.084, 0.072, 0.002, 2.25], [1.25, 0.155, 0.092, 0.086, -0.005, 2.3], [1.31, 0.168, 0.096, 0.094, -0.01, 2.35],
+  [1.37, 0.168, 0.093, 0.093, -0.015, 2.4], [1.42, 0.158, 0.083, 0.084, -0.019, 2.25], [1.455, 0.122, 0.064, 0.072, -0.02, 2],
   [1.49, 0.066, 0.05, 0.056, -0.018, 2], [1.51, 0.04, 0.037, 0.043, -0.014, 2],
 ];
 
@@ -129,14 +129,14 @@ function torsoPrims(): Prim[] {
       // the front of the shoulder; the chest itself is flat, the wall of the trunk with nothing on it
       cone('chest', [0.06 * s, 1.385, 0.048], [0.168 * s, 1.377, 0.008], 0.024, 0.022, 0.02),
       // the back of the V: from under the arm down into the waist
-      cone('chest', [0.128 * s, 1.325, -0.048], [0.062 * s, 1.11, -0.046], 0.04, 0.018, 0.028),
-      cone('chest', [0.148 * s, 1.35, -0.028], [0.098 * s, 1.2, -0.02], 0.026, 0.012, 0.022),
+      cone('chest', [0.128 * s, 1.325, -0.048], [0.05 * s, 1.11, -0.046], 0.04, 0.018, 0.028),
+      cone('chest', [0.148 * s, 1.35, -0.028], [0.09 * s, 1.17, -0.02], 0.028, 0.012, 0.03),
       ellipsoid('chest', [0.074 * s, 1.345, -0.079], [0.046, 0.07, 0.022], 0.026), // shoulder blade
       cone('spine', [0.032 * s, 1.0, -0.056], [0.036 * s, 1.27, -0.079], 0.02, 0.023, 0.024), // the columns beside the spine
       // obliques, over the hip bone
-      ellipsoid('spine', [0.098 * s, 1.052, 0.012], [0.032, 0.05, 0.042], 0.022),
+      ellipsoid('spine', [0.074 * s, 1.052, 0.012], [0.03, 0.05, 0.042], 0.022),
       // seat
-      ellipsoid('hips', [0.059 * s, 0.918, -0.046], [0.068, 0.08, 0.056], 0.022),
+      ellipsoid('hips', [0.055 * s, 0.918, -0.046], [0.066, 0.08, 0.056], 0.022),
       // the fold under the seat, shallow: the suit runs unbroken from hip into thigh
       carve(cone('hips', [0.02 * s, 0.852, -0.108], [0.075 * s, 0.862, -0.102], 0.006, 0.004, 0.022)),
     );
@@ -202,12 +202,12 @@ function legPrims(s: number): Prim[] {
   ] as [number, number, number, number, number, number, number][]).map(([z, w, t, b, o, y, n]) => [z, w, t, b, o * s, y, n]);
   return [
     limb(`thigh${S}`, hip, knee, s, fuller([
-      [-0.085, 0.014, 0.026, 0.03, -0.012, 0, 2], [-0.03, 0.041, 0.057, 0.062, -0.01, 0, 2], [0.03, 0.062, 0.076, 0.077, -0.017, -0.002, 2], [0.1, 0.0615, 0.076, 0.072, -0.016, 0, 2.05],
-      [0.19, 0.0545, 0.069, 0.061, -0.012, 0.003, 2], [0.28, 0.0455, 0.054, 0.048, -0.005, 0.004, 2], [0.35, 0.042, 0.047, 0.043, -0.002, 0.002, 2],
+      [-0.085, 0.014, 0.026, 0.03, -0.012, 0, 2], [-0.03, 0.039, 0.057, 0.062, -0.013, 0, 2], [0.03, 0.056, 0.076, 0.077, -0.02, -0.002, 2], [0.1, 0.056, 0.076, 0.072, -0.02, 0, 2.05],
+      [0.19, 0.0525, 0.069, 0.061, -0.015, 0.003, 2], [0.28, 0.0455, 0.054, 0.048, -0.005, 0.004, 2], [0.35, 0.042, 0.047, 0.043, -0.002, 0.002, 2],
       [0.41, 0.0445, 0.046, 0.042, 0, 0.002, 2.25], [0.435, 0.04, 0.04, 0.038, 0, 0, 2],
     ], 1.08), 0.022),
     cone(`thigh${S}`, th(0.04, 0.008, 0.038), th(0.3, 0.004, 0.033), 0.033, 0.021, 0.022), // front of the thigh
-    cone(`thigh${S}`, th(0.08, 0.016, 0.01), th(0.33, 0.022, 0.006), 0.028, 0.016, 0.022), // outer sweep
+    cone(`thigh${S}`, th(0.08, 0.008, 0.01), th(0.33, 0.018, 0.006), 0.028, 0.016, 0.022), // outer sweep
     ellipsoid(`thigh${S}`, th(0.33, -0.02, 0.022), [0.025, 0.046, 0.026], 0.016), // the drop-shaped muscle above the knee
     cone(`thigh${S}`, th(0.06, -0.01, -0.042), th(0.33, -0.022, -0.026), 0.032, 0.018, 0.022), // hamstrings
     cone(`thigh${S}`, th(0.08, 0.012, -0.042), th(0.33, 0.02, -0.024), 0.028, 0.016, 0.022),
@@ -232,8 +232,60 @@ function legPrims(s: number): Prim[] {
   ];
 }
 
+/** how near a point is to where an upper arm runs into the trunk, 0..1 */
+const shoulderJoin = (x: number, y: number, z: number) => smoothstep(1, 0.35, Math.hypot((Math.abs(x) - 0.125) / 0.09, (y - 1.37) / 0.14, z / 0.16));
+
+/** the one line the shoulders make, seen from the front: |x|, the height of the top there */
+const YOKE: [number, number][] = [[0.07, 1.56], [0.1, 1.514], [0.14, 1.489], [0.18, 1.474], [0.205, 1.461], [0.225, 1.446], [0.245, 1.421], [0.26, 1.39], [0.272, 1.35]];
+function yokeTop(ax: number) {
+  let i = 1;
+  while (i < YOKE.length - 1 && ax > YOKE[i][0]) i++;
+  const [[x0, y0], [x1, y1]] = [YOKE[i - 1], YOKE[i]];
+  return { y: y0 + ((ax - x0) / (x1 - x0)) * (y1 - y0), slope: (y1 - y0) / (x1 - x0) };
+}
+
+/**
+ * The top of the shoulders, from the neck out and over into the arm, drawn as one
+ * rounded line: the hollow before the cap is filled, and whatever stands above the
+ * line is taken off.
+ */
+function yoke(d: number, x: number, y: number, z: number, fill: Prim) {
+  const ax = Math.abs(x);
+  if (ax > 0.3 || y < 1.3) return d;
+  const join = (a: number, b: number, k: number) => Math.min(a, b) - Math.max(k - Math.abs(a - b), 0) ** 2 / (4 * k);
+  d = join(d, fill.dist(ax, y, z), 0.03);
+  const top = yokeTop(Math.max(0.07, ax));
+  // (rounded front to back too: the line is the ridge of the shoulder; it eases
+  // away towards the neck and down the arm, so that neither gets an edge)
+  const free = 0.05 * (1 - smoothstep(0.08, 0.15, ax)) + 0.07 * smoothstep(1.425, 1.375, y);
+  const above = (y - (top.y - 4 * (z + 0.018) ** 2)) / Math.hypot(1, Math.min(2, Math.abs(top.slope))) - free;
+  return -join(-d, -above, 0.022);
+}
+
+/**
+ * The trunk and the two arms as one skin. Over the shoulders they run into each
+ * other broadly, with no step or edge, as the hips run into the thighs; lower
+ * down they stay apart, so that an arm does not web to the side.
+ */
+function trunkAndArms(): Prim {
+  const trunk = [...torsoPrims(), ...neckPrims()], arms = SIDES.map((s) => armPrims(s));
+  const all = [...trunk, ...arms.flat()];
+  const fill = cone('chest', [0.07, 1.466, -0.022], [0.202, 1.424, -0.014], 0.036, 0.04);
+  return {
+    bone: 'chest', k: 1e-4,
+    min: [0, 1, 2].map((i) => Math.min(...all.map((q) => q.min[i]))) as Vec3,
+    max: [0, 1, 2].map((i) => Math.max(...all.map((q) => q.max[i]))) as Vec3,
+    dist(x, y, z) {
+      const a = fieldDist(trunk, x, y, z), b = fieldDist(arms[x >= 0 ? 0 : 1], x, y, z);
+      const k = 0.012 + 0.055 * shoulderJoin(x, y, z);
+      const h = Math.max(k - Math.abs(a - b), 0) / k;
+      return yoke(Math.min(a, b) - h * h * k * 0.25, x, y, z, fill);
+    },
+  };
+}
+
 export function bodyField(): Prim[] {
-  return [...torsoPrims(), ...neckPrims(), ...armPrims(1), ...armPrims(-1), ...legPrims(1), ...legPrims(-1)];
+  return [trunkAndArms(), ...legPrims(1), ...legPrims(-1)];
 }
 
 // ---------------------------------------------------------------- skin weights
@@ -263,7 +315,9 @@ export function bodyWeights(p: Vec3): Map<string, number> {
   if (ax > 0.085 && y < 1.53 && y > 0.6) {
     const u = dot(sub(p, sho), unit(sub(elb, sho)));
     const dArm = Math.min(0.5, fieldDist(groups.arm[i], x, y, z)), dTorso = Math.min(0.5, fieldDist(groups.torso, x, y, z));
-    const a = dArm > 0.035 ? 0 : 1 / (1 + Math.exp((dArm - dTorso) / 0.01));
+    // (the hand-over is broad where the two run into each other, so the skin there
+    // stretches evenly when the arm goes up instead of creasing)
+    const a = dArm > 0.035 ? 0 : 1 / (1 + Math.exp((dArm - dTorso) / (0.01 + shoulderJoin(x, y, z) * (0.008 + 0.014 * smoothstep(0.02, -0.04, z)))));
     const t = smoothstep(0.09, 0.15, u);
     const alpha = smoothstep(-0.05, 0.09, u) * (smoothstep(0, 0.7, a) * (1 - t) + smoothstep(0.2, 0.8, a) * t);
     if (alpha > 0) {
@@ -411,8 +465,82 @@ export const wristAlong = (p: Vec3, s: number) => dot(sub(p, flip(HAND_FRAME.wri
 /** height of the suit's neckline; lower at the throat than at the nape */
 export const collarY = (p: Vec3) => 1.53 - 0.2 * p[2];
 
+/**
+ * Let the skin over a part settle like stretched cloth (and puff it back out, so
+ * that it keeps its size), and light it by its own shape there: no edge is left
+ * where one rounded mass runs into the next.
+ */
+function settle(s: Surface, weight: (p: Vec3) => number, rounds: number) {
+  const near: Set<number>[] = s.verts.map(() => new Set());
+  for (let i = 0; i < s.tris.length; i += 3) {
+    for (let k = 0; k < 3; k++) {
+      const a = s.tris[i + k], b = s.tris[i + ((k + 1) % 3)];
+      near[a].add(b);
+      near[b].add(a);
+    }
+  }
+  const w = s.verts.map((v) => weight(v.p));
+  for (let r = 0; r < rounds * 2; r++) {
+    const step = r % 2 ? -0.63 : 0.6;
+    const to = s.verts.map((v, i): Vec3 => {
+      if (w[i] <= 0 || !near[i].size) return v.p;
+      let mean: Vec3 = [0, 0, 0];
+      for (const j of near[i]) mean = add(mean, s.verts[j].p);
+      return add(v.p, mul(sub(mul(mean, 1 / near[i].size), v.p), step * w[i]));
+    });
+    s.verts.forEach((v, i) => (v.p = to[i]));
+  }
+  const n: Vec3[] = s.verts.map(() => [0, 0, 0]);
+  for (let i = 0; i < s.tris.length; i += 3) {
+    const [a, b, c] = [0, 1, 2].map((k) => s.tris[i + k]);
+    const u = sub(s.verts[b].p, s.verts[a].p), v = sub(s.verts[c].p, s.verts[a].p);
+    let face: Vec3 = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+    // (whichever way the faces are wound, turn each to the field's own side)
+    if (dot(face, s.verts[a].n) + dot(face, s.verts[b].n) + dot(face, s.verts[c].n) < 0) face = mul(face, -1);
+    for (const q of [a, b, c]) n[q] = add(n[q], face);
+  }
+  s.verts.forEach((v, i) => {
+    if (w[i] <= 0) return;
+    v.n = unit(add(mul(v.n, 1 - w[i]), mul(unit(n[i]), w[i])));
+  });
+}
+
+/** hand the bones over more gradually across the skin of a part, so that it stretches and does not crease */
+function easeSkin(s: Surface, weight: (p: Vec3) => number, rounds: number) {
+  const near: Set<number>[] = s.verts.map(() => new Set());
+  for (let i = 0; i < s.tris.length; i += 3) {
+    for (let k = 0; k < 3; k++) {
+      const a = s.tris[i + k], b = s.tris[i + ((k + 1) % 3)];
+      near[a].add(b);
+      near[b].add(a);
+    }
+  }
+  const w = s.verts.map((v) => weight(v.p));
+  let skins = s.verts.map((v) => new Map(v.bones.map((b, k) => [b, v.weights[k]] as const).filter((e) => e[1] > 0)));
+  for (let r = 0; r < rounds; r++) {
+    skins = skins.map((own, i) => {
+      if (w[i] <= 0 || !near[i].size) return own;
+      const mix = 0.6 * w[i];
+      const out = new Map<number, number>();
+      for (const [b, v] of own) out.set(b, v * (1 - mix));
+      for (const j of near[i]) for (const [b, v] of skins[j]) out.set(b, (out.get(b) ?? 0) + (mix * v) / near[i].size);
+      return out;
+    });
+  }
+  s.verts.forEach((v, i) => {
+    if (w[i] <= 0) return;
+    const top = [...skins[i]].sort((a, b) => b[1] - a[1]).slice(0, 4);
+    const sum = top.reduce((q, e) => q + e[1], 0) || 1;
+    v.bones = [0, 1, 2, 3].map((k) => top[k]?.[0] ?? 0);
+    v.weights = [0, 1, 2, 3].map((k) => (top[k]?.[1] ?? 0) / sum);
+  });
+}
+
 export function suitSurfaces(): { body: Surface; hands: Surface[] } {
   const body = sculpt(bodyField(), { voxel: 0.0042, target: 32000, maxEdge: bendEdge(0.013, 0.024, 0.09) });
+  // the shoulders, one rounded piece from neck to arm
+  settle(body, ([x, y, z]) => smoothstep(1, 0.6, Math.hypot((Math.abs(x) - 0.165) / 0.125, (y - 1.41) / 0.125, z / 0.13)), 30);
+  easeSkin(body, ([x, y, z]) => smoothstep(1, 0.5, Math.hypot((Math.abs(x) - 0.19) / 0.09, (y - 1.36) / 0.12, z / 0.13)), 24);
   // hands are cut off above the wrist and re-meshed much finer
   const nearHand = (p: Vec3) => Math.abs(p[0]) > 0.34 && p[1] < 1.05 && p[1] > 0.6;
   keep(body, (p) => (nearHand(p) ? -0.0245 - wristAlong(p, Math.sign(p[0])) : 1));
