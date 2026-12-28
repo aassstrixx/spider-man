@@ -137,16 +137,11 @@ function torsoPrims(): Prim[] {
       ellipsoid('spine', [0.098 * s, 1.052, 0.012], [0.032, 0.05, 0.042], 0.022),
       // seat
       ellipsoid('hips', [0.059 * s, 0.918, -0.046], [0.068, 0.08, 0.056], 0.022),
-      // three soft pairs of the stomach wall
-      ellipsoid('spine', [0.029 * s, 1.19, 0.071], [0.027, 0.023, 0.016], 0.012),
-      ellipsoid('spine', [0.029 * s, 1.142, 0.068], [0.027, 0.023, 0.015], 0.012),
-      ellipsoid('spine', [0.028 * s, 1.093, 0.067], [0.026, 0.024, 0.014], 0.012),
       // the fold under the seat, shallow: the suit runs unbroken from hip into thigh
       carve(cone('hips', [0.02 * s, 0.852, -0.108], [0.075 * s, 0.862, -0.102], 0.006, 0.004, 0.022)),
     );
   }
   out.push(
-    carve(cone('spine', [0, 1.235, 0.098], [0, 1.085, 0.088], 0.005, 0.004, 0.012)), // midline of the stomach
     carve(cone('spine', [0, 1.02, -0.082], [0, 1.25, -0.103], 0.008, 0.008, 0.022)), // the spine's furrow
     carve(cone('chest', [0, 1.25, -0.108], [0, 1.4, -0.11], 0.007, 0.006, 0.02)),
     carve(ellipsoid('hips', [0, 0.9, -0.108], [0.01, 0.07, 0.03], 0.014)),
