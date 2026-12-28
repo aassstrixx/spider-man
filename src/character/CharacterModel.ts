@@ -1,11 +1,12 @@
 import {
-  AnimationClip, AnimationMixer, Bone, Color, Euler, Group, LoopOnce, LoopRepeat, Matrix4, Mesh,
+  AnimationClip, AnimationMixer, BackSide, Bone, Color, Euler, Group, LoopOnce, LoopRepeat, Matrix4, Mesh,
   MeshBasicMaterial, MeshToonMaterial, Object3D, Quaternion, SkinnedMesh, Vector2, Vector3, Vector4,
   type AnimationAction, type WebGLRenderer,
 } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { toonGradient } from '../fx/toon';
+import { GLSL_SKY, skyUniform } from '../world/sky';
 import { heroAfter, heroPhoto, PHOTO_SURFACES } from '../render/heroPhoto';
 import heroUrl from '../assets/models/hero.glb?url';
 import echoUrl from '../assets/models/echo.glb?url';
@@ -66,7 +67,10 @@ type Surface = 'glow' | 'woven' | 'latex' | 'skin' | 'eye' | 'hair' | 'mark';
  * outline weight and `dots` the halftone in the shadows (0 turns either off,
  * e.g. if a screen-wide pass draws its own).
  */
-export const comic = { ink: { value: 1 }, dots: { value: 1 }, film: { value: 1 } };
+export const comic = { ink: { value: 1 }, dots: { value: 1 }, film: { value: 1 }, twos: { value: 1 } };
+
+/** the hero is drawn like a cartoon figure: a new pose twelve times a second */
+export const HOLD = 1 / 12;
 
 /** how rain-soaked the figures look, 0..1 (the weather may drive it) */
 export const soak = { value: 1 };
@@ -74,6 +78,95 @@ export const soak = { value: 1 };
 const view = { value: new Vector2(1280, 720) };
 const viewport = new Vector4();
 const measure = (renderer: WebGLRenderer) => { renderer.getCurrentViewport(viewport); view.value.set(viewport.z, viewport.w); };
+
+/** ink line: the back faces pushed out by a constant number of pixels */
+function inkMaterial(uniforms: Record<string, { value: unknown }>, weight: number): MeshBasicMaterial {
+  const mat = new MeshBasicMaterial({ color: '#0c0618', side: BackSide });
+  mat.onBeforeCompile = (s) => {
+    Object.assign(s.uniforms, uniforms, { uView: view, uInk: comic.ink, uFilm: comic.film, uWeight: { value: weight } });
+    s.vertexShader = 'uniform vec2 uView; uniform float uInk; uniform float uWeight; uniform float uFilm; uniform float uTime;\n' + s.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
+      #ifdef USE_SKINNING
+        // (three flips the normal for back faces; flip it back)
+        vec2 inkDir = -transformedNormal.xy;
+        inkDir /= max(length(inkDir), 1e-4);
+        // about 2.3 px at 1080p, thinning only when the figure is far away
+        float inkPx = min(uView.y * 0.0021, 0.022 * projectionMatrix[1][1] * uView.y * 0.5 / max(gl_Position.w, 0.1)) * uWeight * uInk;
+        // a pen line: swelling and thinning along the contour, redrawn twelve times a second
+        float pen = sin(position.x * 31.0 + position.y * 17.0 + floor(uTime * 12.0) * 2.4) * sin(position.y * 23.0 - position.z * 29.0 + floor(uTime * 12.0) * 1.7);
+        inkPx *= 1.0 + uFilm * (0.15 + 1.1 * pen);
+        gl_Position.xy += inkDir * max(inkPx, 0.0) * 2.0 / uView * gl_Position.w;
+        if (uInk <= 0.0) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+      #endif`);
+    s.fragmentShader = 'uniform float uCamo; uniform vec3 uRim;\n' + s.fragmentShader.replace('#include <opaque_fragment>', `
+      outgoingLight = mix(outgoingLight, uRim * 0.6, uCamo);
+      diffuseColor.a *= 1.0 - uCamo * 0.8;
+      #include <opaque_fragment>`);
+  };
+  mat.customProgramCacheKey = () => 'char-ink';
+  return mat;
+}
+
+/**
+ * A pale edge just outside the pen line, so that the black figure stands off dark
+ * streets and lit walls alike. Warm by day, a cool moonlit white after dark; it
+ * grows a little as he gets smaller on screen.
+ */
+function haloMaterial(uniforms: Record<string, { value: unknown }>): MeshBasicMaterial {
+  const mat = new MeshBasicMaterial({ color: '#ffffff', side: BackSide, polygonOffset: true, polygonOffsetFactor: 4, polygonOffsetUnits: 16 });
+  mat.onBeforeCompile = (s) => {
+    Object.assign(s.uniforms, uniforms, { uView: view, uInk: comic.ink, uSky: skyUniform });
+    s.vertexShader = 'uniform vec2 uView; uniform float uInk;\n' + s.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
+      #ifdef USE_SKINNING
+        vec2 haloDir = -transformedNormal.xy;
+        haloDir /= max(length(haloDir), 1e-4);
+        float near = 0.022 * projectionMatrix[1][1] * uView.y * 0.5 / max(gl_Position.w, 0.1);
+        float inkPx = min(uView.y * 0.0021, near);
+        float edgePx = min(uView.y * 0.0024, near * 1.2) * mix(0.8, 1.2, smoothstep(5.0, 14.0, gl_Position.w));
+        gl_Position.xy += haloDir * (inkPx + edgePx) * uInk * 2.0 / uView * gl_Position.w;
+        if (uInk <= 0.0) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+      #endif`);
+    s.fragmentShader = GLSL_SKY + 'uniform float uCamo;\n' + s.fragmentShader.replace('#include <opaque_fragment>', `
+      if (uCamo > 0.3) discard;
+      outgoingLight = mix(vec3(0.92, 0.84, 0.72), vec3(0.42, 0.66, 1.0), NIGHT);
+      #include <opaque_fragment>`);
+  };
+  mat.customProgramCacheKey = () => 'char-halo';
+  return mat;
+}
+
+/**
+ * Misregistered colour behind the contour, one shade to each side, which drags
+ * out into jagged streaks behind a fast figure, the strokes redrawn with him.
+ */
+function fringeMaterial(uniforms: Record<string, { value: unknown }>, color: string, side: 1 | -1): MeshBasicMaterial {
+  const mat = new MeshBasicMaterial({ color, side: BackSide, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 8 });
+  mat.onBeforeCompile = (s) => {
+    Object.assign(s.uniforms, uniforms, { uView: view, uFilm: comic.film, uSide: { value: side } });
+    s.vertexShader = 'uniform vec2 uView; uniform float uFilm; uniform float uSide; uniform float uTime; uniform vec3 uSmear;\n' + s.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
+      #ifdef USE_SKINNING
+        vec2 outDir = -transformedNormal.xy;
+        outDir /= max(length(outDir), 1e-4);
+        // (thinner with distance, or the colours would swallow the black figure)
+        float scale = min(1.0, 2.0 * projectionMatrix[1][1] / max(gl_Position.w, 0.1)) * uView.y / 1080.0;
+        vec2 shift = outDir * 2.6 + vec2(uSide * 3.4, uSide * 1.0);
+        // smear: what trails the motion is pulled back in uneven strokes
+        vec3 way = (viewMatrix * vec4(uSmear, 0.0)).xyz;
+        float behind = max(0.0, -dot(-transformedNormal, way));
+        float stroke = step(0.45, fract(sin(dot(floor(position * vec3(22.0, 14.0, 22.0)), vec3(12.99, 78.23, 37.72)) + floor(uTime * 12.0)) * 43758.5));
+        shift -= way.xy * behind * stroke * (19.0 + uSide * 4.0);
+        // the strokes lie behind the figure, never across him
+        vec4 deeper = projectionMatrix * (mvPosition - vec4(0.0, 0.0, 0.3 + 0.6 * step(0.05, behind * stroke), 0.0));
+        gl_Position.z = deeper.z / deeper.w * gl_Position.w;
+        gl_Position.xy += shift * scale * uFilm * 2.0 / uView * gl_Position.w;
+        if (uFilm <= 0.0) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+      #endif`);
+    s.fragmentShader = 'uniform float uCamo;\n' + s.fragmentShader.replace('#include <opaque_fragment>', `
+      if (uCamo > 0.3) discard;
+      #include <opaque_fragment>`);
+  };
+  mat.customProgramCacheKey = () => 'char-fringe';
+  return mat;
+}
 
 /**
  * The hero is painted like an animation cel: three stepped tones with a brushed
@@ -210,6 +303,24 @@ const SHADING: Record<Exclude<Surface, 'glow'>, string> = {
       base = mix(base, vec3(0.15, 0.003, 0.009), cut.y);
     }
     ${GLOSS}
+    // drawn styles: the light on the latex in flat steps with a brushed edge, the
+    // gleams cut out hard as an inker leaves them, printed dots down the shade
+    if (uFilm > 0.0) {
+      vec3 key = normalize(sunDir * 0.95 + vec3(0.3, 0.45, 0.75) * 0.42);
+      float brush = paintNoise(vRest * 46.0) * 0.65 + paintNoise(vRest * 120.0) * 0.35 - 0.5;
+      float facing = dot(n, key) + brush * 0.2;
+      float halfLit = smoothstep(-0.16, -0.1, facing), lit = smoothstep(0.4, 0.45, facing);
+      vec3 cel = base * (sunCol * (0.1 * halfLit + 0.24 * lit) + sky * 0.34 + (sunCol + skyCol) * 0.03) * mix(vec3(0.6, 0.46, 0.95), vec3(1.0), halfLit);
+      cel += sunCol * 0.1 * smoothstep(0.11, 0.14, D * F * G * ndl);
+      cel += (skyCol + sunCol * 0.2) * 0.07 * smoothstep(0.6, 0.66, 1.0 - nv + brush * 0.08) * (0.4 + 0.6 * halfLit);
+      float pitch = max(4.0, uView.y * 0.0056);
+      vec2 cell = mat2(0.7071, 0.7071, -0.7071, 0.7071) * gl_FragCoord.xy / pitch;
+      float turned = 1.0 - smoothstep(-0.75, -0.08, dot(n, key));
+      float radius = 0.1 + 0.27 * turned;
+      float speck = (1.0 - smoothstep(radius - 0.09, radius + 0.09, length(fract(cell) - 0.5))) * smoothstep(0.0, 0.25, turned) * uDots;
+      cel = mix(cel, cel * 0.45 + vec3(0.02, 0.008, 0.05), speck);
+      painted = mix(painted, cel, 0.7 * uFilm);
+    }
     // far from the camera the rim widens and brightens, or he would sink into dark walls
     float far = smoothstep(5.0, 14.0, length(vViewPosition));
     // (the style can switch this edge of light off, see render/look.ts)
@@ -262,7 +373,12 @@ export class Character {
   /** the share each clip has in the pose now, what it is heading for, and how fast (per second) */
   private weights = new Map<AnimationAction, { now: number; to: number; rate: number }>();
   private materials: (MeshToonMaterial | MeshBasicMaterial)[] = [];
-  readonly uniforms = { uRim: { value: new Color('#5fd0ff') }, uCamo: { value: 0 }, uTime: { value: 0 }, uFlash: { value: 0 } };
+  readonly uniforms = { uRim: { value: new Color('#5fd0ff') }, uCamo: { value: 0 }, uTime: { value: 0 }, uFlash: { value: 0 }, uSmear: { value: new Vector3() } };
+  /** every bone, the pose last drawn and the live one put by while the drawing shows (10 numbers a bone) */
+  private skeleton: Bone[] = [];
+  private drawn = new Float32Array(0);
+  private live = new Float32Array(0);
+  private covered = false;
   /** each aimed arm as it was last posed */
   private aimed = { L: { upper: new Quaternion(), fore: new Quaternion(), at: -1 }, R: { upper: new Quaternion(), fore: new Quaternion(), at: -1 } };
   /** the line is in the left hand: clips drawn for the right are played mirrored */
@@ -278,6 +394,9 @@ export class Character {
       if ((o as Bone).isBone) this.bones.set(o.name, o as Bone);
       if ((o as SkinnedMesh).isSkinnedMesh) meshes.push(o as SkinnedMesh);
     });
+    model.traverse((o) => { if ((o as Bone).isBone) this.skeleton.push(o as Bone); });
+    this.drawn = new Float32Array(this.skeleton.length * 10);
+    this.live = new Float32Array(this.skeleton.length * 10);
     for (const mesh of meshes) {
       const surface = this.surfaceOf(mesh.name);
       const glow = surface === 'glow';
@@ -309,6 +428,24 @@ export class Character {
       mesh.castShadow = !glow;
       mesh.frustumCulled = false;
       mesh.onBeforeRender = measure;
+      // the hero's pen line, pale edge and colours out of register; none round his
+      // lenses or emblem, and a fine line only on skin and hair so faces don't clot
+      if (this.kind !== 'hero' || glow || surface === 'eye' || surface === 'mark') continue;
+      const layers = [
+        ['ink', inkMaterial(this.uniforms, surface === 'hair' ? 0.45 : surface === 'skin' ? 0.7 : 1)],
+        ['halo', haloMaterial(this.uniforms)],
+        ['fringe', fringeMaterial(this.uniforms, '#d02c6c', -1)],
+        ['fringe', fringeMaterial(this.uniforms, '#22a6c0', 1)],
+      ] as const;
+      for (const [name, material] of layers) {
+        const layer = new SkinnedMesh(mesh.geometry, material);
+        layer.name = name;
+        layer.bind(mesh.skeleton, mesh.bindMatrix);
+        layer.frustumCulled = false;
+        layer.onBeforeRender = measure;
+        mesh.add(layer); // a child, so it hides together with a swapped mask
+        this.materials.push(material);
+      }
     }
     this.mixer = new AnimationMixer(model);
     for (const c of t.clips) this.actions.set(c.name, this.mixer.clipAction(c));
@@ -484,7 +621,40 @@ export class Character {
     }
   }
 
+  private read(into: Float32Array) {
+    let i = 0;
+    for (const b of this.skeleton) {
+      b.quaternion.toArray(into, i);
+      b.position.toArray(into, i + 4);
+      b.scale.toArray(into, i + 7);
+      i += 10;
+    }
+  }
+
+  private write(from: Float32Array) {
+    let i = 0;
+    for (const b of this.skeleton) {
+      b.quaternion.fromArray(from, i);
+      b.position.fromArray(from, i + 4);
+      b.scale.fromArray(from, i + 7);
+      i += 10;
+    }
+  }
+
+  /**
+   * Drawn on twos. Call after everything has posed the body: with `fresh` this
+   * pose becomes the new drawing, without it the last drawing is shown again
+   * and the live pose is put by until the next update.
+   */
+  show(fresh: boolean) {
+    if (fresh) { this.read(this.drawn); return; }
+    this.read(this.live);
+    this.write(this.drawn);
+    this.covered = true;
+  }
+
   update(dt: number) {
+    if (this.covered) { this.write(this.live); this.covered = false; }
     this.uniforms.uTime.value += dt;
     // the mixer only writes bones whose value changed, so hand them back first
     for (const [bone, q] of this.bent) bone.quaternion.copy(q);

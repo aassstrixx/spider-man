@@ -10,7 +10,7 @@ import { crouches, findPerch, pathAt, perchNear, plan, type Path, type Spot } fr
 import { isTrick, STYLE_NAMES, styleGroup, trickGroup, TRICKS, Variety } from './tricks';
 import { StuntTag } from '../fx/StuntTag';
 import { GAITS, gaitSpeed } from './gait';
-import type { Character } from './CharacterModel';
+import { comic, HOLD, type Character } from './CharacterModel';
 import type { Grapple, Snag } from '../traversal/Grapple';
 import { playEdge } from '../world/layout';
 import { onLand } from '../world/city/data';
@@ -62,6 +62,9 @@ const SAME_SPOT = 1.1;
 /** shapes that show off with the second hand free */
 const ONE_HANDED = new Set(['line_star', 'line_flag', 'line_dangle', 'line_sit', 'line_invert_split', 'line_surf']);
 const ramp = (v: number, from: number, to: number) => clamp((v - from) / (to - from), 0, 1);
+
+/** the blows: drawn on twos like the tricks, on the ground too */
+const STRIKES = new Set(['punch1', 'punch2', 'kick', 'uppercut', 'airkick', 'burst', 'finisher', 'dodge', 'wallbounce']);
 
 export class PlayerController {
   readonly pos = new Vector3();
@@ -217,6 +220,8 @@ export class PlayerController {
   /** close to the boundary of the city and heading for it (or right beside it) */
   nearEdge = false;
   private swingAge = 0;
+  /** the pose last drawn: when, what of, and how the figure was turned and set then */
+  private drawing = { clock: 0, mode: '', action: null as object | null, anchor: null as object | null, turn: new Quaternion(), offset: new Vector3() };
   /** how long since the hook button was last down: while on the hook nothing takes him onto a wall */
   private sinceHook = 9;
   /** this flight has been on a line: until he lands, only steering into a wall takes hold of it */
@@ -2297,6 +2302,10 @@ export class PlayerController {
       }
     } else if (this.action) this.clipNow = this.action.name;
     this.lastSpeed = this.mode === 'ground' ? hs : this.mode === 'air' ? 5 : 0;
+    // speed lines drag behind the fastest flight and the hardest turns of the body
+    const pace = this.speed;
+    const smear = this.mode === 'ground' ? 0 : Math.max(clamp((pace - 30) / 28, 0, 1), this.action && isTrick(this.action.name) ? 0.45 : 0);
+    m.uniforms.uSmear.value.copy(this.vel).multiplyScalar(pace > 1 ? smear / pace : 0);
     this.orient(dt);
     m.update(dt);
 
@@ -2306,6 +2315,35 @@ export class PlayerController {
     this.keepOut(dt);
     // and the bends follow whatever the limbs have just been asked to do
     m.joints();
+    this.twos(dt);
+  }
+
+  /**
+   * In the comic styles his pose is drawn twelve times a second in all of flight,
+   * and in tricks and strikes wherever they happen. Only the drawing is held: where
+   * he is, the camera and the line run on every frame, and the line is tied to the
+   * fist as it is drawn. A new move, mode or line is drawn at once.
+   */
+  private twos(dt: number) {
+    const m = this.model, root = m.root;
+    const flying = this.mode === 'air' || this.mode === 'swing' || this.mode === 'zip' || this.mode === 'glide';
+    const name = this.action?.name;
+    const held = comic.twos.value > 0 && (flying || (!!name && (isTrick(name) || STRIKES.has(name))));
+    const fresh = !held || this.mode !== this.drawing.mode || this.action !== this.drawing.action || this.anchor !== this.drawing.anchor
+      || (this.drawing.clock += dt) >= HOLD - 1e-4;
+    if (fresh) {
+      this.drawing.clock = this.drawing.clock >= HOLD - 1e-4 ? (this.drawing.clock - HOLD) % HOLD : 0;
+      this.drawing.mode = this.mode;
+      this.drawing.action = this.action;
+      this.drawing.anchor = this.anchor;
+      this.drawing.turn.copy(root.quaternion);
+      this.drawing.offset.copy(root.position).sub(this.pos);
+    } else {
+      root.quaternion.copy(this.drawing.turn);
+      root.position.copy(this.pos).add(this.drawing.offset);
+    }
+    m.show(fresh);
+    root.updateMatrixWorld(true);
   }
 
   /**

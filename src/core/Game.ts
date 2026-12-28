@@ -175,10 +175,13 @@ export class Game {
     publishLook();
     const { ink, halftone, cel, offset } = look;
     this.post.uniforms.uComic.value = Math.max(ink, halftone, cel, offset);
-    // the figures carry no outline of their own; skin and hair keep the printed dots
-    comic.ink.value = 0;
-    comic.dots.value = halftone * 0.6;
-    comic.film.value = offset;
+    // the hero is the drawn figure of a cartoon in every style but plain realism:
+    // pen line, colours out of register, dots, and a new pose twelve times a second
+    const drawn = this.settings.data.comic === 'off' ? 0 : 1;
+    comic.ink.value = drawn * 0.62;
+    comic.dots.value = drawn * 0.6;
+    comic.film.value = drawn;
+    comic.twos.value = drawn;
   }
 
   private quality: Quality | null = null;
