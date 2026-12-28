@@ -59,7 +59,9 @@ ShaderChunk.fog_fragment = /* glsl */`
       gl_FragColor.rgb = mix(gl_FragColor.rgb, air, layered * (1.0 - mix(0.55, 0.8, NIGHT) * carried));
       // and after dark the depth of the streets holds a cool white-cyan light
       float canyon = exp(-up / 20.0) * smoothstep(40.0, 380.0, dist) * smoothstep(0.55, 0.9, NIGHT) * mix(0.25, 1.0, CYANWIN);
-      gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.16, 0.42, 0.62), canyon * 0.26 * (1.0 - carried));
+      // (seen steeply from above it thins, or the streets turn into flat pale bands)
+      canyon *= 1.0 - 0.6 * smoothstep(0.25, 0.7, -ray.y);
+      gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.16, 0.42, 0.62), canyon * 0.24 * (1.0 - carried));
       if (FOGGY > 0.01) {
         float murk = (1.0 - exp(-max(dist - 14.0, 0.0) * 0.0085)) * FOGGY * mix(1.0, 0.45, smoothstep(40.0, 260.0, up));
         gl_FragColor.rgb = mix(gl_FragColor.rgb, uSky[18] + haze * 0.25, murk);

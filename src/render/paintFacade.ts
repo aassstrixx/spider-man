@@ -74,7 +74,7 @@ float paintDashes(vec2 g, float size, float key, float habit, vec2 aa, out float
 }
 
 void paintFacade(inout vec3 col, inout vec3 glow, vec3 N, float u, float h, float wy, float width, float seed, float face,
-    vec2 g, float cols, float first, float floorTall, vec3 lampCol, float fine, float glass, vec4 win) {
+    vec2 g, float cols, float first, float floorTall, vec3 lampCol, float fine, float glass, vec4 win, float awake) {
   if (PAINTED <= 0.0) return;
   const vec3 LUMA = vec3(0.299, 0.587, 0.114);
   float dist = distance(cameraPosition, vWorld);
@@ -85,6 +85,18 @@ void paintFacade(inout vec3 col, inout vec3 glow, vec3 N, float u, float h, floa
   // how much of this spot is glass, steady at any distance
   float pane = mix((win.y - win.x) * (win.w - win.z), glass, fine);
   float roofLine = vSize.y - h;
+  // marks of light that never get under a few pixels: two sizes of them, one fading into the other
+  vec2 aa = fwidth(g);
+  float px = max(aa.x, aa.y);                          // windows under one pixel
+  float habit = h21(vec2(seed, 43.0));
+  float t = 0.0, m0 = 0.0, m1 = 0.0, tintA = 0.0, tintB = 0.0, within = 0.0;
+  if (nightK > 0.0 || duskK > 0.0) {                    // (the day has no use for them)
+    float level = log2(max(px * 4.5, 1.0)), a = exp2(floor(level)), key = seed * 31.0 + face * 0.37;
+    t = fract(level);
+    m0 = paintDashes(g, a, key, habit, aa, tintA);
+    m1 = paintDashes(g, a * 2.0, key, habit, aa, tintB);
+    within = step(0.0, g.x) * step(g.x, cols) * step(0.0, g.y) * step(first + (floor(g.y) + 1.0) * floorTall, vSize.y + 0.05);
+  }
 
   // every block its own hue, the materials showing through it
   if (dayK > 0.0) {
@@ -123,14 +135,13 @@ void paintFacade(inout vec3 col, inout vec3 glow, vec3 N, float u, float h, floa
     col = mix(col, flat_, gone * 0.82);
     glow *= 1.0 - gone * 0.85;
     glow += flat_ * 0.12 * gone;
+    // (the far shapes keep a drawing: pale strokes where windows catch the sky)
+    glow += vec3(0.5, 0.3, 0.3) * mix(m0, m1, t) * within * gone;
   }
 
   if (nightK > 0.0) {
     vec3 tone = paintNightTone(seed);
-    vec2 aa = fwidth(g);
-    float px = max(aa.x, aa.y);                          // windows under one pixel
     float away = smoothstep(0.1, 0.3, px);
-    float habit = h21(vec2(seed, 43.0));
     // near: the lit windows of a house share a habit, so that no two walls read alike
     vec2 id = floor(g), f = fract(g);
     float keep = 1.0;
@@ -143,21 +154,16 @@ void paintFacade(inout vec3 col, inout vec3 glow, vec3 N, float u, float h, floa
     vec3 ambient = tone * (0.028 + 0.1 * l) * (1.0 - 0.35 * pane) * (0.8 + 0.2 * struck);
     glow = mix(glow, glow * mix(1.0, keep, glass), nightK * (1.0 - away));
     if (away > 0.0) {
-      float within = step(0.0, g.x) * step(g.x, cols) * step(0.0, g.y) * step(first + (floor(g.y) + 1.0) * floorTall, vSize.y + 0.05);
-      float level = log2(max(px * 4.5, 1.0));
-      float a = exp2(floor(level)), t = fract(level);
-      float key = seed * 31.0 + face * 0.37, tintA, tintB;
-      float m0 = paintDashes(g, a, key, habit, aa, tintA);
-      float m1 = paintDashes(g, a * 2.0, key, habit, aa, tintB);
       vec3 c0 = tintA > 0.94 ? paintAccent(fract(tintA * 53.0)) : lampCol;
       vec3 c1 = tintB > 0.94 ? paintAccent(fract(tintB * 53.0)) : lampCol;
       vec3 marks = mix(c0 * m0, c1 * m1, t) * within;
       // (before the dead of night the far windows burn orange across the water)
       float across = smoothstep(350.0, 900.0, dist) * (1.0 - CYANWIN);
       marks = mix(marks, dot(marks, LUMA) * vec3(3.2, 1.45, 0.34), across);
-      // (in the dead of night the very far marks give way to a faint even light)
-      float gone = smoothstep(900.0, 1700.0, dist) * CYANWIN;
-      marks = mix(marks, lampCol * 0.06 * within, gone) * mix(1.5, 0.95, CYANWIN);
+      // (in the dead of night the very far marks give way in part to a faint even light)
+      float gone = smoothstep(1300.0, 2800.0, dist) * CYANWIN * 0.75;
+      // (and fewer of them burn as the city goes to bed)
+      marks = mix(marks, lampCol * 0.06 * within, gone) * mix(1.6, 1.2, CYANWIN) * clamp(0.4 + 0.6 * awake, 0.5, 1.3);
       glow = mix(glow, marks, away * nightK);
     }
     glow += ambient * nightK;
@@ -183,13 +189,18 @@ void paintFacade(inout vec3 col, inout vec3 glow, vec3 N, float u, float h, floa
   if (wet > 0.0) {
     bool red = N.x + N.z * 1.03 > 0.0;
     vec3 side = red ? vec3(0.85, 0.06, 0.34) : vec3(0.03, 0.5, 0.8);
-    float low = 0.35 + 0.65 * exp(-max(wy - 4.0, 0.0) / 38.0);
-    float patch_ = 0.6 + 0.6 * smoothstep(0.35, 0.6, vnoise(vec2(u * 0.11 + seed * 9.0, h * 0.07)));
-    vec3 lean = red ? vec3(1.45, 0.62, 0.9) : vec3(0.55, 1.12, 1.35);
-    col *= mix(vec3(1.0), lean, wet * 0.85 * (1.0 - pane));
+    float low = 0.22 + 0.78 * exp(-max(wy - 4.0, 0.0) / 30.0);
+    // (the colour lies in patches and in runs of water down the stone, and not every house
+    // takes as much of it: an even coat would turn a wall into one flat slab)
+    float patch_ = 0.25 + 1.1 * smoothstep(0.3, 0.68, vnoise(vec2(u * 0.11 + seed * 9.0, h * 0.07)));
+    float runs = smoothstep(0.5, 0.72, vnoise(vec2(u * 0.9 + seed * 23.0, h * 0.045))) * (1.0 - smoothstep(0.35, 0.8, fwidth(u)));
+    float share = 0.45 + 0.55 * h21(vec2(seed, 53.0));
+    vec3 lean = red ? vec3(1.3, 0.72, 0.95) : vec3(0.65, 1.08, 1.25);
+    col *= mix(vec3(1.0), lean, wet * 0.75 * share * (1.0 - pane));
     // (what the glass shows leans the same way, and so does the street that mirrors it)
-    glow *= mix(vec3(1.0), lean, wet * 0.75 * low * pane);
-    glow += side * ((col * 1.7 + 0.008) * (1.0 - pane) + 0.05 * pane) * low * patch_ * wet;
+    glow *= mix(vec3(1.0), lean, wet * 0.6 * low * pane);
+    // the glass itself stays a dark cool hole in the wall, so that the windows read
+    glow += (side * (col * 1.3 + 0.005) * (patch_ + 0.9 * runs) * share * (1.0 - pane) + vec3(0.002, 0.008, 0.022) * pane) * low * wet;
   }
 
   // a broken light stroke along the top of some blocks and down one corner, close enough to read
@@ -214,7 +225,8 @@ void paintRoof(inout vec3 roof, float edge, float seed) {
   vec3 tone = mix(vec3(0.35, 0.75, 1.6), paintNightTone(seed) * 3.2, 0.6 * night);
   roof = mix(roof, tone * l * 0.55, cool * 0.8);
   vec4 day = paintDayTone(seed);
-  roof = mix(roof, day.rgb * (0.2 + l), day.a * 0.25 * (1.0 - cool) * PAINTED);
+  roof = mix(roof, day.rgb * (0.2 + l), day.a * 0.18 * (1.0 - cool) * PAINTED);
+  roof *= 1.0 + 0.3 * (1.0 - cool) * PAINTED;          // (bright under the day's sun)
   float near = 1.0 - smoothstep(120.0, 260.0, distance(cameraPosition, vWorld));
   float stroke = (1.0 - smoothstep(0.08, 0.08 + fwidth(edge) * 1.3, abs(edge - 0.35))) * step(h21(vec2(seed, 73.0)), 0.5) * near;
   roof = mix(roof, mix(vec3(0.5, 0.36, 0.28), vec3(0.05, 0.24, 0.44), cool), stroke * 0.7 * PAINTED);

@@ -114,7 +114,8 @@ export class PostPipeline {
             vec4 at = uInvViewProj * vec4(uv * 2.0 - 1.0, deep_ * 2.0 - 1.0, 1.0);
             at.xyz /= at.w;
             float street = (1.0 - smoothstep(0.5, 2.2, at.y)) * (1.0 - smoothstep(30.0, 170.0, length(at.xyz - uEye)));
-            col *= mix(vec3(1.0), vec3(0.42, 0.5, 0.74), street * uStreetShade);
+            // (held back, not blacked out: whoever stands there still reads)
+            col *= mix(vec3(1.0), vec3(0.66, 0.73, 0.9), street * uStreetShade);
           }
           col += texture2D(tBloom, uv).rgb * uBloom;
           if (rimM > 0.01) {

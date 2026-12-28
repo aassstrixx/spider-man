@@ -135,7 +135,7 @@ const paintedDawn: Look = {
 };
 const paintedDay: Look = {
   top: '#3a7cc4', mid: '#86b8dc', low: '#f8e6cc', after: '#fff2d8', haze: '#f0dfce', horizon: '#fff0d8', wash: 1,
-  sun: '#ffd694', sunI: 3.3, fill: '#2c7c9c', fillI: 0.95, hemiSky: '#74b4c8', hemiGround: '#5c3a4c', hemiI: 1.75,
+  sun: '#ffdcaa', sunI: 3.3, fill: '#5492b4', fillI: 0.9, hemiSky: '#a6c2da', hemiGround: '#765866', hemiI: 2.35,
   night: 0, dir: 1, disc: '#fff8e4', cloud: '#b8c8dc', cloudLit: '#fff8ea', grey: '#9aa4b4', murk: '#d8d0c8',
   shade: [0.8, 1.0, 1.14], light: [1.12, 1.0, 0.87], sat: 1.34, bloom: 0.34,
 };
@@ -318,7 +318,7 @@ export const sky = {
     // and a wet night turns the streets' air magenta under a pale cyan distance
     const wetNight = painted ? fall * night_ : 0;
     if (wetNight > 0) DISTRICT_AIR.forEach((_, k) => {
-      for (const [slot, c, much] of [[k, '#74175c', 0.75], [4 + k, '#62c4e4', 0.7]] as const) {
+      for (const [slot, c, much] of [[k, '#5c2064', 0.6], [4 + k, '#58b4e0', 0.6]] as const) {
         const now = new Color().fromArray(skyData, slot * 3).lerp(new Color(c), much * wetNight);
         put(slot, now);
       }
@@ -363,7 +363,7 @@ export const sky = {
     if (wetNight > 0) {
       light.sun.lerp(new Color('#3ac8ff'), 0.7 * wetNight);
       light.sunI += 0.4 * wetNight;
-      light.fill.lerp(new Color('#f0246a'), 0.8 * wetNight);
+      light.fill.lerp(new Color('#e0307c'), 0.62 * wetNight);
       light.fillI += 0.35 * wetNight;
       light.hemiSky.lerp(new Color('#6c34a0'), 0.55 * wetNight);
       light.hemiGround.lerp(new Color('#6e1850'), 0.6 * wetNight);

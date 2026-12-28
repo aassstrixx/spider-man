@@ -21,6 +21,7 @@ repository. The city, signs and figures are the game's own.
 | **Dusk** | dark cool blocks near at hand, the far skyline flat shapes of pink paint under a painted pink sky |
 | **Day** | teal shade and dark feet of houses near at hand against a warm washed distance; broad upright reflections down the glass; a broken light stroke on some near edges |
 | **Distance** | flat layers, each paler than the one before |
+| **The hours of the night** | the city's own habits still hold (see `nyc-night-lighting.md`): offices and homes go dark by the hour, and the lit crowns and floodlights are laid on after the paint, so that they carry far off too |
 
 ## What was taken out, and why
 
@@ -31,6 +32,16 @@ hatching on surfaces, pen lines, strips dragged across glass reflections, motion
 blur. Windows that would be smaller than about three pixels melt into their mean
 (`paintCalm`) or, at night, join into larger marks (`paintDashes`), so that a far
 wall neither beats against the screen nor boils when the camera moves.
+
+In the rain the two colours lie in patches and in runs of water down the stone,
+not evenly, and the glass stays dark and cool, so that no wall turns into one flat
+slab of magenta.
+
+Far off, two frames of one view drawn from points a few centimetres apart differ
+about half as much by day, and about two fifths as much by night, as in the
+default style before this change: there is less for a moving camera to set
+boiling. Measured on stills from the software renderer, not in motion on a
+graphics card.
 
 ## Techniques studied
 

@@ -203,8 +203,8 @@ const POINTS_VERTEX = `
     // (far off many lamps share a pixel: each gives less, or they burn into a slab;
     // and the furthest towns sink into the haze)
     air *= 1.0 - 0.72 * smoothstep(4500.0, 12000.0, dist);
-    // (the animated style keeps its own quiet blue night: the lamps are turned down)
-    vColor = col * show * night * air * twinkle * clamp(1300.0 / dist, 0.3, 1.1) * (1.0 - 0.55 * PAINTED);
+    // (the painted picture keeps a quieter blue night: the lamps are a little turned down)
+    vColor = col * show * night * air * twinkle * clamp(1300.0 / dist, 0.3, 1.1) * (1.0 - 0.2 * PAINTED);
     vec4 mv = viewMatrix * vec4(p, 1.0);
     gl_Position = projectionMatrix * mv;
     // (never cut off by the far plane: the lights run to the horizon)
@@ -239,7 +239,7 @@ const STREAK_VERTEX = `
     vec3 w = vec3(aAt.x + to.x * position.y * len + side.x * position.x * wide, ${(WATER_Y + 0.14).toFixed(2)}, aAt.z + to.y * position.y * len + side.y * position.x * wide);
     vQ = position.xy; vLen = len;
     float air = exp(-dist * 0.00016 * (1.0 + 9.0 * FOGGY + 2.0 * FALL));
-    vColor = aColor * air * smoothstep(0.55, 0.95, NIGHT) * (1.0 - 0.5 * PAINTED);
+    vColor = aColor * air * smoothstep(0.55, 0.95, NIGHT) * (1.0 - 0.25 * PAINTED);
     gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.0);
   }`;
 const STREAK_FRAGMENT = `

@@ -542,15 +542,17 @@ export function facadeMaterial(merged = false): MeshToonMaterial {
           // architectural floodlighting: warm white lamps along the foot of a crown,
           // each throwing its own scallop that fades as it climbs the stone; old
           // stone setbacks are washed the same way. Most go out in the small hours.
+          // (kept apart and added after the painting, or far off the paint would cover them)
           float lightsUp = NIGHT * (1.0 - 0.85 * SMALLHOURS);
+          vec3 arch = vec3(0.0);
           bool stone = style == 1 || style == 12 || style == 13;
           if (floodlit || (stone && vBase > 28.0 && h21(vec2(seed, 79.0)) < 0.4)) {
             float scallop = 0.62 + 0.38 * pow(abs(cos(u * 0.62)), 2.0);
             float reach = 1.2 * exp(-h / 7.0) * scallop + 0.2 * exp(-h / 30.0);
-            glow += vec3(1.0, 0.76, 0.48) * (col * 0.95 + 0.02) * reach * (1.0 - glass * 0.7) * lightsUp;
+            arch += vec3(1.0, 0.76, 0.48) * (col * 0.95 + 0.02) * reach * (1.0 - glass * 0.7) * lightsUp;
           }
           // a whole shaft lit white (the great art deco tower)
-          if ((form & 32) != 0) glow += vec3(1.0, 0.95, 0.88) * (col * 1.15 + 0.06) * (1.0 - 0.45 * glass) * (0.7 + 0.3 * exp(-h / 12.0)) * lightsUp;
+          if ((form & 32) != 0) arch += vec3(1.0, 0.95, 0.88) * (col * 1.15 + 0.06) * (1.0 - 0.45 * glass) * (0.7 + 0.3 * exp(-h / 12.0)) * lightsUp;
           // a few tall towers, and only a few, wear colour under their parapet
           if (!homes && vBase + vSize.y > 90.0 && vSize.y > 12.0 && h21(vec2(seed, 71.0)) < 0.1) {
             float pick = h21(vec2(seed, 73.0));
@@ -559,11 +561,13 @@ export function facadeMaterial(merged = false): MeshToonMaterial {
             float top_ = smoothstep(vSize.y - 8.5, vSize.y - 7.0, h);
             float climb = 1.0 - 0.7 * smoothstep(vSize.y - 7.0, vSize.y, h);
             float fins = mix(0.82, 0.55 + 0.45 * band(fract(u / 2.6), 0.2, 0.8), fine);
-            glow = glow * (1.0 - 0.5 * top_ * lightsUp) + hue * (col * 0.7 + 0.07) * top_ * climb * fins * lightsUp;
+            glow *= 1.0 - 0.5 * top_ * lightsUp;
+            arch += hue * (col * 0.7 + 0.07) * top_ * climb * fins * lightsUp;
           }
           col *= mix(mix(0.7, 0.86, PHOTO), 1.0, clamp(wy / 10.0, 0.0, 1.0));
           col *= 1.0 - 0.16 * smoothstep(vSize.y - 2.6, vSize.y - 0.4, h);
-          paintFacade(col, glow, N, u, h, wy, width, seed, face, g, cols, first, cell.y, lampCol, fine, glass, win);
+          paintFacade(col, glow, N, u, h, wy, width, seed, face, g, cols, first, cell.y, lampCol, fine, glass, win, homes ? HOMES : OFFICES);
+          glow += arch;
           // the street lamps light the lower storeys
           glow += streetColor(dw) * col * 0.42 * exp(-max(wy - 3.0, 0.0) / 9.0) * (1.0 - glass) * NIGHT;
           // at night a wall away from any lamp is all but black, more so far off

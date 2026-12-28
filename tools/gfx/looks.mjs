@@ -52,7 +52,7 @@ for (const shot of plan.shots) {
     const g = window.__game, p = g.player, V = p.pos.constructor;
     p.teleport(new V(...window.__start.toArray()), 0);
     g.camera.snap(p);
-    g.world.prewarm(p.pos);
+    g.world.prewarm(p.pos, g.camera.camera);
     const run = (n, keys) => {
       for (const k of keys) g.input.simulate(k, true);
       for (let i = 0; i < n; i++) g.step(1 / 60);
@@ -76,7 +76,7 @@ for (const shot of plan.shots) {
       const spot = hero?.at ?? window.__start.toArray();
       p.teleport(new V(...spot), hero?.yaw ?? 0);
       const eye = new V(...spot);
-      g.world.prewarm(eye);
+      g.world.prewarm(eye, cam);
       for (let i = 0; i < 90; i++) g.step(1 / 60);
       const chest = p.chest;
       const a = hero?.angle ?? 0.55, d = hero?.dist ?? 2.3;
@@ -90,13 +90,13 @@ for (const shot of plan.shots) {
     }
     const eye = new V(...at);
     window.__focus = view === 'hero' ? p.pos.clone() : eye;
-    g.world.prewarm(eye);
-    for (let i = 0; i < 40; i++) g.world.update(0.05, view === 'hero' ? p.pos : eye);
-    for (let i = 0; i < 40; i++) g.life.update(0.1, eye);
     cam.position.set(...at);
     cam.lookAt(new V(...to));
     cam.fov = fov;
     cam.updateProjectionMatrix();
+    g.world.prewarm(eye, cam);
+    for (let i = 0; i < 40; i++) g.world.update(0.05, view === 'hero' ? p.pos : eye, cam);
+    for (let i = 0; i < 40; i++) g.life.update(0.1, eye, cam);
     g.env.update(view === 'hero' ? p.pos : eye, cam.position);
     g.post.uniforms.uStreak.value = 0;
     g.post.uniforms.uDanger.value = 0;

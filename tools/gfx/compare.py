@@ -1,5 +1,5 @@
 # the picture as it was beside the picture as it is, from two servers
-#   python3 compare.py plan old URL   what was: both of its styles 'light' and 'toon'
+#   python3 compare.py plan old URL   what was: the default style, 'light'
 #   python3 compare.py plan new URL   what is: the one style
 #     each writes $GFX_OUT/compare_<old|new>.json for looks.mjs; add view names to render only those
 #   python3 compare.py sheet          composes $GFX_OUT/compare_sheet.png
@@ -20,7 +20,7 @@ views = [
     ('day', 'avenue', 'day/clear', None, 'День на проспекте'),
     ('fly', 'fly', 'day/clear', None, 'Полёт на паутине'),
 ]
-columns = [('old', 'light', 'было: Комикс + реализм'), ('old', 'toon', 'было: Мультфильм'), ('new', 'light', 'стало: один стиль')]
+columns = [('old', 'light', 'было: Комикс + реализм'), ('new', 'light', 'стало: один стиль')]
 
 if sys.argv[1] == 'plan':
     side, url, only = sys.argv[2], sys.argv[3], sys.argv[4:]
@@ -44,7 +44,7 @@ from PIL import Image, ImageDraw
 from sheet import font, label
 W, H, gap = 640, 360, 6
 rows = [v for v in views if all(os.path.exists(f'{base}/compare/{v[0]}_{s}_{st}.png') for s, st, _ in columns)]
-out = Image.new('RGB', (W * 3 + gap * 2, (H + 44 + gap) * len(rows)), (24, 24, 24))
+out = Image.new('RGB', (W * len(columns) + gap * (len(columns) - 1), (H + 44 + gap) * len(rows)), (24, 24, 24))
 for i, (name, _, _, _, title) in enumerate(rows):
     y = i * (H + 44 + gap)
     ImageDraw.Draw(out).text((12, y + 8), title, fill=(255, 255, 255), font=font(26))

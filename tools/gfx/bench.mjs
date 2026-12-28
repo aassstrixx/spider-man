@@ -113,7 +113,7 @@ async function open(at) {
         for (let i = 0; i < 20; i++) g.sky.advance(0.25);
         p.teleport(new V(...window.__start.toArray()), 0);
         g.camera.snap(p);
-        g.world.prewarm(p.pos);
+        g.world.prewarm(p.pos, g.camera.camera);
         const run = (n, keys) => {
           for (const k of keys) g.input.simulate(k, true);
           for (let i = 0; i < n; i++) g.step(1 / 60);
