@@ -3,10 +3,12 @@
 import type { Grapple } from '../traversal/Grapple';
 import type { Birds } from './birds';
 import type { Harbour } from './boats';
-import { Frustum, Matrix4, Sphere, type PerspectiveCamera, type Scene, type Vector3 } from 'three';
+import { Color, Frustum, InstancedMesh, Matrix4, Quaternion, Sphere, Vector3, type PerspectiveCamera, type Scene } from 'three';
 import { parkHeight } from './city/park';
 import type { City, Spot } from './layout';
 import { Crowd, lookFor, newPose, pose, type Look, type Mood } from './people';
+import { depthFor, partMaterial, used } from './materials';
+import { dog } from './props';
 import { Traffic } from './traffic';
 import { Walkers } from './walkers';
 import { clamp, dist } from '../core/math';
@@ -20,6 +22,8 @@ export interface Soundscape {
 }
 
 const CAPACITY = 420;
+const DOGS = 40;
+const COATS = ['#c8903c', '#f0ead8', '#4a342a', '#1e1a1e', '#a86a3a', '#8a8684'].map((c) => new Color(c));
 
 export class Life {
   private crowd: Crowd;
@@ -46,8 +50,28 @@ export class Life {
   /** and so is the clatter of pigeons getting up */
   birds: Birds | null = null;
 
+  /** dogs out with their people */
+  private dogs: InstancedMesh;
+  private dogAt = { m: new Matrix4(), q: new Quaternion(), at: new Vector3(), one: new Vector3(1, 1, 1), up: new Vector3(0, 1, 0) };
+
   constructor(scene: Scene, private city: City) {
     this.crowd = new Crowd(scene, CAPACITY);
+    this.dogs = new InstancedMesh(dog(false), partMaterial(), DOGS);
+    this.dogs.frustumCulled = false;
+    this.dogs.castShadow = true;
+    this.dogs.setColorAt(0, COATS[0]);
+    this.dogs.customDepthMaterial = depthFor(this.dogs);
+    this.dogs.count = 0;
+    scene.add(this.dogs);
+  }
+
+  private drawDog(x: number, y: number, z: number, yaw: number, coat: number) {
+    const n = this.dogs.count;
+    if (n >= DOGS) return;
+    const { m, q, at, one, up } = this.dogAt;
+    this.dogs.setMatrixAt(n, m.compose(at.set(x, y, z), q.setFromAxisAngle(up, yaw), one));
+    this.dogs.setColorAt(n, COATS[coat % COATS.length]);
+    this.dogs.count = n + 1;
   }
 
   private children = new WeakMap<Look, Look>();
@@ -95,6 +119,7 @@ export class Life {
     this.walkers.update(dt, focus, this.panic);
     this.traffic.walkers = this.walkers.onRoad;
     this.crowd.begin();
+    this.dogs.count = 0;
     for (const w of this.walkers.list) if (this.seen(w.x, 0, w.z)) this.crowd.draw(w.x, 0, w.z, w.yaw, w.look, pose(this.pose, w.mood, w.t, w.up));
     for (let i = 0, many = Math.min(this.near.length, this.count - this.walkers.list.length); i < many; i++) {
       const s = this.near[i];
@@ -122,8 +147,20 @@ export class Life {
         this.pose.headPitch = -clamp(Math.atan2(focus.y - 1.3, Math.max(d, 2)), 0, 0.9);
       }
       this.crowd.draw(x, y, z, yaw, s.size ? this.child(look, s.size) : look, this.pose);
+      if (s.dog) {
+        const coat = Math.abs(Math.round(s.x * 7 + s.z * 3));
+        if (s.walk) {
+          // at heel, a step ahead
+          this.drawDog(x + Math.cos(yaw) * 0.6 + Math.sin(yaw) * 0.5, y + Math.abs(Math.sin(t * 1.3)) * 0.04, z - Math.sin(yaw) * 0.6 + Math.cos(yaw) * 0.5, yaw, coat);
+        } else {
+          // racing round in a ring
+          const a = this.clock * 1.7 + coat, dx = x + Math.sin(a) * 2.6, dz = z + Math.cos(a) * 2.6;
+          this.drawDog(dx, parkHeight(dx, dz) + Math.abs(Math.sin(this.clock * 11 + coat)) * 0.12, dz, a + Math.PI / 2, coat);
+        }
+      }
     }
     this.crowd.end();
+    used(this.dogs);
     this.sound.traffic = Math.max(0, 1 - focus.y / 90);
     this.sound.crowd = Math.min(1, (this.near.length + this.walkers.list.length) / 90) * Math.max(0, 1 - focus.y / 90);
   }

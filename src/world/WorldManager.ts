@@ -28,6 +28,7 @@ import { buildSquare, inSquare } from './city/square';
 import { Detail } from './detail';
 import { Birds } from './birds';
 import { Planes } from './planes';
+import { ParkWorks } from './parkWorks';
 import { Relief } from './relief';
 import { streetModels } from './streetModels';
 import { signal, signalClock } from './traffic';
@@ -136,6 +137,7 @@ export class WorldManager {
   private relief: Relief;
   readonly birds: Birds;
   private planes: Planes;
+  private works: ParkWorks;
   private was = new Vector3();
   private solids: Solids;
   private styles = propStyles();
@@ -215,6 +217,7 @@ export class WorldManager {
     this.relief = new Relief(scene, this.propMat);
     this.birds = new Birds(scene);
     this.planes = new Planes(scene);
+    this.works = new ParkWorks(scene, this.propMat, (p) => this.styles[p.kind]?.geometry);
     this.city = {
       roofs: [], spots: [], screens: [], stops: [], doors: [],
       zones: data.index.parks.filter((p) => p.rings[0]).map((p) => {
@@ -375,7 +378,10 @@ export class WorldManager {
     stone.side = DoubleSide;
     this.scene.add(new Mesh(parkWall().geometry(), stone));
     for (const { vertices, indices } of parkSolids()) this.physics.addTrimesh(vertices, indices);
-    for (const [i, j] of parkSquares()) data.ensure(i, j);
+    for (const [i, j] of parkSquares()) {
+      data.ensure(i, j);
+      this.works.add(parkFill(i, j)!.props);
+    }
   }
 
   private buildBridges() {
@@ -524,6 +530,8 @@ export class WorldManager {
 
   /** a fitting or a tree as a piece to be scattered */
   private piece(p: Prop): Piece | null {
+    // (park works are drawn square by square, see parkWorks.ts)
+    if (p.works) return null;
     const style = this.styles[(p.kind === 'tree' && p.variant ? `tree${p.variant}` : p.kind === 'cafe' && p.variant ? 'cafe1' : p.kind) as PropKind];
     if (!style) return null;
     const leaved = LEAFY.has(p.kind), tree = p.kind === 'tree', simple = this.treeFar.get(style.geometry);
@@ -555,7 +563,7 @@ export class WorldManager {
       lamp: [[0, 0, 0, 0, 6.4, 0, 0.1], [0, 6.6, 0.3, 0, 6.6, 1.5, 0.08]], tree: [[0, 0, 0, 0, 3, 0, 0.2]], antenna: [[0, 0, 0, 0, 16, 0, 0.12]],
     };
     // (a line takes no hold of a bush or a flower)
-    const flat = new Set<PropKind>(['grate', 'bags', 'skylight', ...[...SMALL].filter((k) => !HOLDS.has(k))]);
+    const flat = new Set<PropKind>(['grate', 'bags', 'skylight', 'kite', 'dog', 'dogsit', 'flowerbed', 'chalk', 'parkfence', 'parasol', 'picnictable', 'volleynet', ...[...SMALL].filter((k) => !HOLDS.has(k))]);
     const m = new Matrix4(), q = new Quaternion(), pos = new Vector3(), scale = new Vector3(), up = new Vector3(0, 1, 0);
     const a = new Vector3(), b = new Vector3();
     const enter = (p: Prop) => {
@@ -786,6 +794,7 @@ export class WorldManager {
     // (the crowns fold away just where the trees stand in leaf, so both are settled together)
     if (eye && this.scatter.update(eye, focus, k, LEAF_RANGE * k)) this.leafAt.value.set(focus.x, focus.z, LEAF_RANGE * k);
     if (eye) this.relief.update(eye, k);
+    this.works.update(focus, k);
     this.fleet.begin();
     const reach = (RANGE.car ?? 300) * k;
     for (const n of this.near.values()) {
@@ -927,6 +936,7 @@ export class WorldManager {
   prewarm(focus: Vector3, eye: PerspectiveCamera) {
     this.stream(focus, 99);
     this.solidify(focus, undefined, undefined, undefined, true);
+    this.works.update(focus, this.detailRadius / 260, true);
     this.update(0, focus, eye);
   }
 
