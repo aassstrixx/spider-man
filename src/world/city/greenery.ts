@@ -350,6 +350,23 @@ function parksIn(key: string): number[] {
   return parkIndex.get(key) ?? [];
 }
 
+/**
+ * The lamp posts of all the small parks, those nearest (x, z) first, for the
+ * lights that are seen from far off. A step at a time, handing over each park's
+ * lamps as it is laid out (which also spares doing that in flight).
+ */
+export function* smallParkLamps(x: number, z: number): Generator<Prop[] | void, void> {
+  const near = data.index.parks
+    .map((park, n) => ({ n, d: park.name === 'Central Park' ? -1 : Math.hypot(park.rings[0][0][0] - x, park.rings[0][0][1] - z) }))
+    .filter((p) => p.d >= 0).sort((a, b) => a.d - b.d);
+  for (const { n } of near) {
+    const parts = yield* parkPlan(n);
+    const lamps: Prop[] = [];
+    for (const part of parts.values()) for (const p of part.props) if (p.kind === 'lamp') lamps.push(p);
+    yield lamps;
+  }
+}
+
 /** how far each point of a ring's inside lies from its edge, on a grid: nought outside */
 function inland(ring: P[], x0: number, x1: number, z0: number, z1: number) {
   const step = 1.5, w = Math.ceil((x1 - x0) / step) + 2, h = Math.ceil((z1 - z0) / step) + 2;

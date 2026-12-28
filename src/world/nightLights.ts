@@ -1,7 +1,8 @@
 // The city's lights as they carry over miles: every street lamp, the windows of
 // towers too far off to be drawn, traffic running up the avenues, the lamps of
 // the quays and bridges, their streaks on the water, and the towns across the
-// rivers. Close by, the real lamps, windows and cars take over and these fade out.
+// rivers. Close by, the real windows and cars take over and these fade out; the
+// glow of a lamp post never does, it sits on the post's own head at any distance.
 import {
   AdditiveBlending, BufferAttribute, BufferGeometry, Group, InstancedBufferAttribute, InstancedBufferGeometry,
   Mesh, Points, ShaderMaterial, Vector2, type Vector3, type WebGLRenderer,
@@ -9,12 +10,15 @@ import {
 import { rng } from '../core/math';
 import { CHUNK, Flag, inRing, Kind, onLand, Style, data, type P } from './city/data';
 import { shores, WATER_Y } from './city/ground';
-import { inPark } from './layout';
 import { worldUniforms } from './materials';
+import type { Prop } from './layout';
 import { GLSL_SKY, skyUniform } from './sky';
 
 /** what a light is, and so from how far off it is worth a point */
-const enum What { Lamp, Window, Traffic, Bridge }
+const enum What { Lamp, Window, Traffic, Bridge, Post }
+
+/** room kept for the lamps of the small parks, which are laid out after the start */
+const LATER = 6000;
 
 /** linear colours */
 const SODIUM = [1, 0.36, 0.06], WARM = [1, 0.57, 0.26], LED = [1, 0.8, 0.6], COOL = [0.66, 0.8, 1], OFFICE = [0.8, 0.9, 1];
@@ -30,6 +34,16 @@ class Lights {
     this.color.push(c[0] * power, c[1] * power, c[2] * power);
     this.move.push(dx, 0, dz);
     this.info.push(phase, what, size);
+  }
+  /**
+   * The glow of a lamp post, set at the lamp's head as the post stands (the same
+   * measures as its shape in props.ts). Road lamps take the tint of the pool
+   * the ground shader paints under them.
+   */
+  post(p: Prop, phase: number) {
+    const small = p.sx < 0.9;
+    const c = small ? WARM : hash(Math.floor(p.x / 260), Math.floor(p.z / 260)) > 0.55 ? LED : WARM;
+    this.add(p.x + Math.sin(p.rot) * 1.5 * p.sz, p.y + 6.26 * p.sy, p.z + Math.cos(p.rot) * 1.5 * p.sz, c, What.Post, small ? 1.1 : 1.6, phase, small ? 0.7 : 0.95 + 0.5 * phase);
   }
   geometry(): BufferGeometry {
     const g = new BufferGeometry();
@@ -58,20 +72,28 @@ function along(points: P[], step: number, from: number, at: (x: number, z: numbe
   }
 }
 
+/** the ground shader's hash, so that a lamp and its pool agree */
+function hash(x: number, z: number): number {
+  const f = Math.fround;
+  let a = f(f(x * f(123.34)) % 1), b = f(f(z * f(456.21)) % 1);
+  a = f(a - Math.floor(a)); b = f(b - Math.floor(b));
+  const d = f(f(a * f(a + 45.32)) + f(b * f(b + 45.32)));
+  a = f(a + d); b = f(b + d);
+  const p = f(a * b);
+  return p - Math.floor(p);
+}
+
 function streets(out: Lights) {
   const r = rng(4177);
   for (const chunk of data.chunks) {
     // (the lamps were changed to LED in two batches, warm and whiter)
     const lamp = r() < 0.28 ? LED : WARM;
     for (const s of chunk.streets) {
-      if (s.kind === Kind.Path || s.kind === Kind.Steps) {
-        // the park's own post-top lamps: small dots in the dark
-        along(s.points, 34, 8, (x, z) => { if (inPark(x, z)) out.add(x, 4, z, WARM, What.Lamp, 1.1, r(), 0.55); });
-        continue;
-      }
+      // (walks and city streets have real posts: their lights are set on those)
+      if (s.kind === Kind.Path || s.kind === Kind.Steps) continue;
       const major = s.kind === Kind.Highway || s.kind === Kind.Ramp || s.lanes >= 3;
       const half = s.width / 2 + 0.8, shift = s.shift ?? 0;
-      along(s.points, major ? 17 : 23, 6 + r() * 14, (x, z, tx, tz, n) => {
+      if (s.kind !== Kind.Street) along(s.points, major ? 17 : 23, 6 + r() * 14, (x, z, tx, tz, n) => {
         const v = (n % 2 ? half : -half) + shift;
         out.add(x - tz * v, 8, z + tx * v, major && s.kind === Kind.Highway ? SODIUM : lamp, What.Lamp, major ? 1.8 : 1.35, r(), 0.95 + 0.6 * r());
       });
@@ -173,9 +195,10 @@ function townsAcross(out: Lights) {
 
 const POINTS_VERTEX = `
   attribute vec3 aColor, aMove, aInfo;
-  uniform float uTime, uView, uScale;
+  uniform float uTime, uView, uScale, uOn;
   uniform vec2 uFocus;
   varying vec3 vColor;
+  varying float vCore;
   ${GLSL_SKY}
   void main(){
     float phase = aInfo.x, size = aInfo.z;
@@ -195,6 +218,7 @@ const POINTS_VERTEX = `
       col = dot(aMove.xz, ray.xz) > 0.0 ? vec3(1.0, 0.07, 0.04) : vec3(1.0, 0.9, 0.74);
       show = smoothstep(280.0, 460.0, dist) * step(fract(phase * 7.31), 0.35 + 0.65 * clamp(HOMES, 0.0, 1.0));
     } else if (what == 3) show = smoothstep(90.0, 220.0, dist);
+    else if (what == 4) show = smoothstep(2.0, 9.0, dist);
     else show = smoothstep(170.0, 420.0, dist);
     // light comes through the air better than shapes do
     float air = exp(-dist * 0.00012 * (1.0 + 7.0 * FOGGY + 1.6 * FALL + 1.6 * SNOW));
@@ -204,21 +228,35 @@ const POINTS_VERTEX = `
     // and the furthest towns sink into the haze)
     air *= 1.0 - 0.72 * smoothstep(4500.0, 12000.0, dist);
     // (the animated style keeps its own quiet blue night: the lamps are turned down)
+    // (a lamp post is lit whenever the lamps are, and burns without a flicker)
+    if (what == 4) { night = uOn; twinkle = 1.0; }
     vColor = col * show * night * air * twinkle * clamp(1300.0 / dist, 0.3, 1.1) * (1.0 - 0.55 * PAINTED);
+    float core = clamp(size * 900.0 / dist, 1.45, 4.0), wide = core;
+    if (what == 4) {
+      // a soft halo about the lamp, as wide in the street as the lamp's glare is;
+      // brought a little forward so that the lamp's own hood does not cut it
+      wide = max(core, min(size * 650.0 / dist, 44.0));
+      p -= ray * min(0.7 / dist, 0.3);
+    }
+    vCore = core / wide;
     vec4 mv = viewMatrix * vec4(p, 1.0);
     gl_Position = projectionMatrix * mv;
     // (never cut off by the far plane: the lights run to the horizon)
     gl_Position.z = min(gl_Position.z, gl_Position.w * 0.99998);
-    gl_PointSize = clamp(size * 900.0 / dist, 1.45, 4.0) * uScale;
+    gl_PointSize = wide * uScale;
     if (dot(vColor, vColor) < 0.00002) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
   }`;
 const POINTS_FRAGMENT = `
   varying vec3 vColor;
+  varying float vCore;
   void main(){
     float d = length(gl_PointCoord - 0.5) * 2.0;
-    float a = 1.0 - smoothstep(0.45, 1.0, d);
-    if (a < 0.02) discard;
-    gl_FragColor = vec4(vColor * a * 1.2, a * 0.3);
+    float a = 1.0 - smoothstep(0.45, 1.0, d / vCore);
+    float halo = (1.0 - vCore) * pow(max(1.0 - d, 0.0), 2.0);
+    float alpha = a * 0.3 + halo * 0.25;
+    if (alpha < 0.005) discard;
+    // (added light is colour × alpha: a point alone as before, and a post's halo about it)
+    gl_FragColor = vec4(vColor * (a * a * 0.36 + halo * 0.9) / alpha, alpha);
   }`;
 
 /** a broken streak on the water, drawn from under each light towards whoever looks */
@@ -259,14 +297,19 @@ const STREAK_FRAGMENT = `
 export class NightLights {
   readonly group = new Group();
   private uniforms = {
-    uTime: worldUniforms.uTime, uSky: skyUniform, uView: { value: 3000 }, uScale: { value: 1 }, uFocus: { value: new Vector2() },
+    uTime: worldUniforms.uTime, uSky: skyUniform, uView: { value: 3000 }, uScale: { value: 1 }, uFocus: { value: new Vector2() }, uOn: { value: 0 },
   };
   /** how many lights were placed, for the record */
   readonly count: number;
+  private geometry: BufferGeometry;
+  /** where the next of the later lamps goes */
+  private next: number;
 
-  /** `bridge`: every lamp the bridges hang */
-  constructor(bridge: Vector3[]) {
+  /** `bridge`: every lamp the bridges hang; `posts`: the lamp posts of streets, squares and the great park */
+  constructor(bridge: Vector3[], posts: Prop[]) {
     const lights = new Lights();
+    const phases = rng(2207);
+    for (const p of posts) lights.post(p, phases());
     streets(lights);
     windows(lights);
     const banks = quays(lights);
@@ -274,8 +317,12 @@ export class NightLights {
     const r = rng(1931);
     for (const p of bridge) lights.add(p.x, p.y, p.z, LED, What.Bridge, 2.2, r(), 0.9);
     this.count = lights.info.length / 3;
+    // (dark, and so not drawn, until a lamp is put there)
+    this.next = this.count;
+    for (let i = 0; i < LATER; i++) lights.add(0, 0, 0, WARM, What.Post, 0, 0, 0);
+    this.geometry = lights.geometry();
 
-    const points = new Points(lights.geometry(), new ShaderMaterial({
+    const points = new Points(this.geometry, new ShaderMaterial({
       transparent: true, depthWrite: false, blending: AdditiveBlending, uniforms: this.uniforms,
       vertexShader: POINTS_VERTEX, fragmentShader: POINTS_FRAGMENT,
     }));
@@ -315,9 +362,30 @@ export class NightLights {
     this.group.add(streaks);
   }
 
-  /** `view`: how far the city's buildings are drawn round `focus` */
-  update(focus: Vector3, view: number, night: number) {
-    this.group.visible = night > 0.5;
+  /** lamp posts found after the start */
+  addPosts(posts: Prop[]) {
+    const lights = new Lights();
+    for (const p of posts.slice(0, this.count + LATER - this.next)) lights.post(p, (this.next * 0.618) % 1);
+    const n = lights.info.length / 3;
+    if (!n) return;
+    for (const [name, from] of [['position', lights.at], ['aColor', lights.color], ['aInfo', lights.info]] as const) {
+      const attribute = this.geometry.getAttribute(name) as BufferAttribute;
+      attribute.array.set(from, this.next * 3);
+      attribute.addUpdateRange(this.next * 3, n * 3);
+      attribute.needsUpdate = true;
+    }
+    this.next += n;
+  }
+
+  /**
+   * `view`: how far the city's buildings are drawn round `focus`; `murk`: how
+   * thick the fog or storm is, which brings the lamps on before their hour
+   */
+  update(focus: Vector3, view: number, night: number, murk: number) {
+    const dusk = Math.min(1, Math.max(0, (night - 0.12) / 0.38));
+    const on = Math.max(dusk * dusk * (3 - 2 * dusk), 0.6 * murk);
+    this.uniforms.uOn.value = on;
+    this.group.visible = on > 0.02;
     this.uniforms.uView.value = view;
     this.uniforms.uFocus.value.set(focus.x, focus.z);
   }

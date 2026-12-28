@@ -61,10 +61,11 @@ export function lean(source: BufferGeometry, least = 0.012): BufferGeometry | un
   if (out !== undefined) return out ?? undefined;
   const g = source.index ? source.toNonIndexed() : source;
   const p = g.attributes.position, keep: number[] = [];
-  const a = new Vector3(), b = new Vector3(), c = new Vector3();
+  const a = new Vector3(), b = new Vector3(), c = new Vector3(), glow = g.getAttribute('aGlow') as BufferAttribute | undefined;
   for (let i = 0; i + 2 < p.count; i += 3) {
     a.fromBufferAttribute(p, i); b.fromBufferAttribute(p, i + 1); c.fromBufferAttribute(p, i + 2);
-    if (b.sub(a).cross(c.sub(a)).length() / 2 > least) keep.push(i, i + 1, i + 2);
+    // (what shines is kept, however small: a lamp's lens must not go dark at a distance)
+    if ((glow && glow.getX(i) > 0) || b.sub(a).cross(c.sub(a)).length() / 2 > least) keep.push(i, i + 1, i + 2);
   }
   out = null;
   if (keep.length && keep.length < p.count * 0.8) {

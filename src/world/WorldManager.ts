@@ -15,9 +15,9 @@ import { Harbour } from './boats';
 import { parkFill, parkGround, parkSolids, parkSquares, parkWall, parkWater } from './city/park';
 import { Quads, roofAt, shellGeometry, trim } from './city/buildings';
 import { buildingsNear, CHUNK, chunksNear, data, inRing, onLand, ringArea, type CityChunk } from './city/data';
-import { dressChunk, dressSteps, roofSpot, kerbs } from './city/dress';
+import { dressChunk, dressSteps, streetLamps, roofSpot, kerbs } from './city/dress';
 import { frontage } from './city/frontage';
-import { plantSteps, type Planting } from './city/greenery';
+import { plantSteps, smallParkLamps, type Planting } from './city/greenery';
 import { landSheet, parkSheet, pierWorks, quaySheet, Sheet, streetSheets, surveySheets, WATER_Y } from './city/ground';
 import { landmarks } from './city/landmarks';
 import { cityMap } from './city/map';
@@ -36,6 +36,7 @@ import { propStyles, signPlane } from './props';
 import { NightLights } from './nightLights';
 import { bulbs, lampCones } from './scenery';
 import { buildScreens } from './screens';
+import { sky } from './sky';
 import { bakeSunShade } from './sunShade';
 import { signAtlas, signRect } from './textures';
 import { Fleet, NEAR_CAR, vehicles, type VehicleName } from './vehicleModels';
@@ -177,6 +178,9 @@ export class WorldManager {
 
   readonly harbour: Harbour;
   private nightLights!: NightLights;
+  private bridgeLights: Vector3[] = [];
+  private squareLamps: Prop[] = [];
+  private parkLamps: Generator<Prop[] | void, void> | null = null;
 
   constructor(private scene: Scene, private physics: Physics) {
     this.signMat = new MeshBasicMaterial({ map: signAtlas(), color: new Color(1.08, 1.08, 1.08), side: DoubleSide, alphaTest: 0.35 });
@@ -218,6 +222,7 @@ export class WorldManager {
     this.harbour = new Harbour(scene, this.propMat, this.solidMat, physics, this.grapple);
     this.city.map = cityMap();
     this.standTrees();
+    this.buildNightLights();
     this.waiting = [...data.chunks];
     this.rain = new Rain(scene, physics);
     bakeSunShade(this.city.start.x, this.city.start.z);
@@ -376,8 +381,30 @@ export class WorldManager {
       this.grapple.addMesh(mesh);
     }
     this.scene.add(bulbs(lights, 0.2, '#ffe0b0', 2.8));
-    this.nightLights = new NightLights(lights);
+    this.bridgeLights = lights;
+  }
+
+  /** the city's far lights, with a glow on the head of every lamp post there is or will be */
+  private buildNightLights() {
+    const posts: Prop[] = [...this.squareLamps];
+    for (const chunk of data.chunks) {
+      for (const p of streetLamps(chunk, inSquare)) posts.push(p);
+      for (const p of parkFill(chunk.i, chunk.j)?.props ?? []) if (p.kind === 'lamp') posts.push(p);
+    }
+    this.nightLights = new NightLights(this.bridgeLights, posts);
     this.scene.add(this.nightLights.group);
+    this.parkLamps = smallParkLamps(this.city.start.x, this.city.start.z);
+    // (those about the start at once, the rest a little every frame)
+    this.lightParks(120);
+  }
+
+  private lightParks(budget: number) {
+    const until = performance.now() + budget;
+    while (this.parkLamps && performance.now() < until) {
+      const step = this.parkLamps.next();
+      if (step.done) this.parkLamps = null;
+      else if (step.value) this.nightLights.addPosts(step.value);
+    }
   }
 
   /** lit boards on the walls round the square */
@@ -415,6 +442,7 @@ export class WorldManager {
     this.detail.add(square.props);
     this.hook(square.props);
     this.squareProps = group;
+    this.squareLamps = square.props.filter((p) => p.kind === 'lamp');
     this.city.spots.push(...square.spots);
   }
 
@@ -707,7 +735,8 @@ export class WorldManager {
   private show(focus: Vector3, eye?: PerspectiveCamera) {
     const k = this.detailRadius / 260;
     const view = this.detailRadius < 200 ? VIEW.low : this.detailRadius < 300 ? VIEW.medium : VIEW.high;
-    this.nightLights.update(focus, view, worldUniforms.uNight.value);
+    this.nightLights.update(focus, view, worldUniforms.uNight.value, Math.max(sky.air.fog, sky.air.storm));
+    this.lightParks(0.8);
     for (const t of this.tiles) {
       const d = away(focus.x, focus.z, t.x, t.z, TILE / 2);
       t.shell.visible = d < view;
