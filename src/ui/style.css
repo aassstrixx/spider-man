@@ -294,8 +294,6 @@ kbd {
 
 .prompt { position: absolute; left: 50%; bottom: 24%; transform: translateX(-50%); background: var(--grain), rgba(10, 7, 9, .9); border-bottom: 2px solid var(--red); font-size: .92rem; font-weight: 700; padding: .5rem 1.1rem; white-space: nowrap; }
 .prompt kbd { background: var(--red); border-color: var(--red-hot); margin-right: .5rem; }
-.hints { position: absolute; right: 1.2rem; bottom: 1rem; text-align: right; font-size: .7rem; font-weight: 600; text-shadow: 0 1px 2px #000, 0 0 .3rem #000; }
-.hints p { line-height: 2; }
 .combo { position: absolute; right: 6%; top: 32%; font: 4rem/.85 var(--display); text-align: center; color: var(--paper); transform: skewX(-10deg); text-shadow: .18rem .14rem 0 var(--red), .34rem .3rem .6rem #000; animation: pop .25s var(--ease); }
 .combo small { display: block; font-size: 1.1rem; letter-spacing: .3em; text-transform: uppercase; color: var(--paper); margin-top: .4rem; }
 @keyframes pop { from { scale: 1.4; } }
@@ -335,7 +333,7 @@ kbd {
 .wipe { position: fixed; left: -60vw; top: -10vh; width: 220vw; height: 120vh; z-index: 9; pointer-events: none; background: linear-gradient(90deg, var(--blood), var(--black) 4rem); transform: skewX(-18deg); border-left: 3px solid var(--red-hot); animation: wipe .7s .02s cubic-bezier(.7, 0, .3, 1) forwards; }
 @keyframes wipe { from { translate: 0 0; } to { translate: 130% 0; } }
 
-@media (max-aspect-ratio: 5/4) { .hints, .map-legend { display: none; } }
+@media (max-aspect-ratio: 5/4) { .map-legend { display: none; } }
 @media (prefers-reduced-motion: reduce) {
   #ui *, #ui *::before, #ui *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
   .tip-stack p:first-child { opacity: 1 !important; animation: none !important; }

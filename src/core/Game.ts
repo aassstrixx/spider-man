@@ -117,7 +117,7 @@ export class Game {
       land: (impact) => this.landed(impact),
       zip: () => { this.audio.play('zip'); this.camera.kick(5); },
       trick: () => { this.audio.play('trick'); this.abilities.gain(6); },
-      trickDone: (chain, auto) => { this.abilities.gain(3 + 2 * Math.min(chain, 5)); if (chain > 1 && !auto) this.ui.notify(`Связка трюков ×${chain}`); },
+      trickDone: (chain) => { this.abilities.gain(3 + 2 * Math.min(chain, 5)); },
       splash: (at) => { this.audio.play('splash'); this.fx.burst(at.setY(-2.5), '#bfe6ff', 60, 12, 0.4); this.ui.notify('Вода! Возврат на твёрдую поверхность'); },
       boost: () => { this.audio.play('sling'); this.camera.kick(9); this.camera.impulse(0.12); },
     });
