@@ -4,6 +4,7 @@ import { BufferAttribute, BufferGeometry, Color, InstancedMesh, Mesh, type Mater
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import url from '../assets/models/vehicles.glb?url';
+import { used, whiten } from './materials';
 
 export const VEHICLES = ['sedan', 'taxi', 'suv', 'van', 'truck', 'bus'] as const;
 export type VehicleName = (typeof VEHICLES)[number];
@@ -67,6 +68,8 @@ export async function loadVehicles() {
   vehicles = Object.fromEntries(VEHICLES.map((v) => [v, { near: shape(v), far: shape(`${v}_far`) }])) as typeof vehicles;
 }
 
+type Meshes = { body: InstancedMesh; lit: InstancedMesh; dark: InstancedMesh };
+
 /** how close a car is drawn in full */
 export const NEAR_CAR = 48;
 
@@ -76,6 +79,8 @@ export const NEAR_CAR = 48;
  */
 export class Fleet {
   private meshes = new Map<string, InstancedMesh>();
+  /** the same, by vehicle and distance, so that no name is put together for every car of every frame */
+  private sets = new Map<VehicleName, { near: Meshes; far: Meshes }>();
   private white = new Color('#ffffff');
 
   constructor(scene: Scene, material: Material, near = 100, far = 900) {
@@ -89,18 +94,21 @@ export class Fleet {
           mesh.receiveShadow = true;
           mesh.count = 0;
           if (part === 'body') mesh.setColorAt(0, this.white);
+          else whiten(mesh);
           scene.add(mesh);
           this.meshes.set(`${name}/${lod}/${part}`, mesh);
         }
       }
+      const of = (lod: 'near' | 'far') => ({ body: this.meshes.get(`${name}/${lod}/body`)!, lit: this.meshes.get(`${name}/${lod}/lit`)!, dark: this.meshes.get(`${name}/${lod}/dark`)! });
+      this.sets.set(name, { near: of('near'), far: of('far') });
     }
   }
 
   begin() { for (const m of this.meshes.values()) m.count = 0; }
 
   draw(name: VehicleName, matrix: Matrix4, color: Color, lit: boolean, near: boolean) {
-    const lod = near ? 'near' : 'far';
-    const body = this.meshes.get(`${name}/${lod}/body`)!, rest = this.meshes.get(`${name}/${lod}/${lit ? 'lit' : 'dark'}`)!;
+    const set = this.sets.get(name)![near ? 'near' : 'far'];
+    const body = set.body, rest = lit ? set.lit : set.dark;
     if (body.count >= body.instanceMatrix.count || rest.count >= rest.instanceMatrix.count) return;
     body.setMatrixAt(body.count, matrix);
     body.setColorAt(body.count++, color);
@@ -108,11 +116,6 @@ export class Fleet {
   }
 
   end() {
-    for (const m of this.meshes.values()) {
-      m.visible = m.count > 0;
-      if (!m.visible) continue;
-      m.instanceMatrix.needsUpdate = true;
-      if (m.instanceColor) m.instanceColor.needsUpdate = true;
-    }
+    for (const m of this.meshes.values()) used(m);
   }
 }

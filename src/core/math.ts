@@ -1,6 +1,8 @@
 import { Vector3 } from 'three';
 
 export const clamp = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v);
+/** length of a vector; `Math.hypot` allocates on every call, which tells in the loops of every frame */
+export const dist = (x: number, z: number, y = 0) => Math.sqrt(x * x + z * z + y * y);
 export const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 /** Frame-rate independent exponential approach factor. */
 export const damp = (rate: number, dt: number) => 1 - Math.exp(-rate * dt);

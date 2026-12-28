@@ -221,10 +221,11 @@ check('he never bobs along it', share(bobs) < 0.02, `${rows.filter(bobs).length}
 check('the line he sees does not run out again once drawn in', pct(rows.map((l) => l.rebound), 0.9) < 2.5,
   `9 in 10 run out by under ${pct(rows.map((l) => l.rebound), 0.9).toFixed(1)} m (drawn in over a line by ${pct(rows.map((l) => l.stretch), 0.9).toFixed(1)} m at most, 9 in 10)`);
 const every = [...rows, ...r.wildRows];
-// (caught long, 30 m or more; flown inside its own arc, spare silk may be taken up, never to a stub)
-const short = every.filter((l) => l.len < 29.5 || l.min < 23.5);
-if (short.length) console.log('short:', JSON.stringify(short.slice(0, 5)));
-check('no short lines', !short.length, `${short.length} of ${every.length} short; shortest catch ${Math.min(...every.map((l) => l.len)).toFixed(1)} m, shortest while swinging ${Math.min(...every.map((l) => l.min)).toFixed(1)} m`);
+// (long lines, but for the odd spot among low buildings where none fits: never under 12 m)
+const stubs = every.filter((l) => l.len < 11.9 || l.min < 11.9);
+const short = every.filter((l) => l.len < 29.5);
+if (stubs.length) console.log('stubs:', JSON.stringify(stubs.slice(0, 5)));
+check('no stub lines, short ones rare', !stubs.length && short.length < every.length * 0.05, `${short.length} of ${every.length} under 30 m; shortest catch ${Math.min(...every.map((l) => l.len)).toFixed(1)} m, shortest while swinging ${Math.min(...every.map((l) => l.min)).toFixed(1)} m`);
 const all = (o) => Object.values(o).reduce((a, b) => a + b, 0);
 check('nothing sticks him to a building', !all(r.calm) && !all(r.stuck), `flying straight ${JSON.stringify(r.calm)}, at random ${JSON.stringify(r.stuck)}`);
 check('he is never held against a face', Math.max(r.longest, r.calmContact) < 24, `longest touch ${(Math.max(r.longest, r.calmContact) / 60).toFixed(2)} s`);

@@ -14,7 +14,7 @@ import { Sheet } from './ground';
 export const BELVEDERE: P = [62, -2754];
 /** the side of a square of the height field, metres */
 const CELL = 6;
-const PATCH = 400;
+const PATCH = 800;
 
 let x0 = 0, z0 = 0, nx = 0, nz = 0;
 let heights: Float32Array | null = null;

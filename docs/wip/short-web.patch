@@ -1,0 +1,202 @@
+--- a/src/traversal/Tether.ts
++++ b/src/traversal/Tether.ts
+@@ -25,6 +25,9 @@
+ export const AIMED_SLOPE = 0.25;
+ /** there are no short swings: a spot nearer than this is not swung from */
+ export const MIN_SWING = 30;
++/** trial: the shortest line among low buildings in metres (0 = the long web everywhere) */
++export const trial = { short: 0 };
++export const shortLine = () => trial.short;
+ /** the length a swing is happiest with */
+ const EASY_SWING = 50;
+ /** how hard the line can brake a fall caught on it, m/s a second: under four a frame, so never a jerk */
+@@ -41,6 +44,7 @@
+   pivot: Vector3;
+   /** which way the pendulum hangs: down, tipped toward the street */
+   down: Vector3;
++  least?: number;
+   /** current rope length */
+   length: number;
+   target: number;
+@@ -61,6 +65,7 @@
+   side?: number;
+   /** only ask whether anything is in reach */
+   probe?: boolean;
++  least?: number;
+   /** last resort: look all the way round, and lower */
+   wide?: boolean;
+   /** nothing found yet: any long line will do, flatter or back over the shoulder */
+@@ -107,7 +112,7 @@
+   const base = Math.atan2(flat.x, flat.z);
+   const weigh = (h: Hit, bonus: number): boolean => {
+     const rise = h.point.y - from.y;
+-    if (rise < MIN_RISE || rise < h.distance * (search.desperate ? AIMED_SLOPE : MIN_SLOPE) || h.distance < MIN_SWING || h.normal.y > 0.9) return false;
++    if (rise < MIN_RISE || rise < h.distance * (search.desperate ? AIMED_SLOPE : MIN_SLOPE) || h.distance < (search.least ?? MIN_SWING) || h.normal.y > 0.9) return false;
+     // nothing past the boundary of the city takes a line
+     if (playEdge(h.point.x, h.point.z).d < -1) return false;
+     const dx = h.point.x - from.x, dz = h.point.z - from.z;
+@@ -126,7 +131,7 @@
+   let lifted = 0;
+   const consider = (dir: Vector3, bonus: number) => {
+     const h = physics.raycast(from, dir, MAX_RANGE);
+-    if (!h || weigh(h, bonus) || Math.abs(h.normal.y) > 0.3 || h.distance >= MIN_SWING || lifted >= (search.wide ? 40 : 14)) return;
++    if (!h || weigh(h, bonus) || Math.abs(h.normal.y) > 0.3 || h.distance >= (search.least ?? MIN_SWING) || lifted >= (search.wide ? 40 : 14)) return;
+     // a wall too close at hand to swing from: the same face, further up it
+     lifted++;
+     for (const up of [12, 22, 34, 46]) {
+@@ -170,13 +175,14 @@
+  * `drop` is how far below the present height the arc may dip; `keep` how much of
+  * the bite's own sideways offset the pivot holds on to.
+  */
+-export function makeAnchor(physics: Physics, hit: { point: Vector3; normal: Vector3 }, mass: Vector3, velocity: Vector3, heading: Vector3, drop: number, chosen = false, keep = 0.3): Anchor | null {
++export function makeAnchor(physics: Physics, hit: { point: Vector3; normal: Vector3 }, mass: Vector3, velocity: Vector3, heading: Vector3, drop: number, chosen = false, keep = 0.3, least = MIN_SWING): Anchor | null {
+   const h = new Vector3(heading.x, 0, heading.z).normalize();
+   const right = new Vector3(-h.z, 0, h.x);
+   const rel = hit.point.clone().sub(mass);
+   const length = rel.length();
+   if (rel.y < MIN_RISE || rel.y < length * (chosen ? AIMED_SLOPE : MIN_SLOPE)) return null;
+-  if (length < MIN_SWING) return null;
++  if (length < least) return null;
++  const clearance = least < MIN_SWING ? 3.5 : CLEARANCE;
+ 
+   // the highest thing under the coming arc
+   let floor = 0;
+@@ -187,7 +193,7 @@
+     const y = floorBelow(physics, at);
+     if (y !== null) floor = Math.max(floor, y);
+   }
+-  const bottom = Math.max(floor + CLEARANCE + CHEST, mass.y - drop);
++  const bottom = Math.max(floor + clearance + CHEST, mass.y - drop);
+   // (a spot picked for him must be high enough for a long line to clear what is below)
+   if (!chosen && hit.point.y - bottom < length * 0.8) return null;
+ 
+@@ -204,8 +210,8 @@
+   down.y = -Math.sqrt(1 - tip * tip);
+ 
+   // caught low down, some line is drawn in on the way down, never to a stub
+-  const target = Math.max(MIN_SWING, Math.min(length, Math.max(hit.point.y - bottom, length * 0.93)));
+-  return { point: hit.point.clone(), normal: hit.normal.clone(), pivot: hit.point.clone(), down, length, target, reel: REEL };
++  const target = Math.max(least, Math.min(length, Math.max(hit.point.y - bottom, length * 0.93)));
++  return { point: hit.point.clone(), normal: hit.normal.clone(), pivot: hit.point.clone(), down, length, target, reel: REEL, least };
+ }
+ 
+ /** Redirect incoming momentum along the arc so attaching never kills speed. */
+@@ -281,7 +287,7 @@
+       }
+     } else if (dist < anchor.length - 0.05) {
+       // riding inside it: the loose silk is drawn in, which never pulls on him
+-      anchor.length = Math.max(dist, anchor.length - 16 * h, MIN_SWING * 0.8);
++      anchor.length = Math.max(dist, anchor.length - 16 * h, (anchor.least ?? MIN_SWING) * 0.8);
+     }
+   }
+   anchor.stretch = 0;
+--- a/src/character/PlayerController.ts
++++ b/src/character/PlayerController.ts
+@@ -3,7 +3,7 @@
+ import type { Input } from '../core/Input';
+ import { CAPSULE_RADIUS, CENTRE, type Physics, type Hit } from '../physics/Physics';
+ import { angleDiff, clamp, damp, UP } from '../core/math';
+-import { AIMED_SLOPE, arcClear, attachImpulse, CLEARANCE, corridorOffset, findAnchor, floorBelow, lineFor, makeAnchor, MAX_RANGE, MIN_RISE, MIN_SWING, releaseImpulse, swingStep, swingTurn, type Anchor } from '../traversal/Tether';
++import { AIMED_SLOPE, arcClear, attachImpulse, CLEARANCE, corridorOffset, findAnchor, floorBelow, lineFor, makeAnchor, MAX_RANGE, MIN_RISE, MIN_SWING, shortLine, releaseImpulse, swingStep, swingTurn, type Anchor } from '../traversal/Tether';
+ import { room, steerClear } from '../traversal/Avoid';
+ import { findSkim, findTwin, sighted, SKIM_DIVE, SKIM_HEIGHT, SKIM_LEFT, SKIM_SPEED, type Bite } from '../traversal/LowRise';
+ import { crouches, findPerch, pathAt, perchNear, plan, type Path, type Spot } from '../traversal/Perch';
+@@ -492,6 +492,16 @@
+     if (!anchor) wider(false, false);
+     // nothing does, and there is little room underneath: the buildings are low
+     // here, and he goes on by the low moves instead
++    // experiment: among low buildings, a short line and an ordinary swing
++    const short = shortLine();
++    if (!anchor && short && clear < 30) {
++      const list: { hit: Hit; score: number }[] = [];
++      findAnchor(this.physics, mass, heading, null, { side: -this.lastSide, wide: true, list, length: short + 8, least: short });
++      for (const c of list.sort((a, b) => b.score - a.score).slice(0, 16)) {
++        anchor = makeAnchor(this.physics, c.hit, mass, this.vel, heading, drop, false, 0.3, short);
++        if (anchor) { hit = c.hit; break; }
++      }
++    }
+     if (!anchor && clear < 30 && this.lowMove(mass, heading)) return true;
+     // flatter or back over the shoulder, only from high up: lower down such a
+     // line drags him back to where he has been (the wing takes him down to where
+@@ -1652,7 +1662,7 @@
+       if ((this.swingAge < 0.3 || Math.hypot(this.vel.x, this.vel.z) > 9) && a.pivot.y - this.pos.y > 8 && !diving) {
+         this.vel.y = 6;
+         this.pos.y += 0.2;
+-        a.target = Math.max(MIN_SWING, Math.min(a.target, this.chest.distanceTo(a.pivot) - 2));
++        a.target = Math.max(a.least ?? MIN_SWING, Math.min(a.target, this.chest.distanceTo(a.pivot) - 2));
+       } else {
+         this.anchor = null;
+         this.mode = 'ground';
+@@ -1663,7 +1673,7 @@
+     }
+     // while the catch is still being taken up the hand draws in any loose silk, so
+     // the line stays taut from the moment it bites
+-    if (this.swingAge < 0.6) a.length = Math.max(MIN_SWING, Math.min(a.length, this.chest.distanceTo(a.pivot) + 0.05));
++    if (this.swingAge < 0.6) a.length = Math.max(a.least ?? MIN_SWING, Math.min(a.length, this.chest.distanceTo(a.pivot) + 0.05));
+     // let go at the best moment of the rise, and turn it into a trick
+     const rope = a.pivot.clone().sub(this.chest);
+     const len = rope.length() || 1;
+@@ -1732,7 +1742,7 @@
+         // with room to spare the line swings round in a curve
+         if (clear > 0.4) this.dodgeRate = Math.min(this.dodgeRate, 150 / Math.max(30, flat));
+         // no way round: take in line and ride over it
+-        if (!this.dodge) a.target = Math.max(MIN_SWING, Math.min(a.target, a.length - 6));
++        if (!this.dodge) a.target = Math.max(a.least ?? MIN_SWING, Math.min(a.target, a.length - 6));
+       }
+       const wandering = !wish.lengthSq() || wish.x * this.vel.x + wish.z * this.vel.z > flat * 0.8;
+       if (wandering && flat > 10) this.drift = clamp(corridorOffset(this.physics, mass, right) ?? 0, -7, 7);
+@@ -1754,7 +1764,7 @@
+   private floorGuard(dt: number, a: Anchor) {
+     const clear = this.clearance(0.55);
+     if (clear < CLEARANCE && this.vel.y < 6) {
+-      a.target = Math.max(MIN_SWING, Math.min(a.target, a.length - (CLEARANCE - clear)));
++      a.target = Math.max(a.least ?? MIN_SWING, Math.min(a.target, a.length - (CLEARANCE - clear)));
+     }
+     // the faster the drop, the sooner the cushion starts
+     const margin = 4.5 + Math.min(6, (this.vel.y * this.vel.y) / 220);
+--- a/src/core/Settings.ts
++++ b/src/core/Settings.ts
+@@ -5,6 +5,8 @@
+   quality: Quality;
+   /** the style of the picture: 'full' the drawn page, 'light' comic and realism, 'off' realism, 'toon' the animated film */
+   comic: Comic;
++  /** trial: the web among low buildings: 'long', or the shortest it may be in metres */
++  lowWeb: 'long' | '18' | '12';
+   /** which defaults these settings were saved under */
+   rev: number;
+   sensitivity: number;
+@@ -22,7 +24,7 @@
+ 
+ const KEY = 'broken-dimension.settings.v1';
+ const DEFAULTS: SettingsData = {
+-  quality: 'medium', comic: 'light', rev: 2, sensitivity: 1, invertY: false, music: 0.5, sfx: 0.8,
++  quality: 'medium', comic: 'light', lowWeb: '18', rev: 2, sensitivity: 1, invertY: false, music: 0.5, sfx: 0.8,
+   bindings: { ...DEFAULT_BINDINGS },
+ };
+ 
+--- a/src/ui/SettingsSheet.ts
++++ b/src/ui/SettingsSheet.ts
+@@ -119,6 +119,7 @@
+     const set = this.settings, d = set.data;
+     this.choice<Quality>(s, 'Качество графики', d.quality, [['low', 'Низкое'], ['medium', 'Среднее'], ['high', 'Высокое']], (v) => set.set('quality', v));
+     this.choice<Comic>(s, 'Стиль картинки', d.comic, [['full', 'Комикс'], ['light', 'Комикс + реализм'], ['off', 'Реализм'], ['toon', 'Мультфильм']], (v) => set.set('comic', v));
++    this.choice<'long' | '18' | '12'>(s, 'Паутина у низких домов', d.lowWeb, [['long', 'Длинная (30 м)'], ['18', 'Короткая (18 м)'], ['12', 'Очень короткая (12 м)']], (v) => set.set('lowWeb', v));
+     const full = this.choice<'0' | '1'>(s, 'Полный экран', '0', [['0', 'Нет'], ['1', 'Да']], (v) => setFullscreen(v === '1'));
+     watchFull = (on) => full.set(on ? '1' : '0');
+     if (!watching) { watching = true; onFullscreen((on) => watchFull?.(on)); }
+--- a/src/core/Game.ts
++++ b/src/core/Game.ts
+@@ -1,4 +1,5 @@
+ // Wires the systems together and runs the frame loop.
++import { trial } from '../traversal/Tether';
+ import { PCFShadowMap, Scene, Vector2, Vector3, WebGLRenderer } from 'three';
+ import { Settings, type Quality } from './Settings';
+ import { Input } from './Input';
+@@ -306,6 +307,7 @@
+     p.aimOrigin.copy(this.camera.aimFrom);
+     p.camYaw = this.camera.yaw;
+     p.camPitch = this.camera.pitch;
++    trial.short = Number(this.settings.data.lowWeb) || 0;
+     if (input.hit('zip') && !p.frozen && !p.action?.lock && this.combat.tetherStrike()) input.simulate(this.settings.data.bindings.zip, false);
+     else if (input.hit('interact') && this.combat.finishTarget()) this.combat.finisher();
+ 

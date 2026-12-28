@@ -32,7 +32,7 @@ function snowfall() {
   geo.setAttribute('position', new BufferAttribute(new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, -1, 0, 1, 1, 0, -1, 1, 0]), 3));
   geo.setAttribute('aSeed', new InstancedBufferAttribute(new Float32Array(Array.from({ length: FLAKES * 4 }, () => Math.random())), 4));
   const mesh = new Mesh(geo, new ShaderMaterial({
-    transparent: true, depthWrite: false, side: DoubleSide,
+    transparent: true, depthWrite: false, side: DoubleSide, forceSinglePass: true,
     uniforms: { uTime: worldUniforms.uTime, uSky: skyUniform },
     vertexShader: `
       uniform float uTime; attribute vec4 aSeed; varying float vA; varying vec2 vQ;
@@ -71,7 +71,7 @@ function streaks() {
   geo.setAttribute('aSeed', new InstancedBufferAttribute(new Float32Array(Array.from({ length: DROPS * 4 }, () => Math.random())), 4));
   const uniforms = { uTime: worldUniforms.uTime, uSky: skyUniform, uFlash: worldUniforms.uFlash, uVel: { value: new Vector3() }, uCover: { value: 0 } };
   const mesh = new Mesh(geo, new ShaderMaterial({
-    uniforms, transparent: true, depthWrite: false, blending: AdditiveBlending, side: DoubleSide,
+    uniforms, transparent: true, depthWrite: false, blending: AdditiveBlending, side: DoubleSide, forceSinglePass: true,
     vertexShader: `
       uniform float uTime, uCover; uniform vec3 uVel; attribute vec4 aSeed; varying float vA; varying vec2 vQ;
       ${GLSL_SKY}
@@ -130,7 +130,7 @@ function splashes() {
   at.setUsage(DynamicDrawUsage);
   geo.setAttribute('aAt', at);
   const mesh = new Mesh(geo, new ShaderMaterial({
-    transparent: true, depthWrite: false, blending: AdditiveBlending, side: DoubleSide,
+    transparent: true, depthWrite: false, blending: AdditiveBlending, side: DoubleSide, forceSinglePass: true,
     uniforms: { uTime: worldUniforms.uTime, uSky: skyUniform },
     vertexShader: `
       uniform float uTime; attribute vec4 aAt; attribute float aKind; varying vec2 vQ; varying float vKind, vAge, vSeed;
@@ -202,7 +202,7 @@ export class Rain {
   private drops = streaks();
   private flakes = snowfall();
   private hits = splashes();
-  private bolt = new Mesh(new BufferGeometry(), new MeshBasicMaterial({ color: '#dfe6ff', transparent: true, depthWrite: false, side: DoubleSide, fog: false, blending: AdditiveBlending, toneMapped: false }));
+  private bolt = new Mesh(new BufferGeometry(), new MeshBasicMaterial({ color: '#dfe6ff', transparent: true, depthWrite: false, side: DoubleSide, forceSinglePass: true, fog: false, blending: AdditiveBlending, toneMapped: false }));
   private slot = 0;
   private probe = 0;
   private cover = 0;

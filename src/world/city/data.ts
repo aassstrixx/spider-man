@@ -104,8 +104,9 @@ export async function loadCity(): Promise<CityData> {
 export function inRing(x: number, z: number, ring: P[]): boolean {
   let inside = false;
   for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-    const [ax, az] = ring[i], [bx, bz] = ring[j];
-    if ((az > z) !== (bz > z) && x < ((bx - ax) * (z - az)) / (bz - az) + ax) inside = !inside;
+    // (by index, not taken apart: this is asked thousands of times a frame)
+    const a = ring[i], b = ring[j], az = a[1], bz = b[1];
+    if ((az > z) !== (bz > z) && x < ((b[0] - a[0]) * (z - az)) / (bz - az) + a[0]) inside = !inside;
   }
   return inside;
 }
@@ -131,17 +132,20 @@ function filed<T>(list: () => [T, number, number, number, number][], cell: numbe
   let grid: Map<number, number[]> | null = null, items: [T, number, number, number, number][] = [], seen = new Uint32Array(0), stamp = 0;
   const key = (i: number, j: number) => (i + 8192) * 16384 + j + 8192;
   drops.push(() => { grid = null; });
-  return (x0: number, x1: number, z0: number, z1: number): T[] => {
-    if (!grid) {
-      grid = new Map();
-      items = list();
-      seen = new Uint32Array(items.length);
-      items.forEach(([, a, b, c, d], n) => {
-        for (let i = Math.floor(a / cell); i <= Math.floor(b / cell); i++) {
-          for (let j = Math.floor(c / cell); j <= Math.floor(d / cell); j++) (grid!.get(key(i, j)) ?? grid!.set(key(i, j), []).get(key(i, j))!).push(n);
-        }
-      });
-    }
+  const file = () => {
+    if (grid) return grid;
+    grid = new Map();
+    items = list();
+    seen = new Uint32Array(items.length);
+    items.forEach(([, a, b, c, d], n) => {
+      for (let i = Math.floor(a / cell); i <= Math.floor(b / cell); i++) {
+        for (let j = Math.floor(c / cell); j <= Math.floor(d / cell); j++) (grid!.get(key(i, j)) ?? grid!.set(key(i, j), []).get(key(i, j))!).push(n);
+      }
+    });
+    return grid;
+  };
+  const query = (x0: number, x1: number, z0: number, z1: number): T[] => {
+    const grid = file();
     const found: number[] = [];
     stamp++;
     for (let i = Math.floor(x0 / cell); i <= Math.floor(x1 / cell); i++) {
@@ -157,6 +161,17 @@ function filed<T>(list: () => [T, number, number, number, number][], cell: numbe
     // (kept in the order of filing, so that "the first of them" is always the same one)
     return found.sort((p, q) => p - q).map((n) => items[n][0]);
   };
+  /** those about one point, in the same order, without making a list of them (asked many times a frame) */
+  const at = (x: number, z: number, visit: (item: T) => boolean): void => {
+    const here = file().get(key(Math.floor(x / cell), Math.floor(z / cell)));
+    if (!here) return;
+    for (let k = 0; k < here.length; k++) {
+      // (read by index: taking the row apart would make an iterator each time)
+      const row = items[here[k]];
+      if (row[1] <= x && row[2] >= x && row[3] <= z && row[4] >= z && !visit(row[0])) return;
+    }
+  };
+  return Object.assign(query, { at });
 }
 /** the order the squares are gone through in */
 const ordered = () => [...data.chunks].sort((a, b) => a.i - b.i || a.j - b.j);
@@ -169,13 +184,18 @@ const pavings = filed<Patch>(() => ordered().flatMap((c) => c.patches.map((p): [
 
 /** is a point on the surveyed roadway (and not on a median or a closed plaza)? */
 export function onRoadway(x: number, z: number): boolean {
-  let road = false;
-  for (const p of pavings(x - 0.01, x + 0.01, z - 0.01, z + 0.01)) {
-    if (!inRing(x, z, p.rings[0]) || p.rings.some((h, n) => n && inRing(x, z, h))) continue;
-    if (p.kind !== Paving.Road) return false;
-    road = true;
-  }
+  askedX = x;
+  askedZ = z;
+  road = false;
+  pavings.at(x, z, paved);
   return road;
+}
+let askedX = 0, askedZ = 0, road = false;
+function paved(p: Patch): boolean {
+  if (!inRing(askedX, askedZ, p.rings[0])) return true;
+  for (let n = 1; n < p.rings.length; n++) if (inRing(askedX, askedZ, p.rings[n])) return true;
+  if (p.kind !== Paving.Road) return (road = false);
+  return (road = true);
 }
 
 /** the chunks whose squares come within `reach` of a point */

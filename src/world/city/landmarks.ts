@@ -49,6 +49,9 @@ const read = (name: string) => {
   return { kind, value, lit: head.endsWith('x'), color: new Color(`#${hex.slice(0, 6)}`) };
 };
 
+/** old stone lit from its own ledges after dark */
+const FLOODLIT = new Set(['empire', 'woolworth', 'municipal', 'patrick', 'trinity', 'grandcentral', 'library', 'cityhall', 'met', 'federal', 'exchange', 'flatiron', 'rockefeller']);
+
 interface Walls { position: number[]; normal: number[]; color: number[]; wall: number[]; info: number[] }
 interface Paint { position: number[]; normal: number[]; color: number[]; glow: number[] }
 
@@ -138,7 +141,9 @@ export async function loadLandmarks(): Promise<Landmarks> {
               w.wall.push(Math.round(u * 10), Math.round((y - low) * 10), Math.round((run[1] - run[0]) * 10), Math.round((high - low) * 10));
             } else w.wall.push(0, 0, 0, 0);
             // (8: windows down to the ground, and no shops in the foot of a monument)
-            w.info.push(look.value, (part * 37) % 255, look.lit ? 12 : 8, 0);
+            // (4: floodlit from below; 32: the whole shaft lit white, as the Empire State's top is)
+            const lights = (look.lit || FLOODLIT.has(id) ? 4 : 0) | (id === 'empire' && low > 255 ? 32 : 0);
+            w.info.push(look.value, (part * 37) % 255, 8 | lights, 0);
           } else {
             const q = out.paint;
             q.position.push(x, y, z);

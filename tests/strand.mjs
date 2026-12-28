@@ -39,7 +39,8 @@ await page.evaluate(() => {
       g.camera.snap(p);
       g.input.simulate('Mouse0', true);
     },
-    line() { return g.fx.strands.live.find((l) => l) ?? null; },
+    // (the line in the hand that swings him: a sling has a second one in the other)
+    line() { return g.fx.strands.live[g.player.tetherHand === 'L' ? 0 : 1] ?? g.fx.strands.live.find((l) => l) ?? null; },
     /** furthest the drawn strand is from the straight line between its ends */
     bend(line) {
       const k = line.u.uP.value, a = k[0], b = k[k.length - 1];

@@ -73,7 +73,7 @@ export class MenuScene {
 
   constructor(private s: MenuStage) {
     this.perch = findPerch(s);
-    s.world.prewarm(this.perch.at);
+    s.world.prewarm(this.perch.at, s.camera);
     addEventListener('mousemove', (e) => {
       this.mouse.x = (e.clientX / innerWidth) * 2 - 1;
       this.mouse.y = (e.clientY / innerHeight) * 2 - 1;
@@ -101,9 +101,9 @@ export class MenuScene {
     cam.lookAt(place(this.perch, { out: LOOK.out - sway * 0.25, side: LOOK.side, up: LOOK.up }));
     if (cam.fov !== 52) { cam.fov = 52; cam.updateProjectionMatrix(); }
 
-    world.update(dt, at);
+    world.update(dt, at, cam);
     env.update(at, cam.position);
     soak.value = sky.wet;
-    life.update(dt, at);
+    life.update(dt, at, cam);
   }
 }
