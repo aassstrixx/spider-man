@@ -6,7 +6,7 @@ import { angleDiff, clamp, damp, UP } from '../core/math';
 import { AIMED_SLOPE, arcClear, attachImpulse, CLEARANCE, corridorOffset, findAnchor, floorBelow, lineFor, makeAnchor, MAX_RANGE, MIN_RISE, MIN_SWING, LOW_SWING, releaseImpulse, swingStep, swingTurn, type Anchor } from '../traversal/Tether';
 import { room, steerClear } from '../traversal/Avoid';
 import { findSkim, findTwin, sighted, SKIM_DIVE, SKIM_HEIGHT, SKIM_LEFT, SKIM_SPEED, type Bite } from '../traversal/LowRise';
-import { crouches, findPerch, pathAt, perchNear, plan, type Path, type Spot } from '../traversal/Perch';
+import { CLOSING, crouches, findPerch, pathAt, perchNear, plan, type Path, type Spot } from '../traversal/Perch';
 import { isTrick, STYLE_NAMES, styleGroup, trickGroup, TRICKS, Variety } from './tricks';
 import { StuntTag } from '../fx/StuntTag';
 import { GAITS, gaitSpeed } from './gait';
@@ -1818,7 +1818,7 @@ export class PlayerController {
     const before = this.pos.clone();
     // the last of the way goes straight on to the spot: there is room there, and
     // catching a toe on its lip would only jar
-    const closing = u > 0.86 && this.pos.distanceTo(path.p1) < 4;
+    const closing = u > CLOSING && this.pos.distanceTo(path.p1) < 4;
     let grounded = false;
     if (closing) {
       this.pos.add(want);

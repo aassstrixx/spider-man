@@ -204,6 +204,20 @@ export function pathAt(path: Path, u: number, out = new Vector3()): Vector3 {
   return out;
 }
 
+/** the pull is flown against the world until this share of it: the last goes straight on to the spot */
+export const CLOSING = 0.86;
+
+/** whether the body as a whole passes: the rays of `clearWay` slip past corners and lips */
+function clearBody(physics: Physics, path: Path): boolean {
+  const last = pathAt(path, 0), at = new Vector3();
+  for (let i = 1; i <= 20; i++) {
+    pathAt(path, (i / 20) * CLOSING, at);
+    if (physics.swept(last, at)) return false;
+    last.copy(at);
+  }
+  return true;
+}
+
 function clearWay(physics: Physics, path: Path): boolean {
   const last = pathAt(path, 0), at = new Vector3();
   for (let i = 1; i <= 11; i++) {
@@ -244,13 +258,16 @@ export function plan(physics: Physics, feet: Vector3, velocity: Vector3, spot: S
         : flat.clone().multiplyScalar(13).add(new Vector3(0, -6, 0));
   const path: Path = { p0: feet.clone(), v0, p1: spot.stand.clone(), v1, time: clamp(0.24 + d / 46, 0.36, 1.5), lift: 0 };
   const quick = path.time;
-  for (const lift of [0, 2.5, 6, 11]) {
-    path.lift = lift;
-    // the higher it must go over something, the longer it takes, or the hump would snap
-    path.time = Math.max(quick, Math.sqrt(lift * 0.19));
-    if (clearWay(physics, path)) return path;
+  // the higher it must go over something, the longer it takes, or the hump would snap
+  const lifted = (lift: number) => { path.lift = lift; path.time = Math.max(quick, Math.sqrt(lift * 0.19)); return path; };
+  // the lowest arc the whole body passes along; failing that, the lowest that looks clear
+  let fair: number | null = null;
+  for (const lift of [0, 1, 2.5, 6, 11]) {
+    if (!clearWay(physics, lifted(lift))) continue;
+    if (clearBody(physics, path)) return path;
+    fair ??= lift;
   }
-  return null;
+  return fair === null ? null : lifted(fair);
 }
 
 /**

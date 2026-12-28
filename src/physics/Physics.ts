@@ -26,6 +26,18 @@ export class Physics {
     this.ray = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 });
   }
 
+  private body: RAPIER.Capsule | null = null;
+
+  /** whether the hero's whole body, flying straight from one place of his feet to another, would strike something */
+  swept(from: Vector3, to: Vector3): boolean {
+    this.body ??= new RAPIER.Capsule(CAPSULE_HALF, CAPSULE_RADIUS + 0.01);
+    const hit = this.world.castShape(
+      { x: from.x, y: from.y + CENTRE + 0.04, z: from.z }, { x: 0, y: 0, z: 0, w: 1 },
+      { x: to.x - from.x, y: to.y - from.y, z: to.z - from.z }, this.body, 0, 1, false,
+      undefined, undefined, undefined, undefined, (c) => !this.bodies.has(c.handle) && !this.thin.has(c.handle));
+    return !!hit;
+  }
+
   /** static box given by centre and full size; optional rotation about Z (ramps) */
   /** slender things a flight passes by: see Detail */
   readonly thin = new Set<number>();
@@ -109,7 +121,11 @@ export class Physics {
   /** Collide-and-slide a character capsule. `feet` is updated in place. */
   move(collider: RAPIER.Collider, feet: Vector3, delta: Vector3, centre = CENTRE, flying = false) {
     collider.setTranslation({ x: feet.x, y: feet.y + centre, z: feet.z });
+    // the step-up is for walking: in flight it would toss him up 0.4 m in a frame
+    // (over 20 m/s from nowhere) whenever a toe met a lip
+    if (flying) this.controller.disableAutostep();
     this.controller.computeColliderMovement(collider, delta, undefined, undefined, (c) => !this.bodies.has(c.handle) && !(flying && this.thin.has(c.handle)));
+    if (flying) this.controller.enableAutostep(0.4, 0.2, false);
     const m = this.controller.computedMovement();
     feet.x += m.x; feet.y += m.y; feet.z += m.z;
     const normals: Vector3[] = [];
