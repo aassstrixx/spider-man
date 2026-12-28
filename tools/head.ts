@@ -3,7 +3,7 @@
 import { BONE_INDEX, type Vec3 } from '../src/character/rig';
 import { carve, cone, ellipsoid, fieldDist, type Prim } from './sdf';
 import type { Surface, Vert } from './body';
-import { add, bodySkin, collarY, cross, gradient, keep, mul, neckPrims, perp, sculpt, smoothstep, sub, unit } from './hero';
+import { add, collarY, cross, gradient, headSkin, keep, mul, neckPrims, perp, sculpt, smoothstep, sub, unit } from './hero';
 
 const SIDES = [1, -1] as const;
 const EYE_X = 0.0325, EYE_Y = 1.6705, EYE_Z = 0.0682, EYE_R = 0.0148, LID_R = 0.0166;
@@ -128,7 +128,7 @@ export function maskPrims(): Prim[] {
 export function maskSurface(): { surface: Surface; prims: Prim[] } {
   const prims = maskPrims();
   const surface = sculpt(prims, {
-    voxel: 0.0028, target: 10000, smoothing: 6, skin: bodySkin,
+    voxel: 0.0028, target: 10000, smoothing: 6, skin: headSkin,
     maxEdge: (_x, y) => (y < 1.57 ? 0.011 : 0.016),
   });
   keep(surface, (p) => p[1] - collarY(p) + 0.0022);
@@ -211,7 +211,7 @@ export function skinColor(p: Vec3, base: RGB = SKIN, brow: RGB = HAIR): RGB {
 export function faceSurface(target = 19000): { surface: Surface; prims: Prim[] } {
   const prims = facePrims();
   const surface = sculpt(prims, {
-    voxel: 0.0018, target, smoothing: 1, skin: bodySkin,
+    voxel: 0.0018, target, smoothing: 1, skin: headSkin,
     // dense over the features, coarser on the scalp and neck
     maxEdge: (x, y, z) => {
       if (z > 0.06 && y > 1.59 && y < 1.7 && Math.abs(x) < 0.05) return 0.0036;

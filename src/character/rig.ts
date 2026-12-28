@@ -1,6 +1,11 @@
 // Shared humanoid rig definition (used by the model generator and the runtime).
 // Bind pose: character faces +Z, up +Y, the character's left is +X. All bones
 // have identity rest rotation, so rotations are expressed in character axes.
+//
+// The proportions are a lean, long-limbed teenage athlete's, measured from a
+// turnaround sheet as shares of the stature (1.75 m): 7.26 heads, the hip joint
+// at 0.545, the knee at 0.28, the crotch at 0.49, shoulders 0.24 across, a waist
+// of 0.10, a narrow pelvis, long hands.
 
 import { Quaternion, Vector3 } from 'three';
 
@@ -18,8 +23,8 @@ const dot3 = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const unit = (a: Vec3): Vec3 => mul3(a, 1 / (Math.hypot(...a) || 1));
 const flat = (a: Vec3, ...n: Vec3[]): Vec3 => unit(n.reduce((v, m) => add3(v, mul3(m, -dot3(v, m))), a));
 
-const WRIST_L: Vec3 = [0.442, 0.915, 0.006];
-export const HAND_END_L: Vec3 = [0.511, 0.766, 0.022];
+const WRIST_L: Vec3 = [0.4057, 0.9108, 0.0035];
+export const HAND_END_L: Vec3 = [0.4855, 0.7388, 0.0225];
 
 /** Left hand frame: down the hand, out of the back of the hand, toward the thumb. */
 const HAND_D = unit([HAND_END_L[0] - WRIST_L[0], HAND_END_L[1] - WRIST_L[1], HAND_END_L[2] - WRIST_L[2]]);
@@ -29,21 +34,23 @@ export const HAND_FRAME = { wrist: WRIST_L, d: HAND_D, out: HAND_OUT, across: HA
 
 /** Point on the left hand: distance down it, toward the thumb, out of its back. */
 /** a touch over life size, so that the hands read without looking like mittens */
-export const HAND_SCALE = 1.1;
+export const HAND_SCALE = 1.175;
+/** and narrow: a slim hand with long fingers */
+export const HAND_NARROW = 0.93;
 export function handPoint(along: number, across: number, out = 0): Vec3 {
   const k = HAND_SCALE;
-  return add3(add3(add3(WRIST_L, mul3(HAND_D, along * k)), mul3(HAND_ACROSS, across * k)), mul3(HAND_OUT, out * k));
+  return add3(add3(add3(WRIST_L, mul3(HAND_D, along * k)), mul3(HAND_ACROSS, across * k * HAND_NARROW)), mul3(HAND_OUT, out * k));
 }
 
 export const FINGERS = ['thumb', 'index', 'middle', 'ring', 'pinky'] as const;
 export type Finger = (typeof FINGERS)[number];
 /** knuckle, middle joint and tip of each finger of the left hand (hand coordinates) */
 export const FINGER_JOINTS: Record<Finger, [Vec3, Vec3, Vec3]> = {
-  thumb: [[0.028, 0.026, -0.008], [0.058, 0.049, -0.016], [0.088, 0.06, -0.022]],
-  index: [[0.089, 0.03, 0], [0.123, 0.0325, -0.003], [0.158, 0.0345, -0.01]],
-  middle: [[0.093, 0.0088, 0], [0.131, 0.0092, -0.003], [0.17, 0.0095, -0.011]],
-  ring: [[0.089, -0.0122, 0], [0.124, -0.0135, -0.003], [0.161, -0.0148, -0.011]],
-  pinky: [[0.08, -0.032, -0.001], [0.107, -0.0355, -0.004], [0.136, -0.039, -0.01]],
+  thumb: [[0.028, 0.026, -0.008], [0.061, 0.05, -0.016], [0.094, 0.062, -0.022]],
+  index: [[0.089, 0.03, 0], [0.1265, 0.0326, -0.003], [0.165, 0.0348, -0.01]],
+  middle: [[0.093, 0.0088, 0], [0.135, 0.0092, -0.003], [0.178, 0.0096, -0.011]],
+  ring: [[0.089, -0.0122, 0], [0.1275, -0.0136, -0.003], [0.168, -0.015, -0.011]],
+  pinky: [[0.08, -0.032, -0.001], [0.1097, -0.0358, -0.004], [0.1416, -0.0396, -0.01]],
 };
 const fingerBones: BoneDef[] = FINGERS.flatMap((f) => {
   const [a, b] = FINGER_JOINTS[f];
@@ -54,22 +61,22 @@ const fingerBones: BoneDef[] = FINGERS.flatMap((f) => {
 });
 
 const half: BoneDef[] = [
-  { name: 'shoulderL', parent: 'chest', pos: [0.055, 1.42, -0.005] },
-  { name: 'upperArmL', parent: 'shoulderL', pos: [0.199, 1.415, -0.01] },
-  { name: 'foreArmL', parent: 'upperArmL', pos: [0.333, 1.152, -0.02] },
+  { name: 'shoulderL', parent: 'chest', pos: [0.046, 1.395, -0.008] },
+  { name: 'upperArmL', parent: 'shoulderL', pos: [0.17, 1.395, -0.012] },
+  { name: 'foreArmL', parent: 'upperArmL', pos: [0.3012, 1.1377, -0.0212] },
   { name: 'handL', parent: 'foreArmL', pos: WRIST_L },
-  { name: 'thighL', parent: 'hips', pos: [0.095, 0.93, 0.0] },
-  { name: 'shinL', parent: 'thighL', pos: [0.11, 0.52, 0.01] },
-  { name: 'footL', parent: 'shinL', pos: [0.12, 0.095, -0.02] },
-  { name: 'toeL', parent: 'footL', pos: [0.125, 0.035, 0.11] },
+  { name: 'thighL', parent: 'hips', pos: [0.082, 0.955, 0.0] },
+  { name: 'shinL', parent: 'thighL', pos: [0.094, 0.49, 0.008] },
+  { name: 'footL', parent: 'shinL', pos: [0.104, 0.095, -0.02] },
+  { name: 'toeL', parent: 'footL', pos: [0.11, 0.035, 0.105] },
   // helper joints that take half of a limb's rotation so shoulders and hips don't collapse
-  { name: 'deltL', parent: 'shoulderL', pos: [0.199, 1.415, -0.01] },
-  { name: 'groinL', parent: 'hips', pos: [0.095, 0.93, 0.0] },
+  { name: 'deltL', parent: 'shoulderL', pos: [0.17, 1.395, -0.012] },
+  { name: 'groinL', parent: 'hips', pos: [0.082, 0.955, 0.0] },
   // half-way joints inside the elbow and knee, and a share of the wrist's turn
   // along the forearm (posed by the runtime, see Character.joints)
-  { name: 'elbowL', parent: 'upperArmL', pos: [0.333, 1.152, -0.02] },
-  { name: 'kneeL', parent: 'thighL', pos: [0.11, 0.52, 0.01] },
-  { name: 'twistL', parent: 'foreArmL', pos: [0.3875, 1.0335, -0.007] },
+  { name: 'elbowL', parent: 'upperArmL', pos: [0.3012, 1.1377, -0.0212] },
+  { name: 'kneeL', parent: 'thighL', pos: [0.094, 0.49, 0.008] },
+  { name: 'twistL', parent: 'foreArmL', pos: [0.3535, 1.0242, -0.0088] },
   ...fingerBones,
 ];
 
@@ -80,11 +87,11 @@ const mirror = (b: BoneDef): BoneDef => ({
 });
 
 export const BONES: BoneDef[] = [
-  { name: 'hips', parent: null, pos: [0, 0.98, 0] },
-  { name: 'spine', parent: 'hips', pos: [0, 1.09, -0.005] },
-  { name: 'chest', parent: 'spine', pos: [0, 1.25, -0.01] },
-  { name: 'neck', parent: 'chest', pos: [0, 1.48, -0.005] },
-  { name: 'head', parent: 'neck', pos: [0, 1.565, 0.005] },
+  { name: 'hips', parent: null, pos: [0, 0.99, 0] },
+  { name: 'spine', parent: 'hips', pos: [0, 1.085, -0.006] },
+  { name: 'chest', parent: 'spine', pos: [0, 1.228, -0.014] },
+  { name: 'neck', parent: 'chest', pos: [0, 1.437, -0.012] },
+  { name: 'head', parent: 'neck', pos: [0, 1.51, 0.004] },
   ...half,
   ...half.map(mirror),
 ];

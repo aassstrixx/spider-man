@@ -1,7 +1,7 @@
 // Original character designs: palettes, costume colour zones and accessories.
 import { HAND_END_L, bonePos, type Vec3 } from '../src/character/rig';
 import { makeBody, merge, splitByField, rigid, decal, side, type Build, type Surface } from './body';
-import { emblemSurfaces, lensSurfaces, suitSurfaces } from './hero';
+import { emblemSurfaces, lensSurfaces, seat, suitSurfaces } from './hero';
 import { brows, curls, eyes, faceSurface, glints, hairMass, hex as hexRGB, maskSurface, skinColor, type RGB } from './head';
 import { cone, ellipsoid } from './sdf';
 
@@ -46,24 +46,23 @@ export const ECHO: Palette = { suit: '#b7b3c2', accent: '#c6ff3d' };
 
 const SKIN = '#8c553a', BROW = '#17100d', HAIRS = ['#170f0c', '#23150f', '#311d13'];
 
-/** where each enlarged vertex was sculpted, so painted features stay on their forms */
+/** where each seated vertex was sculpted, so painted features stay on their forms */
 const sculpted = new WeakMap<Vec3, Vec3>();
 
-/** the head is drawn a size up, scaled about the neck so it stays seated */
-function enlargeHead(parts: Part[]) {
+/** the head is sculpted in a space of its own and set down on the neck from there */
+function seatHead(parts: Part[]) {
   const done = new Set<unknown>();
   for (const { surface } of parts) for (const v of surface.verts) {
     if (done.has(v)) continue;
     done.add(v);
-    const k = 1 + 0.085 * Math.max(0, Math.min(1, (v.p[1] - 1.55) / 0.06));
     const from = v.p;
-    v.p = [from[0] * k, 1.56 + (from[1] - 1.56) * k, from[2] * k];
+    v.p = seat(from);
     sculpted.set(v.p, from);
   }
 }
 
 export function heroParts(pal: Palette, variant: 'hero' | 'echo'): Part[] {
-  const { body, hands } = suitSurfaces();
+  const { body, hands, whole } = suitSurfaces();
   const suit = () => pal.suit;
   const parts: Part[] = [body, ...hands].map((surface) => ({ surface, color: suit }));
 
@@ -76,7 +75,7 @@ export function heroParts(pal: Palette, variant: 'hero' | 'echo'): Part[] {
     head.push({ surface: decal(mask.prims, mask.surface, [[-0.064, 1.679], [0.064, 1.679], [0.055, 1.664], [-0.055, 1.664]], 1, 0.0035, 0.003), color: () => pal.accent, glow: true, group: 'mask' });
   } else {
     // his own mark, in red on the black
-    for (const e of emblemSurfaces()) parts.push({ surface: e.surface, color: () => (e.dark ? '#93101f' : pal.accent), kind: 'mark' });
+    for (const e of emblemSurfaces(whole)) parts.push({ surface: e.surface, color: () => (e.dark ? '#93101f' : pal.accent), kind: 'mark' });
     // and on the mask, two shards of the same red for eyes
     const tones = { rim: '#12050a', fill: pal.accent };
     for (const l of lensSurfaces(mask.surface)) head.push({ surface: l.surface, color: () => tones[l.tone], kind: 'mark', group: 'mask' });
@@ -92,7 +91,7 @@ export function heroParts(pal: Palette, variant: 'hero' | 'echo'): Part[] {
     on(mass, HAIRS[0], { kind: 'hair' });
     for (const curl of curls(mass, 300)) on(curl.surface, HAIRS[curl.color], { kind: 'hair' });
   }
-  enlargeHead(head);
+  seatHead(head);
   return [...parts, ...head];
 }
 

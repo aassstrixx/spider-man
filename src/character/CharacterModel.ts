@@ -221,19 +221,19 @@ const CLOTH = `
   vec2 suitCut(vec3 p) {
     float ax = abs(p.x), y = p.y;
     // the flanks: from under the arm to the waist, the inner edge broken twice
-    float edge = y < 1.09 ? facet(y, 0.985, 0.1, 1.09, 0.068) : y < 1.19 ? facet(y, 1.09, 0.068, 1.19, 0.11) :
-      y < 1.235 ? facet(y, 1.19, 0.11, 1.235, 0.096) : facet(y, 1.235, 0.096, 1.345, 0.158);
-    float flank = min(min(ax - edge, 0.19 - ax), min(y - 0.99 - (ax - 0.11) * 0.6, 1.305 + (ax - 0.13) * 1.5 - y));
+    float edge = y < 1.015 ? facet(y, 0.94, 0.104, 1.015, 0.064) : y < 1.14 ? facet(y, 1.015, 0.064, 1.14, 0.098) :
+      y < 1.19 ? facet(y, 1.14, 0.098, 1.19, 0.086) : facet(y, 1.19, 0.086, 1.33, 0.15);
+    float flank = min(min(ax - edge, 0.19 - ax), min(y - 0.945 - (ax - 0.09) * 0.6, 1.29 + (ax - 0.13) * 1.5 - y));
     // the boots: over the ankle to low on the shin, the top cut into shards
     // (the way round the leg: 0 in front, positive to the outside, pi behind)
-    float round_ = atan(ax - 0.112, p.z + 0.005);
+    float round_ = atan(ax - 0.104, p.z + 0.005);
     float t = abs(round_);
     float top = round_ >= 0.0
       ? (t < 0.75 ? facet(t, 0.0, 0.362, 0.75, 0.292) : t < 1.6 ? facet(t, 0.75, 0.292, 1.6, 0.338) : facet(t, 1.6, 0.338, 3.1416, 0.27))
       : (t < 0.95 ? facet(t, 0.0, 0.362, 0.95, 0.284) : facet(t, 0.95, 0.284, 3.1416, 0.27));
     float boot = inside(top - y);
     // the boot's own lines: along its top, round the sole, and down the front
-    float stripe = min(min(0.0042 - abs(ax - 0.112 - p.z * 0.05), p.z - 0.02), y - 0.05);
+    float stripe = min(min(0.0042 - abs(ax - 0.104 - p.z * 0.05), p.z - 0.02), y - 0.05);
     float dark = boot * max(max(inside(y - top + 0.017), inside(0.022 - y)), inside(stripe));
     return vec2(max(inside(flank), boot), dark);
   }
