@@ -184,7 +184,7 @@ export class Game {
     // pen line, colours out of register, dots, and a new pose twelve times a second
     const drawn = this.settings.data.comic === 'off' ? 0 : 1;
     comic.ink.value = drawn * 0.62;
-    comic.dots.value = drawn * 0.6;
+    comic.dots.value = 0; // (on a small figure the dots read as pixels)
     comic.film.value = drawn;
     comic.twos.value = drawn;
   }

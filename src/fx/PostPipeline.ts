@@ -119,7 +119,7 @@ export class PostPipeline {
           if (abs(away_(here) - uHero.z) < 1.8 && length((uv - uHero.xy) * vec2(uRes.x / uRes.y, 1.0)) < uHeroR) nearHere = 0.0;
           p = mix(p, vec3(0.06, 0.035, 0.09), line * nearHere * 0.5 * uEdge);
           // (dimmer on a dark picture, or the night would fill with neon)
-          return mix(p, tint * (0.6 + 0.5 * smoothstep(0.05, 0.6, luma(p))), outer * 0.7 * uEdge);
+          return mix(p, tint * (0.55 + 0.5 * smoothstep(0.05, 0.6, luma(p))), outer * 0.6 * uEdge);
         }
         void main(){
           vec2 uv = vUv;

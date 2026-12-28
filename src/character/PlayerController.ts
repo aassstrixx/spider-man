@@ -2381,10 +2381,6 @@ export class PlayerController {
       }
     } else if (this.action) this.clipNow = this.action.name;
     this.lastSpeed = this.mode === 'ground' ? hs : this.mode === 'air' ? 5 : 0;
-    // speed lines drag behind the fastest flight and the hardest turns of the body
-    const pace = this.speed;
-    const smear = this.mode === 'ground' ? 0 : Math.max(clamp((pace - 30) / 28, 0, 1), this.action && isTrick(this.action.name) ? 0.45 : 0);
-    m.uniforms.uSmear.value.copy(this.vel).multiplyScalar(pace > 1 ? smear / pace : 0);
     this.orient(dt);
     m.update(dt);
 

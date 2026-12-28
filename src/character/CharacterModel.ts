@@ -128,7 +128,7 @@ function haloMaterial(uniforms: Record<string, { value: unknown }>): MeshBasicMa
         vSide = haloDir.x;
         float near = 0.022 * projectionMatrix[1][1] * uView.y * 0.5 / max(gl_Position.w, 0.1);
         float inkPx = min(uView.y * 0.0021, near);
-        float edgePx = min(uView.y * 0.0024, near * 1.2) * mix(0.8, 1.2, smoothstep(5.0, 14.0, gl_Position.w));
+        float edgePx = min(uView.y * 0.0014, near * 0.65);
         gl_Position.xy += haloDir * (inkPx + edgePx) * uInk * 2.0 / uView * gl_Position.w;
         if (uInk <= 0.0) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
       #endif`);
@@ -142,27 +142,22 @@ function haloMaterial(uniforms: Record<string, { value: unknown }>): MeshBasicMa
 }
 
 /**
- * Misregistered colour behind the contour, one shade to each side, which drags
- * out into jagged streaks behind a fast figure, the strokes redrawn with him.
+ * Misregistered colour behind the contour, one shade to each side: a clean line
+ * that stays whole at any speed.
  */
 function fringeMaterial(uniforms: Record<string, { value: unknown }>, color: string, side: 1 | -1): MeshBasicMaterial {
   const mat = new MeshBasicMaterial({ color, side: BackSide, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 8 });
   mat.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, uniforms, { uView: view, uFilm: comic.film, uSide: { value: side } });
-    s.vertexShader = 'uniform vec2 uView; uniform float uFilm; uniform float uSide; uniform float uTime; uniform vec3 uSmear;\n' + s.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
+    s.vertexShader = 'uniform vec2 uView; uniform float uFilm; uniform float uSide;\n' + s.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
       #ifdef USE_SKINNING
         vec2 outDir = -transformedNormal.xy;
         outDir /= max(length(outDir), 1e-4);
         // (thinner with distance, or the colours would swallow the black figure)
         float scale = min(1.0, 2.0 * projectionMatrix[1][1] / max(gl_Position.w, 0.1)) * uView.y / 1080.0;
-        vec2 shift = outDir * 2.6 + vec2(uSide * 3.4, uSide * 1.0);
-        // smear: what trails the motion is pulled back in uneven strokes
-        vec3 way = (viewMatrix * vec4(uSmear, 0.0)).xyz;
-        float behind = max(0.0, -dot(-transformedNormal, way));
-        float stroke = step(0.45, fract(sin(dot(floor(position * vec3(22.0, 14.0, 22.0)), vec3(12.99, 78.23, 37.72)) + floor(uTime * 12.0)) * 43758.5));
-        shift -= way.xy * behind * stroke * (19.0 + uSide * 4.0);
-        // the strokes lie behind the figure, never across him
-        vec4 deeper = projectionMatrix * (mvPosition - vec4(0.0, 0.0, 0.3 + 0.6 * step(0.05, behind * stroke), 0.0));
+        vec2 shift = outDir * 1.5 + vec2(uSide * 1.9, uSide * 0.55);
+        // it lies behind the figure, never across him
+        vec4 deeper = projectionMatrix * (mvPosition - vec4(0.0, 0.0, 0.3, 0.0));
         gl_Position.z = deeper.z / deeper.w * gl_Position.w;
         gl_Position.xy += shift * scale * uFilm * 2.0 / uView * gl_Position.w;
         if (uFilm <= 0.0) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
@@ -423,7 +418,7 @@ export class Character {
   /** the share each clip has in the pose now, what it is heading for, and how fast (per second) */
   private weights = new Map<AnimationAction, { now: number; to: number; rate: number }>();
   private materials: (MeshToonMaterial | MeshBasicMaterial)[] = [];
-  readonly uniforms = { uRim: { value: new Color('#5fd0ff') }, uCamo: { value: 0 }, uTime: { value: 0 }, uFlash: { value: 0 }, uSmear: { value: new Vector3() } };
+  readonly uniforms = { uRim: { value: new Color('#5fd0ff') }, uCamo: { value: 0 }, uTime: { value: 0 }, uFlash: { value: 0 } };
   /** every bone, the pose last drawn and the live one put by while the drawing shows (10 numbers a bone) */
   private skeleton: Bone[] = [];
   private drawn = new Float32Array(0);
