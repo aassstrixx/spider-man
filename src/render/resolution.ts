@@ -1,14 +1,14 @@
 // How sharply the game is drawn. It starts at the screen's own pixels, within a
 // budget for the quality level, and then follows the frame time: a machine with
-// room to spare is given more, one that cannot keep up less, but never under the
-// window's own size: below it the hero breaks into squares in flight, which is
-// when frames are slowest (on low it is fixed, a little under).
+// room to spare is given more, one that cannot keep up less, but not far under
+// the window's own size: much below it the hero breaks into squares in flight
+// (on low it is fixed, a little under).
 import type { Quality } from '../core/Settings';
 
 /** pixels a level starts with at most: about 1440p, and 4K on high */
 const BUDGET: Record<Quality, number> = { low: 1.2e6, medium: 3.8e6, high: 8.3e6 };
 /** of the window's own size: the least that is drawn when frames are slow */
-const FLOOR = 1;
+const FLOOR = 0.85;
 
 export class Resolution {
   /** the factor the frame time has brought us to */

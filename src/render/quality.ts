@@ -22,6 +22,6 @@ export interface RenderLevel {
 
 export const LEVELS: Record<Quality, RenderLevel> = {
   low: { samples: 2, bloomLevels: 3, bloomStart: 2, aoSamples: 0, air: null, mirror: null, probe: null, smear: false },
-  medium: { samples: 4, bloomLevels: 4, bloomStart: 1, aoSamples: 8, air: { scale: 0.25, steps: 12, lights: 12 }, mirror: { scale: 0.35, far: 450 }, probe: { face: 96, width: 384, every: 4 }, smear: true },
+  medium: { samples: 4, bloomLevels: 4, bloomStart: 1, aoSamples: 8, air: { scale: 0.25, steps: 12, lights: 12 }, mirror: { scale: 0.3, far: 320 }, probe: { face: 96, width: 384, every: 4 }, smear: true },
   high: { samples: 4, bloomLevels: 5, bloomStart: 1, aoSamples: 12, air: { scale: 0.5, steps: 20, lights: 24 }, mirror: { scale: 0.5, far: 700 }, probe: { face: 192, width: 768, every: 3 }, smear: true },
 };

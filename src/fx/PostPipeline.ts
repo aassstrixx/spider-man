@@ -37,6 +37,7 @@ export class PostPipeline {
   private lights = new Lights();
   private mirrors = new Reflections();
   private level: RenderLevel = LEVELS.medium;
+  private frame = 0;
   private size = new Vector2(2, 2);
   readonly uniforms = {
       // (how far the street itself is held in shade by day, to frame the washed distance)
@@ -281,10 +282,15 @@ export class PostPipeline {
     u.uPlanes.value.set(camera.near, camera.far);
     camera.updateMatrixWorld();
     this.mirrors.update(r, scene, camera);
+    // after dark the shadows are faint and hardly move: drawn every third frame
+    const dark = sky.light.night > 0.8;
+    r.shadowMap.autoUpdate = false;
+    r.shadowMap.needsUpdate = !dark || this.frame++ % 3 === 0;
     r.setRenderTarget(this.target);
     r.render(scene, camera);
     const depth = this.target.depthTexture!;
-    u.tAO.value = level.aoSamples ? this.occlusion.render(r, depth, camera) : OPEN;
+    // (nor is there any use working out the shade of corners in the dark)
+    u.tAO.value = level.aoSamples && !dark ? this.occlusion.render(r, depth, camera) : OPEN;
     u.uInk.value = look.ink;
     u.uEdge.value = look.edge;
     u.uDots.value = look.halftone;

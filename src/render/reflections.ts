@@ -155,6 +155,7 @@ export class Reflections {
     };
   }
   private open = false;
+  private tick = 0;
 
   private poll(renderer: WebGLRenderer) {
     const gl = renderer.getContext() as WebGL2RenderingContext;
@@ -225,8 +226,11 @@ export class Reflections {
 
       if (this.probeLevel) this.capture(renderer, scene, eye);
 
-      if (wantGround || wantWater) {
-        // one mirror a frame: each keeps the matrix it was drawn with until its turn comes again
+      // a mirror every other frame is plenty: a stale one still carries the matrix it was drawn with
+      this.tick ^= 1;
+      const bare = (wantGround && !this.ground.fresh) || (wantWater && !this.water.fresh);
+      if ((wantGround || wantWater) && (this.tick || bare)) {
+        // one mirror at a time: each keeps the matrix it was drawn with until its turn comes again
         const both = wantGround && wantWater;
         const mirror = both ? (this.turn++ % 2 ? this.water : this.ground) : wantGround ? this.ground : this.water;
         const hidden = this.trim(scene, eye, this.level!.far, mirror === this.ground);
