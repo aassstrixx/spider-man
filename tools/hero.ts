@@ -269,6 +269,29 @@ function surfaceOf(m: ReturnType<typeof modelled>[string], skin: (p: Vec3, extra
   return { verts, tris: Array.from(m.tris), arm: Array.from(m.extra) };
 }
 
+/**
+ * Lay down the pimples the thinning of the mesh leaves: a vertex with only three
+ * neighbours stands proud of them and catches the light as a speck.
+ */
+function layPimples(s: Surface) {
+  const near: Set<number>[] = s.verts.map(() => new Set());
+  for (let i = 0; i < s.tris.length; i += 3) {
+    for (let k = 0; k < 3; k++) {
+      const a = s.tris[i + k], b = s.tris[i + ((k + 1) % 3)];
+      near[a].add(b);
+      near[b].add(a);
+    }
+  }
+  s.verts.forEach((v, i) => {
+    if (near[i].size !== 3) return;
+    const about = [...near[i]].map((j) => s.verts[j]);
+    const mean = (f: (u: Vert) => Vec3) => [0, 1, 2].map((k) => about.reduce((q, u) => q + f(u)[k], 0) / 3) as Vec3;
+    const n = mean((u) => u.n), len = Math.hypot(...n) || 1;
+    v.p = mean((u) => u.p);
+    v.n = [n[0] / len, n[1] / len, n[2] / len];
+  });
+}
+
 /** hand the bones over more gradually across the skin of a part, so that it stretches and does not crease */
 function easeSkin(s: Surface, weight: (p: Vec3) => number, rounds: number) {
   const near: Set<number>[] = s.verts.map(() => new Set());
@@ -303,6 +326,7 @@ function easeSkin(s: Surface, weight: (p: Vec3) => number, rounds: number) {
 export function suitSurfaces(): { body: Surface; hands: Surface[]; whole: Surface & { arm: number[] } } {
   const m = modelled();
   const body = surfaceOf(m.body, (p, arm) => bodySkin(p, arm));
+  layPimples(body);
   easeSkin(body, ([x, y, z]) => smoothstep(1, 0.55, Math.hypot((Math.abs(x) - 0.175) / 0.105, (y - 1.365) / 0.135, z / 0.14)), 40);
   // (the marks are laid on the body as it was before it was cut)
   const whole = { verts: body.verts.slice(), tris: body.tris.slice(), arm: body.arm };

@@ -155,8 +155,8 @@ check('letting go of Shift keeps hold, Space jumps off', drop.mode === 'air', JS
 const TRICK_NAMES = 'twist|screw|spin|star|scissor|butterfly|grab|lotus|scorpion|flare|windmill|flip|pike|double|swan|webster|arabian|cannonball|backflip|layout|jackknife|gainer|full_out|eagle|kickout|rodeo|pir_\\w+|axel_[lr]|straddle|stag_[lr]|coil_[lr]|split_flip|knee_grab|heron|reach_flip|hurdle_twist|corkscrew_[lr]|wallflip|wallspin|snap_\\w+|line_(spin|flip|scissor|fan|whirl|overhead|cork|stag|pretzel|heron|knees)';
 const flights = await page.evaluate((names) => {
   const g = window.__game, T = window.T, p = g.player, TRICK = new RegExp(`^(${names})$`);
-  // open ground in the square (the story itself starts on a roof above it)
-  const s = { x: 383, y: 2.85, z: -130.6 };
+  // open air down an avenue: room ahead, towers to both sides to hang from
+  const s = { x: 360, z: -75 };
   const watch = (n, each) => {
     const seen = [];
     let last = '';
@@ -233,7 +233,7 @@ const down = await page.evaluate(() => {
   const g = window.__game, T = window.T, p = g.player;
   g.begin(false);
   T.clear();
-  p.teleport(new T.V(383, 33, -130.6), 0);
+  p.teleport(new T.V(360, 33, -75), 0);
   p.mode = 'air';
   g.camera.snap(p);
   T.press('KeyW', true);
@@ -254,7 +254,7 @@ const style = await page.evaluate(() => {
   const g = window.__game, T = window.T, p = g.player;
   g.begin(false);
   T.clear();
-  p.teleport(new T.V(383, 50, -130.6), 0);
+  p.teleport(new T.V(360, 50, -75), 0);
   p.mode = 'air';
   p.vel.set(0, 0, 18);
   g.camera.yaw = 0;
