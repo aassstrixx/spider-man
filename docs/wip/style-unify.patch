@@ -1,0 +1,1860 @@
+diff --git a/docs/spiderverse-look.md b/docs/spiderverse-look.md
+index 769b19d..a98d500 100644
+--- a/docs/spiderverse-look.md
++++ b/docs/spiderverse-look.md
+@@ -1,12 +1,37 @@
+-# The «Мультфильм» picture style
++# The painted look of «Комикс + реализм»
+ 
+-A fourth style in Settings, beside «Комикс», «Комикс + реализм» (still the
+-default, unchanged) and «Реализм». It borrows rendering **techniques** from
+-painted comic-book animation, the Spider-Verse films among them. No frame,
+-artwork, composition, character, costume, sign, logo or texture from any film is
+-recreated, and no pixel of any reference picture is in the game or the
++The default style is one picture: realistic materials, light and reflections,
++and over them the palette, light and haze of painted comic-book animation, the
++Spider-Verse films among it. (For a while the painted look was a style of its
++own, «Мультфильм»; a saved choice of it now means «Комикс + реализм».)
++«Комикс» and «Реализм» are as before.
++
++It borrows rendering **techniques** and mood only. No frame, artwork,
++composition, character, costume, sign, lettering, logo or texture from any film
++is recreated, and no pixel of any reference picture is in the game or the
+ repository. The city, signs and figures are the game's own.
+ 
++## What the picture does
++
++| | |
++|---|---|
++| **A hue for every house** | indigo, violet, teal, blue-grey, plum and blue after dark; teal, white, brick red, gold, rose, cyan glass and untinted by day, on stone and on what the glass mirrors |
++| **Night** | the sky is blue-violet grey, never black; windows are dashes, clusters and runs, with one habit and one lamp colour to a house and now and then magenta, cyan, lime or amber; a few lit crowns and crimson corner lamps; the foot of the streets glows cool white-cyan; before the dead of night the far windows burn orange |
++| **Rain at night** | one side of every street leans magenta, the other cyan, on stone, glass and wet asphalt |
++| **Dusk** | dark cool blocks near at hand, the far skyline flat shapes of pink paint under a painted pink sky |
++| **Day** | teal shade and dark feet of houses near at hand against a warm washed distance; broad upright reflections down the glass; a broken light stroke on some near edges |
++| **Distance** | flat layers, each paler than the one before |
++
++## What was taken out, and why
++
++The user's complaint was dirt, pixels and buildings bent out of shape in the
++distance. None of these is in the default style any more: offset colour plates,
++brush displacement of the finished frame, dots round glows, Ben-Day dots and
++hatching on surfaces, pen lines, strips dragged across glass reflections, motion
++blur. Windows that would be smaller than about three pixels melt into their mean
++(`paintCalm`) or, at night, join into larger marks (`paintDashes`), so that a far
++wall neither beats against the screen nor boils when the camera moves.
++
+ ## Techniques studied
+ 
+ Taken from search-result summaries of the pages below. The session could not
+@@ -14,71 +39,56 @@ open `awn.com`, `foundry.com` or `history.siggraph.org` (outside its allowed
+ network), so none of these pages was read in full, and nothing here is a
+ studio specification.
+ 
+-| technique, as reported | how sure | what the game does with it |
+-|---|---|---|
+-| Out-of-focus areas are not blurred but pushed out of register into offset colour channels | reported by several pages | plates part by under two pixels, only far off and round glows; no blur, no motion blur |
+-| Halftone (Ben-Day) dots and line hatching in place of smooth gradients | several pages; they disagree on whether dots belong to light or shade | dots where light turns to shade and in near shade, pen strokes on faces turned from the sun, both fixed to surfaces |
+-| Offsets emulate the imperfect colour plates of printed comics | Foundry, AWN | same plates as above |
+-| The graphic look is built largely in compositing; painterly nodes work on 3D renders | Foundry; SIGGRAPH talk listing by Davignon and St. Clair | a loose brush in the post pass moves far pixels in dabs anchored to the world |
+-| Painterly production art led to brush and line tools | motionpictures.org, beforesandafters | brush dabs on surfaces, broken accent strokes on roof edges and corners, flat patches in the sky |
+-| Bold palettes, one colour leading a scene | interviews with the production designer | each hour has its own two colours (below) |
+-| Animation held on twos | studio notes | not used: it would fight a game's controls |
++| technique, as reported | what the game does with it |
++|---|---|
++| The comic layer sits on top of a picture grounded in close observation of the real world (Creative Bloq, on the production designer) | realistic materials and light stay; the palette and haze lie over them |
++| Out-of-focus areas and print imperfections are shown as offset colour channels (several pages) | not used: the user saw it as distortion |
++| Halftone dots and line hatching instead of smooth gradients (several pages) | not used: on a game screen they read as noise and crawl in motion |
++| Painterly environments need control of brushwork across depth; depth of field is handled as painting, not as lens blur (interview with a production designer, IndieWire; VFX Voice) | detail falls away with distance into calm flat tone, with no blur |
++| Environments were painted directly (Foundry, on Mari) | flat patches of paint in the sky, one tone to a group of floors and bays |
++| Bold palettes, one colour leading a scene (interviews with the production designer) | each hour has its own sky and its own two lights |
++| Animation held on twos (studio notes) | the game's character animation is not part of this style |
++
++No source was found for how the films build their night skies, windows, layered
++distance or the reflections in glass. Those follow the user's own reference
++pictures.
+ 
+ Sources:
+ 
+-- https://www.awn.com/print/animationworld/rewriting-visual-rule-book-spider-man-spider-verse
++- https://www.creativebloq.com/advice/7-hidden-design-secrets-from-into-the-spider-verse
++- https://www.indiewire.com/features/animation/spider-man-across-the-spider-verse-animated-worlds-interview-1234874269/
++- https://vfxvoice.com/diversity-reigns-supreme-in-spider-man-across-the-spider-verse/
+ - https://www.foundry.com/insights/film-tv/graphic-look-in-comp-spiderman
+-- https://foundry.com/insights/film-tv/across-the-spider-verse-nuke-mari-katana
++- https://www.foundry.com/insights/film-tv/across-the-spider-verse-nuke-mari-katana
++- https://www.awn.com/print/animationworld/rewriting-visual-rule-book-spider-man-spider-verse
+ - https://history.siggraph.org/learning/non-photorealistic-compositing-of-the-spider-verse-by-davignon-and-st-clair/
+-- https://www.cartoonbrew.com/feature-film/if-its-not-broke-break-it-sony-imageworks-renegade-approach-to-spider-man-into-the-spider-verse-167321.html
+ - https://www.cartoonbrew.com/feature-film/spider-man-into-the-spider-verse-production-design-is-about-character-not-style-168137.html
+-- https://www.motionpictures.org/2023/06/spider-man-across-the-spider-verse-look-of-picture-supervisor-bret-st-clair-on-spider-punk-mumbattan-more/
+-- https://beforesandafters.com/2023/06/28/this-was-the-first-cg-animated-movie-ive-ever-heard-of-that-actually-had-a-dedicated-inking-team/
+-- https://stillslab.com/news/into-the-spider-verse-how-animators-reinvented-cinematography-without-a-camera
+-- https://en.wikipedia.org/wiki/Ben_Day_process
+-
+-## Qualities aimed for
+-
+-From the user's own style references (mood only):
+-
+-- **Night:** deep ultramarine, nearly one colour; near blocks as dark
+-  silhouettes, distance fading to lighter blue in layers; windows as small cyan
+-  specks in runs; small crimson lamps on some roofs.
+-- **Rainy night:** magenta-red against cyan, each side of a street lit its own
+-  colour; mirror-wet asphalt with the reflections dragged into strokes.
+-- **Dusk:** dark cool blocks and roofs near at hand; far skyline as flat pink
+-  shapes; a painted pink sky.
+-- **Blue hour:** indigo, with warm window light far off.
+-- **Day:** dark, saturated foreground (teal shade, some blocks washed orange,
+-  red or gold) against a warm, washed-out distance.
+ 
+ ## Where it lives
+ 
+-Everything is behind the style: the shaders read switches that are zero in the
+-other three styles.
++The shaders read `PAINTED`, which is zero in the other two styles.
+ 
+ | file | what |
+ |---|---|
+-| `src/render/look.ts` | the style's switches: `dots`, `hatch`, `plates`, `keys`, `brush`, `glowDots`, `lines`, `paint` |
+-| `src/render/toonSurface.ts` | dots, strokes, brush dabs and coloured key and rim on every lit material |
+-| `src/render/toonFacade.ts` | buildings: specks at night, flat shapes at dusk, dark foreground by day, roof accents |
+-| `src/render/toonPrint.ts` | the finished frame: far brush, offset plates, dots round glows, the street held in shade by day |
+-| `src/world/sky.ts` | the style's own hours (`TOON_TIMELINE`) and the rain's two lights |
+-
+-Each element can be switched off on its own through its number in `look.ts`
+-(`lines`, thin creases close by, ships switched off: the user disliked outlines).
++| `src/render/look.ts` | the styles; `paint` is this look |
++| `src/render/paintFacade.ts` | buildings: hues, windows, reflections, roofs, calm distance |
++| `src/render/paintLight.ts` | warm light, cool shade and a coloured rim on every lit material |
++| `src/world/sky.ts` | the hours (`PAINTED_TIMELINE`) and the rain's two lights |
++| `src/world/atmosphere.ts` | distance in layers, the glow in the streets |
++| `src/fx/PostPipeline.ts` | by day, the street near at hand held in shade |
+ 
+ ## Rendering and checking
+ 
+ ```sh
+ node_modules/.bin/vite --config tools/gfx/vite.gfx.mjs --port 5401 --strictPort &
+ export GFX_OUT=/tmp/gfx
+-python3 tools/gfx/toon.py && node tools/gfx/looks.mjs $GFX_OUT/toon_pairs.json && python3 tools/gfx/toon.py sheet
++node tools/gfx/looks.mjs "$(python3 tools/gfx/compare.py plan new http://localhost:5401/)"
++# "old": the same from a server of the commit to compare with, then
++python3 tools/gfx/compare.py sheet
++# cost of a frame, feature by feature, on the level HIGH
++node tools/gfx/bench.mjs http://localhost:5401/ bench.json
+ ```
+ 
+-Set `GFX_URL` to the server's address if it is not port 5401. With the software
+-renderer a view takes 20 to 90 seconds, so render a few numbers at a time
+-(`toon.py 1 2 3`).
+-
+-Pictures made here come from a software renderer. Frame rate on a real GPU has
+-not been measured.
++With the software renderer a view takes 20 to 90 seconds. Pictures and costs
++made here come from that renderer. Frame rate on a real GPU has not been
++measured.
+diff --git a/src/core/Game.ts b/src/core/Game.ts
+index da1c99c..f368e55 100644
+--- a/src/core/Game.ts
++++ b/src/core/Game.ts
+@@ -405,7 +405,7 @@ export class Game {
+   private edgeClock = 0;
+ 
+   private jolt(amount: number) {
+-    if (look.offset > 0 || look.plates > 0) this.post.uniforms.uJolt.value = amount;
++    if (look.offset > 0) this.post.uniforms.uJolt.value = amount;
+   }
+ 
+   /** how far to the right of the view a point lies, -1..1 */
+diff --git a/src/core/Settings.ts b/src/core/Settings.ts
+index f70c91d..9767677 100644
+--- a/src/core/Settings.ts
++++ b/src/core/Settings.ts
+@@ -1,9 +1,9 @@
+ export type Quality = 'low' | 'medium' | 'high';
+-export type Comic = 'off' | 'light' | 'full' | 'toon';
++export type Comic = 'off' | 'light' | 'full';
+ 
+ export interface SettingsData {
+   quality: Quality;
+-  /** the style of the picture: 'full' the drawn page, 'light' comic and realism, 'off' realism, 'toon' the animated film */
++  /** the style of the picture: 'full' the drawn page, 'light' comic and realism, 'off' realism */
+   comic: Comic;
+   /** which defaults these settings were saved under */
+   rev: number;
+@@ -35,6 +35,8 @@ export class Settings {
+     try { saved = JSON.parse(localStorage.getItem(KEY) ?? '{}'); } catch { /* storage may be unavailable */ }
+     // (the default look changed to comic and realism: settings saved before that carry the old one)
+     if (Object.keys(saved).length && (saved.rev ?? 1) < 2) delete saved.comic;
++    // (the animated film was a style of its own for a while; it is part of 'light' now)
++    if ((saved.comic as string) === 'toon') saved.comic = 'light';
+     this.data = { ...DEFAULTS, ...saved, rev: 2, bindings: { ...DEFAULT_BINDINGS, ...(saved.bindings ?? {}) } };
+   }
+ 
+diff --git a/src/fx/PostPipeline.ts b/src/fx/PostPipeline.ts
+index 96d5647..9118b89 100644
+--- a/src/fx/PostPipeline.ts
++++ b/src/fx/PostPipeline.ts
+@@ -4,15 +4,13 @@
+ // (ink lines, banded light, dots and hatching in the shade, a slight plate
+ // offset) and the few gameplay overlays.
+ import {
+-  Color, DataTexture, DepthTexture, HalfFloatType, RGBAFormat, Vector2, Vector3, WebGLRenderTarget,
+-  type PerspectiveCamera, type Scene, type ShaderMaterial, type Texture, type WebGLRenderer,
++  Color, DataTexture, DepthTexture, HalfFloatType, RGBAFormat, Vector2, Vector3, WebGLRenderTarget, type PerspectiveCamera, type Scene, type ShaderMaterial, type Texture, type WebGLRenderer, Matrix4,
+ } from 'three';
+ import type { Quality } from '../core/Settings';
+ import '../render/glowMask';
+ import '../render/photoLight';
+-import { look, printScale } from '../render/look';
+-import '../render/toonSurface';
+-import { PRINT_PARS, PRINT_UNIFORMS, setCamera } from '../render/toonPrint';
++import '../render/paintLight';
++import { look } from '../render/look';
+ import { sky } from '../world/sky';
+ import { Air } from '../render/air';
+ import { Occlusion } from '../render/ao';
+@@ -41,7 +39,8 @@ export class PostPipeline {
+   private level: RenderLevel = LEVELS.medium;
+   private size = new Vector2(2, 2);
+   readonly uniforms = {
+-    ...PRINT_UNIFORMS(),
++      // (how far the street itself is held in shade by day, to frame the washed distance)
++      uStreetShade: { value: 0 }, uInvViewProj: { value: new Matrix4() }, uEye: { value: new Vector3() },
+     tColor: { value: null as unknown }, tDepth: { value: null as unknown }, tBloom: { value: null as unknown },
+     tAO: { value: OPEN as unknown }, tAir: { value: NONE as unknown },
+     uRes: { value: new Vector2(1, 1) }, uTime: { value: 0 }, uFlash: { value: 0 }, uFlashColor: { value: new Color('#ffffff') },
+@@ -68,11 +67,11 @@ export class PostPipeline {
+         uniform vec3 uFlashColor; uniform vec2 uCamoCentre, uStreakCentre;
+         uniform float uInk, uDots, uBands, uOffset, uPhoto, uJolt; uniform vec2 uPlanes;
+         uniform float uExposure, uContrast, uLift, uSat; uniform vec3 uShade, uDeep, uLight;
++        uniform float uStreetShade; uniform mat4 uInvViewProj; uniform vec3 uEye;
+         varying vec2 vUv;
+         // proportional to 1/distance, which is linear across any flat surface on screen
+         float nearness(vec2 uv){ return uPlanes.y / (uPlanes.y - uPlanes.x) - texture2D(tDepth, uv).x; }
+         float luma(vec3 c){ return dot(c, vec3(0.299, 0.587, 0.114)); }
+-        ${PRINT_PARS}
+         // the ACES filmic curve, as fitted by Stephen Hill (and used by three.js)
+         vec3 filmic(vec3 c){
+           c = mat3(0.59719, 0.07600, 0.02840, 0.35458, 0.90834, 0.13383, 0.04823, 0.01566, 0.83777) * (c / 0.6);
+@@ -89,29 +88,10 @@ export class PostPipeline {
+             float m = smoothstep(0.2, 0.02, length(q * vec2(1.6, 1.0))) * uCamo;
+             uv += vec2(sin(uv.y * 130.0 + uTime * 9.0), cos(uv.x * 90.0 + uTime * 7.0)) * 0.006 * m;
+           }
+-          // one pixel of a 720p picture
+-          vec2 fine = vec2(uRes.y / uRes.x, 1.0) / 720.0;
+-          // painted distance: dabs that stay with what they paint
+-          if (uBrush > 0.0) {
+-            float away_ = smoothstep(70.0, 320.0, farAt(uv));
+-            if (away_ > 0.0) uv += brushAt(uv, 22.0) * fine * 4.0 * away_ * uBrush;
+-          }
+           vec4 scene = texture2D(tColor, uv);
+           vec3 col = clamp(scene.rgb, 0.0, 8.0);
+-          // the plates part with distance, where a lens would have blurred
+-          if (uPlates > 0.0) {
+-            vec2 part = vec2(1.0, 0.4) * fine * 1.7 * uPlates;
+-            // (only where all of it is far, or near things would grow coloured borders)
+-            float gone = smoothstep(55.0, 300.0, min(farAt(uv), min(farAt(uv + part), farAt(uv - part))));
+-            // and round anything bright enough to glow, near or far
+-            gone = max(gone, smoothstep(0.12, 0.6, luma(texture2D(tBloom, uv).rgb * uBloom)) * 0.8);
+-            if (gone > 0.0) {
+-              col.r = mix(col.r, clamp(texture2D(tColor, uv + part * gone).r, 0.0, 8.0), min(gone * 2.0, 1.0));
+-              col.b = mix(col.b, clamp(texture2D(tColor, uv - part * gone).b, 0.0, 8.0), min(gone * 2.0, 1.0));
+-            }
+-          }
+           // the plates sit a hair out of register towards the edges of the page
+-          vec2 slip = centre * (0.0008 * smoothstep(0.35, 0.75, length(centre)) * uOffset + uJolt * 0.012 * step(0.001, uOffset + uPlates));
++          vec2 slip = centre * (0.0008 * smoothstep(0.35, 0.75, length(centre)) * uOffset + uJolt * 0.012 * step(0.001, uOffset));
+           if (dot(slip, slip) > 1e-7) {
+             col.r = clamp(texture2D(tColor, uv + slip).r, 0.0, 8.0);
+             col.b = clamp(texture2D(tColor, uv - slip).b, 0.0, 8.0);
+@@ -129,18 +109,14 @@ export class PostPipeline {
+           float open = mix(texture2D(tAO, uv).r, 1.0, clamp(scene.a, 0.0, 1.0));
+           col *= mix(mix(vec3(0.34, 0.3, 0.46), vec3(0.32, 0.32, 0.34), uPhoto), vec3(1.0), open);
+           col += texture2D(tAir, uv).rgb;
+-          if (uStreetShade > 0.0 && texture2D(tDepth, uv).x < 0.999999) {
+-            vec3 at = worldAt(uv);
+-            float street = (1.0 - smoothstep(0.5, 2.2, at.y)) * (1.0 - smoothstep(30.0, 170.0, length(at - uEye)));
++          float deep_ = texture2D(tDepth, uv).x;
++          if (uStreetShade > 0.0 && deep_ < 0.999999) {
++            vec4 at = uInvViewProj * vec4(uv * 2.0 - 1.0, deep_ * 2.0 - 1.0, 1.0);
++            at.xyz /= at.w;
++            float street = (1.0 - smoothstep(0.5, 2.2, at.y)) * (1.0 - smoothstep(30.0, 170.0, length(at.xyz - uEye)));
+             col *= mix(vec3(1.0), vec3(0.42, 0.5, 0.74), street * uStreetShade);
+           }
+-          vec3 glow_ = texture2D(tBloom, uv).rgb * uBloom;
+-          col += glow_;
+-          if (uGlowDots > 0.0) {
+-            // the halo round what shines, printed in dots of its own colour
+-            float halo = smoothstep(0.02, 0.45, luma(glow_)) * (1.0 - clamp(scene.a * 2.0, 0.0, 1.0));
+-            if (halo > 0.0) col += glow_ / max(luma(glow_), 0.02) * glowScreen(uv, halo * 0.55) * halo * 0.22 * uGlowDots;
+-          }
++          col += texture2D(tBloom, uv).rgb * uBloom;
+           if (rimM > 0.01) {
+             // thin lines of light racing outwards, never the same twice in a row
+             float spoke = atan(away.y, away.x) * 38.197;           // 240 spokes a turn
+@@ -209,16 +185,6 @@ export class PostPipeline {
+             ink = max(ink, smoothstep(0.0035, 0.011, max(abs(lx), abs(ly))) * step(max(abs(lx), abs(ly)), 0.03) * (1.0 - smoothstep(30.0, 100.0, dist)) * 0.6);
+             p = mix(p, mix(vec3(0.11, 0.045, 0.14), vec3(0.04, 0.035, 0.05), uPhoto), ink * 0.85 * uInk);
+           }
+-          if (uLines > 0.0) {
+-            // fine pen lines where two faces meet close by
+-            vec2 px = fine * 1.0;
+-            float w0 = nearness(uv), wl = nearness(uv - vec2(px.x, 0.0)), wr = nearness(uv + vec2(px.x, 0.0));
+-            float wd = nearness(uv - vec2(0.0, px.y)), wu = nearness(uv + vec2(0.0, px.y));
+-            float closest = max(w0, max(max(wl, wr), max(wd, wu)));
+-            float crease = max(abs(wl + wr - 2.0 * w0), abs(wu + wd - 2.0 * w0)) / max(closest, 1e-7);
+-            float line_ = smoothstep(0.003, 0.01, crease) * step(crease, 0.035) * (1.0 - smoothstep(14.0, 45.0, farAt(uv)));
+-            p = mix(p, p * vec3(0.3, 0.2, 0.45), line_ * 0.7 * uLines);
+-          }
+           col = pow(max(p, 0.0), vec3(2.2));
+           float vig = smoothstep(1.02, 0.34, length(centre));
+           col *= mix(mix(vec3(0.78, 0.78, 0.88), vec3(0.84), uPhoto), vec3(1.0), vig);
+@@ -263,10 +229,7 @@ export class PostPipeline {
+     const g = grade();
+     u.uPlanes.value.set(camera.near, camera.far);
+     camera.updateMatrixWorld();
+-    // (mirrors and the glass panorama are small pictures of their own: no printed dots in them)
+-    printScale(0);
+     this.mirrors.update(r, scene, camera);
+-    printScale(Math.max(1, this.size.y / 720));
+     r.setRenderTarget(this.target);
+     r.render(scene, camera);
+     const depth = this.target.depthTexture!;
+@@ -274,18 +237,15 @@ export class PostPipeline {
+     u.uInk.value = look.ink;
+     u.uDots.value = look.halftone;
+     // (over a photograph, bands drawn across the picture turn textures blotchy: there only the light steps)
+-    u.uBands.value = look.photo || look.keys ? 0 : look.cel;
++    u.uBands.value = look.photo ? 0 : look.cel;
+     u.uOffset.value = look.offset;
+-    u.uPlates.value = look.plates;
+-    u.uBrush.value = look.brush;
+-    u.uGlowDots.value = look.glowDots;
+-    u.uLines.value = look.lines;
++    // (the painted picture keeps its own tone curve, and has no motion blur)
++    u.uPhoto.value = look.photo && !look.paint ? 1 : 0;
++    u.uSmear.value = this.level.smear && !look.paint ? 1 : 0;
+     // by day only: neither after dark nor under the pink of the evening
+     u.uStreetShade.value = look.paint * Math.max(0, 1 - sky.light.night * 3) * Math.min(1, Math.abs(sky.hour - 18.4) / 1.2);
+-    // no motion blur in the animated film
+-    u.uSmear.value = level.smear && !look.plates ? 1 : 0;
+-    setCamera(u, camera);
+-    u.uPhoto.value = look.photo ? 1 : 0;
++    u.uInvViewProj.value.multiplyMatrices(camera.matrixWorld, camera.projectionMatrixInverse);
++    u.uEye.value.setFromMatrixPosition(camera.matrixWorld);
+     let air: Texture = NONE;
+     if (level.air && look.volumetric && (g.sunAir > 0.00005 || g.lampAir > 0.001)) {
+       const eye = new Vector3().setFromMatrixPosition(camera.matrixWorld);
+diff --git a/src/render/grade.ts b/src/render/grade.ts
+index e3bac49..79d6581 100644
+--- a/src/render/grade.ts
++++ b/src/render/grade.ts
+@@ -55,14 +55,16 @@ export function grade(): Grade {
+   out.sun.copy(l.sun).multiplyScalar(l.sunI);
+   out.sunAir = (0.00022 + 0.0009 * low + 0.00012 * night + 0.0016 * fog + 0.0005 * fall + 0.0003 * snow) * (1 - 0.82 * overcast);
+   out.lampAir = night * (0.02 + 0.06 * fall + 0.1 * fog + 0.04 * snow);
+-  if (!look.photo && look.keys) {
+-    // the animated film: each hour pushed further towards its own two colours
++  if (look.paint) {
++    // the painted picture: each hour pushed further towards its own two colours
+     out.exposure = 1.0 + 0.1 * day - 0.05 * storm;
+     out.contrast += 0.1 - 0.05 * fog;
+     out.lift *= 0.4;                     // dark things stay dark: they frame the pale distance
+     out.sat += 0.04 * (1 - fog * 0.5);
++    // (real materials take light a little darker than the flat ones of the drawn page)
++    out.exposure *= 1.04;
+   }
+-  if (look.photo) {
++  if (look.photo && !look.paint) {
+     // one camera for every hour: exposure, then the filmic curve does the rest
+     out.exposure = (1.13 + 0.03 * night + 0.1 * overcast * day - 0.14 * low * (1 - overcast)) * (1 - 0.06 * storm);
+     out.contrast = 0.04 - 0.03 * fog;
+diff --git a/src/render/heroPhoto.ts b/src/render/heroPhoto.ts
+index b0535ae..b7bdc9a 100644
+--- a/src/render/heroPhoto.ts
++++ b/src/render/heroPhoto.ts
+@@ -35,18 +35,18 @@ const NIGHT_LATEX = `
+     // (broad and soft: anything narrow along a silhouette reads as a drawn line)
+     outgoingLight += vec3(0.10, 0.19, 0.38) * smoothstep(0.2, 1.0, 1.0 - facing) * 0.22 * NIGHT * RIMLIGHT;`;
+ 
+-/** the animated style's two-colour rim on the suit: warm and violet by day, cyan and magenta after dark */
++/** the painted style's two-colour rim on the suit: warm and violet by day, cyan and magenta after dark */
+ const TOON_LATEX = `
+     float grazing = smoothstep(0.45, 0.95, 1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0));
+     float lightSide = smoothstep(-0.25, 0.3, dot(normal, normalize((viewMatrix * vec4(SUNDIR, 0.0)).xyz)));
+     vec3 keyRim = mix(mix(vec3(0.04, 0.35, 0.55), vec3(0.95, 0.5, 0.22), lightSide), mix(vec3(0.85, 0.04, 0.26), vec3(0.02, 0.5, 0.82), lightSide), NIGHT);
+-    outgoingLight += keyRim * grazing * mix(0.16, 0.22, NIGHT) * (1.0 + FALL) * KEYS;
++    outgoingLight += keyRim * grazing * mix(0.16, 0.22, NIGHT) * (1.0 + FALL) * PAINTED;
+     // (and a little of the night's colour on the black, so that he does not become a hole)
+-    outgoingLight += vec3(0.012, 0.009, 0.038) * (0.4 + 0.6 * grazing) * NIGHT * KEYS;`;
++    outgoingLight += vec3(0.012, 0.009, 0.038) * (0.4 + 0.6 * grazing) * NIGHT * PAINTED;`;
+ 
+ /** GLSL to run after a figure's own shading has written outgoingLight */
+ export function heroAfter(surface: string): string {
+-  return surface === 'latex' || surface === 'mark' ? `if (PHOTO > 0.5) {${NIGHT_LATEX}\n}\nif (KEYS > 0.0) {${TOON_LATEX}\n}` : '';
++  return surface === 'latex' || surface === 'mark' ? `if (PHOTO > 0.5 && PAINTED < 0.5) {${NIGHT_LATEX}\n}\nif (PAINTED > 0.0) {${TOON_LATEX}\n}` : '';
+ }
+ 
+ /** GLSL for a figure's surface, to run before the lights are summed */
+diff --git a/src/render/look.ts b/src/render/look.ts
+index 82d55d5..50e8aed 100644
+--- a/src/render/look.ts
++++ b/src/render/look.ts
+@@ -28,59 +28,31 @@ export interface Look {
+   colour: number;
+   /** 10: a clean edge of light on the figures, warm towards the sun and cool away from it, 0..1 */
+   rim: number;
+-  /** 11: Ben-Day dots on the surfaces, in the shade and along the edge of the light, 0..1 */
+-  dots: number;
+-  /** 12: pen strokes on the surfaces turned away from the sun, 0..1 */
+-  hatch: number;
+-  /** 13: colour plates out of register with distance, in place of a lens's blur, 0..1 */
+-  plates: number;
+-  /** 14: coloured key and rim light: warm sun, violet shade, a second colour round things, 0..1 */
+-  keys: number;
+-  /** 15: the far city and sky painted with a loose brush, 0..1 */
+-  brush: number;
+-  /** 16: lamps and screens glow in dots, 0..1 */
+-  glowDots: number;
+-  /** 17: fine pen lines on near creases, 0..1 */
+-  lines: number;
+-  /** 18: the city itself painted: flat planes with brush dabs, windows merging into shapes,
+-   * accent strokes on some roofs, streaked reflections, a brushed sky, 0..1 */
++  /** 11: painted as an animated comic: saturated hours with their own skies, a hue for every
++   * house, coloured key and rim light, distance in flat layers, 0..1 */
+   paint: number;
+ }
+ 
+ const effects = { bloom: true, volumetric: true, wet: true, grading: true };
+-const unprinted = { dots: 0, hatch: 0, plates: 0, keys: 0, brush: 0, glowDots: 0, lines: 0, paint: 0 };
+-
+ export const STYLES: Record<Comic, Look> = {
+   /** the drawn page the game began with */
+-  full: { photo: false, ink: 1, halftone: 1, cel: 1, offset: 1, colour: 0, rim: 0, ...effects, ...unprinted },
++  full: { photo: false, ink: 1, halftone: 1, cel: 1, offset: 1, colour: 0, rim: 0, paint: 0, ...effects },
+   /**
+-   * The game's own look, comic and realism: real light and surfaces, figures lit
+-   * in soft steps with a clean edge of light, and printed colour. No lines, dots
+-   * or plate offset: on a screen they read as dirt and pixels.
++   * The game's own look, comic and realism: real light and materials, figures lit
++   * in soft steps, and over them the palette, light and haze of a painted comic
++   * film (see docs/spiderverse-look.md). No lines, dots, plate offset or motion
++   * blur: on a screen they read as dirt, pixels and broken buildings.
+    */
+-  light: { photo: true, ink: 0, halftone: 0, cel: 0.6, offset: 0, colour: 1, rim: 1, ...effects, ...unprinted },
++  light: { photo: true, ink: 0, halftone: 0, cel: 0.6, offset: 0, colour: 1, rim: 1, paint: 1, ...effects },
+   /** realism alone */
+-  off: { photo: true, ink: 0, halftone: 0, cel: 0, offset: 0, colour: 0, rim: 0, ...effects, ...unprinted },
+-  /**
+-   * The animated film: painted skies and saturated hours, light in flat steps,
+-   * printed dots and strokes, plates out of register for distance, coloured
+-   * key and rim. No outlines and no motion blur. See docs/spiderverse-look.md.
+-   */
+-  toon: { photo: false, ink: 0, halftone: 0, cel: 1, offset: 0, colour: 0, rim: 0, ...effects,
+-    dots: 1, hatch: 1, plates: 1, keys: 1, brush: 1, glowDots: 1, lines: 0, paint: 1 },
++  off: { photo: true, ink: 0, halftone: 0, cel: 0, offset: 0, colour: 0, rim: 0, paint: 0, ...effects },
+ };
+ 
+ export const look: Look = { ...STYLES.light };
+ 
+-/** dots and strokes are sized against a 720p picture; 0 while something else than the picture is drawn */
+-export function printScale(scale: number) {
+-  skyData[21 * 3 + 1] = scale;
+-}
+-
+ /** hand the switches the shaders read to them, and let the sky follow */
+ export function publishLook() {
+-  skyData.set([look.photo ? 1 : 0, look.cel, look.wet ? 1 : 0, look.rim, look.dots, look.hatch, look.keys], 19 * 3);
+-  skyData[22 * 3] = look.paint;
++  skyData.set([look.photo ? 1 : 0, look.cel, look.wet ? 1 : 0, look.rim, look.paint], 19 * 3);
+   sky.apply();
+ }
+ 
+diff --git a/src/render/paintFacade.ts b/src/render/paintFacade.ts
+new file mode 100644
+index 0000000..355514e
+--- /dev/null
++++ b/src/render/paintFacade.ts
+@@ -0,0 +1,222 @@
++// How the game's picture paints a building, on top of what the facade shader
++// (world/materials.ts) has already worked out from real materials: a hue of its
++// own for every block within the palette of the hour, windows that differ from
++// house to house, flat calm tone far off. Kept here so that the facade shader
++// itself carries no more than the calls. All of it does nothing unless the
++// style paints (PAINTED > 0).
++//
++// Nothing here may shimmer: no detail smaller than a few pixels is drawn, far
++// windows melt into their mean, and everything is fixed to the building.
++
++/** goes after the facade's noise functions (h21, vnoise) and the sky's defines */
++export const GLSL_PAINT_FACADE = /* glsl */`
++float paintBox(float x, float a, float b, float soft) { return smoothstep(a - soft, a + soft, x) * (1.0 - smoothstep(b - soft, b + soft, x)); }
++
++// the hue a block takes at night, and by day (w: how strongly)
++vec3 paintNightTone(float seed) {
++  float k = h21(vec2(seed, 83.0)) * 6.0;
++  return k < 1.0 ? vec3(0.14, 0.15, 0.62) : k < 2.0 ? vec3(0.36, 0.12, 0.56) : k < 3.0 ? vec3(0.03, 0.34, 0.42)
++    : k < 4.0 ? vec3(0.22, 0.3, 0.44) : k < 5.0 ? vec3(0.42, 0.12, 0.34) : vec3(0.04, 0.22, 0.7);
++}
++vec4 paintDayTone(float seed) {
++  float k = h21(vec2(seed, 83.0)) * 7.0;
++  return k < 1.0 ? vec4(0.02, 0.34, 0.4, 0.86) : k < 2.0 ? vec4(0.86, 0.88, 0.92, 0.78) : k < 3.0 ? vec4(0.62, 0.07, 0.04, 0.84)
++    : k < 4.0 ? vec4(0.9, 0.5, 0.04, 0.82) : k < 5.0 ? vec4(0.82, 0.2, 0.32, 0.76) : k < 6.0 ? vec4(0.06, 0.55, 0.78, 0.82) : vec4(0.4, 0.4, 0.45, 0.0);
++}
++// small bright colours that turn up here and there
++vec3 paintAccent(float k) {
++  return k < 0.3 ? vec3(1.0, 0.1, 0.55) : k < 0.55 ? vec3(0.1, 0.85, 1.0) : k < 0.72 ? vec3(0.5, 1.0, 0.2) : vec3(1.0, 0.6, 0.12);
++}
++
++/** the light in a window after dark: a lamp colour for the house, now and then an accent */
++void paintLamp(inout vec3 lampCol, vec2 id, float seed) {
++  float night = smoothstep(0.55, 0.9, NIGHT) * PAINTED;
++  if (night <= 0.0) return;
++  float house = h21(vec2(seed, 37.0));
++  // (before the dead of night most houses burn warm)
++  house = mix(house * 0.5 + 0.5, house, CYANWIN);
++  vec3 lamp = house < 0.24 ? vec3(0.22, 0.74, 1.0) : house < 0.48 ? vec3(0.76, 0.9, 1.0) : house < 0.56 ? vec3(0.66, 0.5, 1.0)
++    : house < 0.8 ? vec3(1.0, 0.82, 0.56) : vec3(1.0, 0.6, 0.22);
++  float own = h21(id.yx * 1.7 + seed * 11.0);
++  if (own > 0.955) lamp = paintAccent(fract(own * 71.0));
++  else if (own < 0.14) lamp = mix(lamp, vec3(0.9, 0.95, 1.0), 0.6);
++  lampCol = mix(lampCol, lamp, night * 0.9);
++}
++
++/** far windows, box filtered, would still beat against the pixels: they melt into their mean */
++void paintCalm(inout float cover, inout vec3 farWall, vec3 wall, vec4 win, float within, vec2 fw, vec2 g, float seed) {
++  if (PAINTED <= 0.0) return;
++  float calm = PAINTED * smoothstep(0.16, 0.38, max(fw.x, fw.y));
++  cover = mix(cover, (win.y - win.x) * (win.w - win.z) * within, calm);
++  farWall = mix(farWall, wall, calm * 0.8);
++  // (a few floors and bays at a time take one tone, while such a patch is still large on screen)
++  float large = 1.0 - smoothstep(0.35, 0.8, max(fw.x, fw.y));
++  farWall *= 1.0 + PAINTED * large * 0.22 * (h21(vec2(floor(g.y / 5.0), floor(g.x / 7.0) + seed * 31.0)) - 0.5);
++}
++
++// lit windows far off: irregular dashes, pairs and columns, one habit to a house.
++// Groups double with distance, so that a mark is never under a few pixels.
++float paintDashes(vec2 g, float size, float key, float habit, vec2 aa, out float tint) {
++  vec2 group = size * (habit < 0.45 ? vec2(3.0, 1.0) : habit < 0.75 ? vec2(1.0, 1.0) : vec2(1.0, 3.0));
++  float row = floor(g.y / group.y);
++  // (rows start where they like, so no columns line up)
++  float shifted = g.x + (habit < 0.75 ? h21(vec2(row, key)) * group.x : 0.0);
++  vec2 cell = vec2(floor(shifted / group.x), row), at = vec2(fract(shifted / group.x), fract(g.y / group.y));
++  float busy = h21(vec2(cell.y, key + 3.0));
++  float pick = h21(cell + key * 17.0);
++  float on = step(1.0 - (0.05 + 0.26 * step(0.62, busy)), pick);
++  float len = 0.35 + 0.6 * h21(cell.yx + key * 5.0);
++  vec2 soft = clamp(aa / group, vec2(0.02), vec2(0.45));
++  vec2 span = habit < 0.45 ? vec2(len, 0.46) : habit < 0.75 ? vec2(0.62, 0.55) : vec2(0.5, len);
++  tint = h21(cell * 1.31 + key);
++  return on * paintBox(at.x, 0.5 - span.x * 0.5, 0.5 + span.x * 0.5, soft.x) * paintBox(at.y, 0.5 - span.y * 0.5, 0.5 + span.y * 0.5, soft.y)
++    * (0.55 + 0.7 * h21(cell + key * 29.0));
++}
++
++void paintFacade(inout vec3 col, inout vec3 glow, vec3 N, float u, float h, float wy, float width, float seed, float face,
++    vec2 g, float cols, float first, float floorTall, vec3 lampCol, float fine, float glass, vec4 win) {
++  if (PAINTED <= 0.0) return;
++  const vec3 LUMA = vec3(0.299, 0.587, 0.114);
++  float dist = distance(cameraPosition, vWorld);
++  float nightK = smoothstep(0.55, 0.9, NIGHT) * PAINTED;
++  float duskK = DUSK * PAINTED;
++  float dayK = (1.0 - smoothstep(0.1, 0.45, NIGHT)) * (1.0 - DUSK) * PAINTED;
++  float struck = smoothstep(0.0, 0.25, dot(N, SUNDIR));
++  // how much of this spot is glass, steady at any distance
++  float pane = mix((win.y - win.x) * (win.w - win.z), glass, fine);
++  float roofLine = vSize.y - h;
++
++  // every block its own hue, the materials showing through it
++  if (dayK > 0.0) {
++    vec4 tone = paintDayTone(seed);
++    float l = dot(col, LUMA);
++    col = mix(col, tone.rgb * (0.42 + 1.4 * l), tone.a * dayK);
++    // (glass mirrors in its own colour too, or a tower of it stays whatever the sky is)
++    glow *= mix(vec3(1.0), 0.15 + tone.rgb * 1.9, tone.a * dayK);
++    glow += tone.rgb * 0.07 * pane * tone.a * dayK;
++  }
++
++  // upright reflections brushed down the glass
++  float wide = 1.0 - smoothstep(0.5, 1.2, fwidth(u));
++  float streak = smoothstep(0.55, 0.72, vnoise(vec2(u * 0.55 + seed * 17.0, h * 0.014))) * wide;
++  glow += mix(vec3(0.5, 0.78, 0.95) * 0.16 * (1.0 - NIGHT), paintNightTone(seed + 0.3) * 0.07, nightK)
++    * streak * pane * PAINTED * (1.0 - 0.6 * duskK);
++
++  // day: the shade side goes deep teal and the foot of the street is darker still, so
++  // that near things frame the washed distance
++  if (dayK > 0.0) {
++    float near = 1.0 - smoothstep(90.0, 340.0, dist);
++    col *= mix(vec3(1.0), vec3(0.36, 0.64, 0.82), (1.0 - struck) * near * 0.8 * dayK);
++    col *= 1.0 - 0.45 * near * (1.0 - smoothstep(10.0, 70.0, wy)) * dayK;
++    glow *= 1.0 - 0.5 * near * (1.0 - smoothstep(10.0, 90.0, wy)) * dayK;
++    glow *= mix(vec3(1.0), vec3(0.45, 0.72, 0.86), (1.0 - struck) * near * 0.7 * dayK);
++  }
++  // dusk: dark cool blocks near at hand, the far skyline flat shapes of pale paint
++  if (duskK > 0.0) {
++    float l = dot(col, LUMA);
++    float near = 1.0 - smoothstep(110.0, 420.0, dist);
++    col = mix(col, vec3(0.3, 0.72, 1.45) * l * 0.55 + vec3(0.003, 0.012, 0.035), near * 0.85 * duskK);
++    glow *= mix(vec3(1.0), vec3(0.3, 0.45, 0.75), near * 0.8 * duskK * (1.0 - step(0.5, dot(glow, LUMA))));
++    float gone = smoothstep(120.0, 480.0, dist) * duskK;
++    float k = h21(vec2(seed, 91.0));
++    vec3 flat_ = (k < 0.34 ? vec3(0.66, 0.18, 0.42) : k < 0.67 ? vec3(0.9, 0.44, 0.46) : vec3(0.58, 0.3, 0.62)) * (0.8 + 0.32 * struck);
++    col = mix(col, flat_, gone * 0.82);
++    glow *= 1.0 - gone * 0.85;
++    glow += flat_ * 0.12 * gone;
++  }
++
++  if (nightK > 0.0) {
++    vec3 tone = paintNightTone(seed);
++    vec2 aa = fwidth(g);
++    float px = max(aa.x, aa.y);                          // windows under one pixel
++    float away = smoothstep(0.1, 0.3, px);
++    float habit = h21(vec2(seed, 43.0));
++    // near: the lit windows of a house share a habit, so that no two walls read alike
++    vec2 id = floor(g), f = fract(g);
++    float keep = 1.0;
++    if (habit < 0.3) keep = mix(0.12, 1.0, paintBox(f.y, 0.5, 0.82, 0.02));                     // dashes
++    else if (habit < 0.55) keep = mix(0.1, 1.0, step(0.52, vnoise(id / vec2(3.0, 2.0) + seed * 40.0)));  // clusters
++    else if (habit < 0.8) keep = mix(0.1, 1.0, step(0.55, h21(vec2(floor((id.x + floor(h21(vec2(id.y, seed)) * 4.0)) / 4.0), id.y) + seed * 9.0)));  // runs
++    float l = dot(col, LUMA);
++    // the walls sink, but each keeps its hue: that is what tells the blocks apart at night
++    col = mix(col, tone * (0.18 + 1.3 * l), 0.7 * nightK) * (1.0 - mix(0.45, 0.25, away) * nightK);
++    vec3 ambient = tone * (0.028 + 0.1 * l) * (1.0 - 0.35 * pane) * (0.8 + 0.2 * struck);
++    glow = mix(glow, glow * mix(1.0, keep, glass), nightK * (1.0 - away));
++    if (away > 0.0) {
++      float within = step(0.0, g.x) * step(g.x, cols) * step(0.0, g.y) * step(first + (floor(g.y) + 1.0) * floorTall, vSize.y + 0.05);
++      float level = log2(max(px * 4.5, 1.0));
++      float a = exp2(floor(level)), t = fract(level);
++      float key = seed * 31.0 + face * 0.37, tintA, tintB;
++      float m0 = paintDashes(g, a, key, habit, aa, tintA);
++      float m1 = paintDashes(g, a * 2.0, key, habit, aa, tintB);
++      vec3 c0 = tintA > 0.94 ? paintAccent(fract(tintA * 53.0)) : lampCol;
++      vec3 c1 = tintB > 0.94 ? paintAccent(fract(tintB * 53.0)) : lampCol;
++      vec3 marks = mix(c0 * m0, c1 * m1, t) * within;
++      // (before the dead of night the far windows burn orange across the water)
++      float across = smoothstep(350.0, 900.0, dist) * (1.0 - CYANWIN);
++      marks = mix(marks, dot(marks, LUMA) * vec3(3.2, 1.45, 0.34), across);
++      // (in the dead of night the very far marks give way to a faint even light)
++      float gone = smoothstep(900.0, 1700.0, dist) * CYANWIN;
++      marks = mix(marks, lampCol * 0.06 * within, gone) * mix(1.5, 0.95, CYANWIN);
++      glow = mix(glow, marks, away * nightK);
++    }
++    glow += ambient * nightK;
++    // the canyon below glows a cool white-cyan up the foot of the walls
++    glow += vec3(0.2, 0.52, 0.72) * (col * 0.9 + 0.012) * exp(-max(wy - 3.0, 0.0) / 24.0) * (1.0 - pane) * nightK;
++    // a lit crown on a few tall houses, and not all the way round
++    if (vSize.y > 32.0 && h21(vec2(seed, 13.0)) < 0.08 && h21(vec2(seed, face + 19.0)) < 0.65) {
++      float thick = max(0.55, fwidth(h) * 1.6);
++      float band_ = paintBox(roofLine, 1.0, 1.0 + thick, fwidth(h));
++      glow = mix(glow, paintAccent(h21(vec2(seed, 14.0))) * 0.6 * (1.0 - 0.4 * smoothstep(500.0, 1500.0, dist)), band_ * nightK);
++    }
++    // and a small crimson lamp at one corner of a few others
++    if (vSize.y > 45.0 && h21(vec2(seed, 97.0)) < 0.2 && h21(vec2(seed, face + 41.0)) < 0.5) {
++      float r = max(0.35, max(fwidth(u), fwidth(h)) * 1.3);
++      float lampAt = 1.0 - smoothstep(r * 0.55, r, length(vec2(u - r, roofLine - r)));
++      glow = mix(glow, vec3(1.5, 0.02, 0.16), lampAt * nightK);
++    }
++  }
++
++  // a wet night: one side of every street leans magenta, the other cyan. The colour
++  // lies on the stone and leaves the windows their own, so a wall keeps its drawing.
++  float wet = FALL * smoothstep(0.5, 0.9, NIGHT) * PAINTED;
++  if (wet > 0.0) {
++    bool red = N.x + N.z * 1.03 > 0.0;
++    vec3 side = red ? vec3(0.85, 0.06, 0.34) : vec3(0.03, 0.5, 0.8);
++    float low = 0.35 + 0.65 * exp(-max(wy - 4.0, 0.0) / 38.0);
++    float patch_ = 0.6 + 0.6 * smoothstep(0.35, 0.6, vnoise(vec2(u * 0.11 + seed * 9.0, h * 0.07)));
++    vec3 lean = red ? vec3(1.45, 0.62, 0.9) : vec3(0.55, 1.12, 1.35);
++    col *= mix(vec3(1.0), lean, wet * 0.85 * (1.0 - pane));
++    // (what the glass shows leans the same way, and so does the street that mirrors it)
++    glow *= mix(vec3(1.0), lean, wet * 0.75 * low * pane);
++    glow += side * ((col * 1.7 + 0.008) * (1.0 - pane) + 0.05 * pane) * low * patch_ * wet;
++  }
++
++  // a broken light stroke along the top of some blocks and down one corner, close enough to read
++  float nearby = 1.0 - smoothstep(160.0, 320.0, dist);
++  if (nearby > 0.0 && h21(vec2(seed, 71.0)) < 0.5) {
++    float thinH = max(0.09, fwidth(h) * 1.4), thinU = max(0.09, fwidth(u) * 1.4);
++    float stroke = 1.0 - smoothstep(thinH * 0.6, thinH, roofLine);
++    if (h21(vec2(seed, 72.0)) < 0.5) stroke = max(stroke, (1.0 - smoothstep(thinU * 0.6, thinU, u)) * step(vSize.y * 0.35, h));
++    stroke *= smoothstep(0.3, 0.42, vnoise(vec2(u * 0.35 + h * 0.35, seed * 19.0 + face))) * nearby * PAINTED * struck;
++    vec3 light = mix(mix(vec3(1.0, 0.82, 0.58), vec3(1.0, 0.5, 0.6), duskK), vec3(0.14, 0.5, 0.8), nightK);
++    col = mix(col, light, stroke * 0.85);
++    glow = mix(glow, light * 0.1 * NIGHT, stroke * 0.85);
++  }
++}
++
++/** roofs: each with a tint of its house, dark and cool under a pink or a night sky */
++void paintRoof(inout vec3 roof, float edge, float seed) {
++  if (PAINTED <= 0.0) return;
++  float l = dot(roof, vec3(0.299, 0.587, 0.114));
++  float night = smoothstep(0.5, 0.9, NIGHT) * PAINTED;
++  float cool = max(DUSK * PAINTED, night);
++  vec3 tone = mix(vec3(0.35, 0.75, 1.6), paintNightTone(seed) * 3.2, 0.6 * night);
++  roof = mix(roof, tone * l * 0.55, cool * 0.8);
++  vec4 day = paintDayTone(seed);
++  roof = mix(roof, day.rgb * (0.2 + l), day.a * 0.25 * (1.0 - cool) * PAINTED);
++  float near = 1.0 - smoothstep(120.0, 260.0, distance(cameraPosition, vWorld));
++  float stroke = (1.0 - smoothstep(0.08, 0.08 + fwidth(edge) * 1.3, abs(edge - 0.35))) * step(h21(vec2(seed, 73.0)), 0.5) * near;
++  roof = mix(roof, mix(vec3(0.5, 0.36, 0.28), vec3(0.05, 0.24, 0.44), cool), stroke * 0.7 * PAINTED);
++}
++`;
+diff --git a/src/render/paintLight.ts b/src/render/paintLight.ts
+new file mode 100644
+index 0000000..a89caf5
+--- /dev/null
++++ b/src/render/paintLight.ts
+@@ -0,0 +1,33 @@
++// The painted colour of the light, for every lit material: warm where the sun
++// strikes, cool violet in the shade, and a second colour along whatever turns
++// away from the eye. It lies over the real materials and light and draws
++// nothing of its own: no dots, strokes or lines.
++import { ShaderLib } from 'three';
++import './photoLight';
++
++const SURFACE = /* glsl */`
++if (PAINTED > 0.0) {
++  const vec3 LUMA = vec3(0.299, 0.587, 0.114);
++  float lumD = dot(reflectedLight.directDiffuse, LUMA), lumI = dot(reflectedLight.indirectDiffuse, LUMA);
++  float shade = 1.0 - smoothstep(0.05, 0.42, lumD / (lumD + lumI + 1e-4));
++  float shines = smoothstep(0.06, 0.4, dot(totalEmissiveRadiance, LUMA));
++  vec3 toEye = normalize(vViewPosition);
++  float toSun = dot(nonPerturbedNormal, normalize((viewMatrix * vec4(SUNDIR, 0.0)).xyz));
++  float away = length(vViewPosition);
++
++  vec3 cool = mix(vec3(0.74, 0.95, 1.18), vec3(0.8, 0.82, 1.28), NIGHT);
++  outgoingLight *= mix(vec3(1.0), cool, shade * 0.7 * PAINTED * (1.0 - shines));
++  outgoingLight *= mix(vec3(1.0), vec3(1.1, 1.02, 0.88), (1.0 - shade) * (1.0 - NIGHT) * PAINTED * (1.0 - shines));
++  // (only near by: on a far silhouette such an edge would crawl)
++  float up = inverseTransformDirection(nonPerturbedNormal, viewMatrix).y;
++  float turned = smoothstep(0.42, 0.96, 1.0 - saturate(dot(nonPerturbedNormal, toEye))) * (1.0 - smoothstep(0.45, 0.8, up));
++  float side = smoothstep(-0.2, 0.3, toSun);
++  vec3 rimColour = mix(mix(vec3(0.04, 0.35, 0.55), vec3(1.0, 0.5, 0.2), side), mix(vec3(0.6, 0.05, 0.4), vec3(0.02, 0.5, 0.8), side), NIGHT);
++  // more on a wet night and on small rounded things than on whole walls
++  outgoingLight += rimColour * turned * mix(0.14, 0.05, NIGHT) * (1.0 + 2.0 * FALL) * PAINTED * (1.0 - shines) * (1.0 - smoothstep(40.0, 140.0, away));
++}`;
++
++const toon = ShaderLib.toon;
++const SUM_END = 'reflectedLight.indirectSpecular + totalEmissiveRadiance;';
++if (!toon.fragmentShader.includes(SUM_END)) console.warn('paintLight: the toon shader differs; the painted light is off');
++else toon.fragmentShader = toon.fragmentShader.replace(SUM_END, SUM_END + '\n' + SURFACE);
+diff --git a/src/render/photoLight.ts b/src/render/photoLight.ts
+index 8b3d146..c3b9c5a 100644
+--- a/src/render/photoLight.ts
++++ b/src/render/photoLight.ts
+@@ -25,8 +25,7 @@ float gCel = 0.0;
+ 
+ void RE_Direct_Toon( const in IncidentLight directLight, const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in ToonMaterial material, inout ReflectedLight reflectedLight ) {
+   if (PHOTO < 0.5) {
+-    vec3 flat_ = mix(vec3(saturate(dot(geometryNormal, directLight.direction))), getGradientIrradiance( geometryNormal, directLight.direction ), CEL);
+-    reflectedLight.directDiffuse += flat_ * directLight.color * BRDF_Lambert( material.diffuseColor );
++    reflectedLight.directDiffuse += getGradientIrradiance( geometryNormal, directLight.direction ) * directLight.color * BRDF_Lambert( material.diffuseColor );
+     return;
+   }
+   float nl = saturate(dot(geometryNormal, directLight.direction));
+diff --git a/src/render/reflectGLSL.ts b/src/render/reflectGLSL.ts
+index 77c818f..1dd6f1f 100644
+--- a/src/render/reflectGLSL.ts
++++ b/src/render/reflectGLSL.ts
+@@ -23,8 +23,7 @@ vec3 glassMirror(vec3 fallback, vec3 p, vec3 R){
+   if (R.y < -0.02) t = min(t, max(p.y, 0.0) / -R.y);
+   vec3 d = normalize(o + R * t);
+   vec2 uv = vec2(atan(d.z, d.x) * 0.159155 + 0.5, asin(clamp(d.y, -1.0, 1.0)) * 0.318310 + 0.5);
+-  // (painted: windows hold the street in upright strokes)
+-  uv.y += (fract(sin(floor(uv.x * 240.0) * 17.31) * 43758.5453) - 0.5) * 0.045 * PAINTED;
++  // (painted: windows hold the street as soft washes rather than a sharp mirror)
+   return mix(fallback, textureLod(uProbe, uv, 0.7 + 1.4 * PAINTED).rgb, trust);
+ }
+ 
+@@ -38,9 +37,6 @@ vec3 groundMirror(vec3 fallback, vec3 p, vec3 V, vec3 R, float fres, float puddl
+   if (h.w <= 0.0) return flat_;
+   vec3 tilt = R - reflect(V, vec3(0.0, 1.0, 0.0));
+   vec2 uv = h.xy / h.w + tilt.xz * 0.11;
+-  // (painted: the mirror is dragged down in strokes, side by side)
+-  float strip = fract(sin(floor(p.x * 2.3 + p.z * 0.4) * 41.7) * 43758.5453) - 0.5;
+-  uv.x += strip * 0.006 * PAINTED;
+   float rough = 1.0 - puddle;
+   // grain of the road: broken up along the smear, never a perfect glass
+   float grain = fract(sin(dot(floor(p.xz * 17.0), vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
+diff --git a/src/render/resolution.ts b/src/render/resolution.ts
+index fd02b48..a394bfe 100644
+--- a/src/render/resolution.ts
++++ b/src/render/resolution.ts
+@@ -1,11 +1,13 @@
+ // How sharply the game is drawn. It starts at the screen's own pixels, within a
+ // budget for the quality level, and then follows the frame time: a machine with
+-// room to spare is given more, one that cannot keep up a little less, and never
+-// less than the window's own size (except on low, which is for that).
++// room to spare is given more, one that cannot keep up less, down to a floor of
++// seven tenths of the window's own size (on low it is fixed, a little under).
+ import type { Quality } from '../core/Settings';
+ 
+ /** pixels a level starts with at most: about 1440p, and 4K on high */
+ const BUDGET: Record<Quality, number> = { low: 1.2e6, medium: 3.8e6, high: 8.3e6 };
++/** of the window's own size: the least that is drawn when frames are slow */
++const FLOOR = 0.7;
+ 
+ export class Resolution {
+   /** the factor the frame time has brought us to */
+@@ -14,6 +16,7 @@ export class Resolution {
+   private frames = 0;
+   private time = 0;
+   private smooth = 0;
++  private long = 0;
+   private now = 1;
+   private least = 1;
+   private most = 1;
+@@ -22,16 +25,20 @@ export class Resolution {
+   ratio(q: Quality, dpr: number, w: number, h: number): number {
+     const native = Math.min(dpr, 2);
+     if (q === 'low') return Math.min(dpr, 1) * 0.75;
+-    this.least = Math.min(native, 1);
++    const window_ = Math.min(native, 1);
++    this.least = window_ * FLOOR;
+     this.most = native;
+-    const start = Math.max(this.least, Math.min(native, Math.sqrt(BUDGET[q] / Math.max(1, w * h))));
++    const start = Math.max(window_, Math.min(native, Math.sqrt(BUDGET[q] / Math.max(1, w * h))));
+     this.now = Math.min(this.most, Math.max(this.least, start * this.scale));
+     return this.now;
+   }
+ 
+   /** call with the time of every frame of play; true when the size should be set anew */
+   watch(dt: number): boolean {
+-    if (dt <= 0 || dt > 0.09) return false;   // a hitch or a paused tab says nothing
++    if (dt <= 0) return false;
++    // one very long frame is a hitch or a tab come back and says nothing; a run of them does
++    this.long = dt > 0.09 ? this.long + 1 : 0;
++    if (this.long > 0 && this.long < 4) return false;
+     this.frames++;
+     this.time += dt;
+     if (this.time < 2) return false;
+@@ -39,12 +46,14 @@ export class Resolution {
+     this.frames = this.time = 0;
+     if (mean > 1 / 45 && this.now > this.least + 0.01) {
+       this.ceiling = this.scale;
+-      this.scale *= 0.85;
++      // (a bigger step when far behind)
++      this.scale *= mean > 1 / 30 ? 0.75 : 0.85;
+       this.smooth = 0;
+       return true;
+     }
+     this.smooth = mean < 1 / 56 ? this.smooth + 1 : 0;
+-    if (this.smooth >= 3 && this.now < this.most - 0.01 && this.scale * 1.15 < this.ceiling) {
++    // (after a long spell without trouble, the size that once was too much is tried again)
++    if (this.smooth >= 3 && this.now < this.most - 0.01 && (this.scale * 1.15 < this.ceiling || this.smooth >= 12)) {
+       this.scale *= 1.15;
+       this.smooth = 0;
+       return true;
+diff --git a/src/render/toonFacade.ts b/src/render/toonFacade.ts
+deleted file mode 100644
+index f76920d..0000000
+--- a/src/render/toonFacade.ts
++++ /dev/null
+@@ -1,126 +0,0 @@
+-// How the 'toon' style paints a building, on top of what the facade shader
+-// (world/materials.ts) has already worked out. Kept here so that the facade
+-// shader itself carries no more than the calls. Every function does nothing
+-// unless the style is on (PAINTED > 0).
+-
+-/** goes after the facade's noise functions (h21, vnoise) and the sky's defines */
+-export const GLSL_TOON_FACADE = /* glsl */`
+-float toonBox(float x, float a, float b, float soft) { return smoothstep(a - soft, a + soft, x) * (1.0 - smoothstep(b - soft, b + soft, x)); }
+-// lit windows far off: separate small specks in sparse runs, never a block lit solid.
+-// Groups double in size with distance, so a speck stays a few pixels across.
+-float toonSpecks(vec2 g, float size, float key, float aa) {
+-  vec2 group = vec2(size, size);
+-  vec2 cell = floor(g / group), at = fract(g / group);
+-  // runs: some floors are busier than others, and neighbours along a floor go together
+-  float busy = h21(vec2(cell.y, key));
+-  float run = h21(vec2(floor((cell.x + busy * 7.0) / 3.0), cell.y) + key * 3.0);
+-  float on = step(1.0 - (0.04 + 0.2 * step(0.68, busy)), h21(cell + key * 17.0)) + step(0.9, run) * step(0.55, busy);
+-  float soft = clamp(aa / size, 0.02, 0.3);
+-  return min(on, 1.0) * toonBox(at.x, 0.14, 0.86, soft) * toonBox(at.y, 0.24, 0.72, soft) * (0.45 + 0.75 * h21(cell.yx + key * 5.0));
+-}
+-
+-void toonFacade(inout vec3 col, inout vec3 glow, vec3 N, float u, float h, float wy, float width, float seed, float face,
+-    vec2 g, float cols, float first, float floorTall, vec3 lampCol, float fine) {
+-  if (PAINTED <= 0.0) return;
+-  const vec3 LUMA = vec3(0.299, 0.587, 0.114);
+-  float dist = distance(cameraPosition, vWorld);
+-  float nightK = smoothstep(0.55, 0.9, NIGHT) * PAINTED;
+-  float duskK = DUSK * PAINTED;
+-  float dayK = (1.0 - smoothstep(0.1, 0.45, NIGHT)) * (1.0 - DUSK) * PAINTED;
+-  float struck = smoothstep(0.0, 0.25, dot(N, SUNDIR));
+-
+-  // a broken stroke along the top of some blocks and down one corner, light where
+-  // the sun strikes, dark where it does not
+-  if (h21(vec2(seed, 71.0)) < 0.6) {
+-    float wide = max(0.09, fwidth(h) * 1.3), tall = max(0.09, fwidth(u) * 1.3);
+-    float stroke = 1.0 - smoothstep(wide * 0.6, wide, vSize.y - h);
+-    if (h21(vec2(seed, 72.0)) < 0.5) stroke = max(stroke, (1.0 - smoothstep(tall * 0.6, tall, u)) * step(vSize.y * 0.35, h));
+-    stroke *= smoothstep(0.3, 0.42, vnoise(vec2(u * 0.35 + h * 0.35, seed * 19.0 + face))) * PAINTED;
+-    if (stroke > 0.0) {
+-      vec3 light = mix(mix(vec3(1.0, 0.82, 0.58), vec3(1.0, 0.5, 0.6), duskK), vec3(0.1, 0.42, 0.75), nightK);
+-      col = mix(col, mix(vec3(0.012, 0.014, 0.04), light, struck), stroke);
+-      glow = mix(glow, light * struck * 0.12 * NIGHT, stroke);
+-    }
+-  }
+-
+-  // by day some blocks are washed whole in teal, orange, red or gold
+-  float pick = h21(vec2(seed, 83.0));
+-  if (pick < 0.6 && dayK > 0.0) {
+-    vec3 tone = pick < 0.2 ? vec3(0.05, 0.34, 0.42) : pick < 0.36 ? vec3(0.78, 0.27, 0.06) : pick < 0.46 ? vec3(0.54, 0.05, 0.09) : vec3(0.8, 0.5, 0.1);
+-    col = mix(col, tone * (0.3 + 1.5 * dot(col, LUMA)), 0.62 * dayK);
+-  }
+-  // day: the shade side goes deep teal and the foot of the street is darker still, so
+-  // that near things frame the washed distance
+-  if (dayK > 0.0) {
+-    float near = 1.0 - smoothstep(90.0, 320.0, dist);
+-    col *= mix(vec3(1.0), vec3(0.34, 0.6, 0.8), (1.0 - struck) * near * 0.8 * dayK);
+-    col *= 1.0 - 0.45 * near * (1.0 - smoothstep(10.0, 70.0, wy)) * dayK;
+-    glow *= mix(vec3(1.0), vec3(0.45, 0.7, 0.85), (1.0 - struck) * near * 0.7 * dayK);
+-  }
+-  // dusk: dark cool blocks near at hand, the far skyline flat shapes of pale paint
+-  if (duskK > 0.0) {
+-    float l = dot(col, LUMA);
+-    float near = 1.0 - smoothstep(110.0, 420.0, dist);
+-    col = mix(col, vec3(0.3, 0.72, 1.45) * l * 0.5 + vec3(0.003, 0.012, 0.035), near * 0.85 * duskK);
+-    glow *= mix(vec3(1.0), vec3(0.3, 0.45, 0.75), near * 0.8 * duskK * (1.0 - step(0.5, dot(glow, LUMA))));
+-    float gone = smoothstep(90.0, 420.0, dist) * duskK;
+-    vec3 flat_ = mix(vec3(0.62, 0.2, 0.4), vec3(0.92, 0.5, 0.58), h21(vec2(seed, 91.0))) * (0.78 + 0.34 * struck);
+-    col = mix(col, flat_, gone * 0.82);
+-    glow *= 1.0 - gone * 0.85;
+-    glow += flat_ * 0.12 * gone;
+-  }
+-
+-  // night: walls sink to silhouettes and only specks of window stay alight
+-  if (nightK > 0.0) {
+-    vec2 aa = fwidth(g);
+-    float px = max(aa.x, aa.y);                         // windows under one pixel
+-    float away = smoothstep(0.1, 0.32, px);
+-    // (nearest the darkest: they stand against the paler distance)
+-    col *= 1.0 - mix(0.82, 0.55, smoothstep(120.0, 700.0, dist)) * nightK;
+-    if (away > 0.0) {
+-      float within = step(0.0, g.x) * step(g.x, cols) * step(0.0, g.y) * step(first + (floor(g.y) + 1.0) * floorTall, vSize.y + 0.05);
+-      float level = log2(max(px * 3.2, 1.0));
+-      float a = exp2(floor(level));
+-      float key = seed * 31.0 + face * 0.37;
+-      float specks = mix(toonSpecks(g, a, key, px), toonSpecks(g, a * 2.0, key, px), fract(level)) * within;
+-      // (in the blue hour they are the warm thing in the picture: brighter then)
+-      vec3 lamp = lampCol * specks * mix(1.35, 0.9, CYANWIN) * (1.0 - mix(0.2, 0.55, CYANWIN) * smoothstep(500.0, 1500.0, dist));
+-      // (before the dead of night the far windows burn orange)
+-      float across = smoothstep(350.0, 900.0, dist) * (1.0 - CYANWIN);
+-      lamp = mix(lamp, dot(lamp, LUMA) * vec3(3.0, 1.2, 0.26), across * 0.92);
+-      vec3 dark = lamp + min(glow, vec3(0.05)) * vec3(0.3, 0.5, 1.0);
+-      glow = mix(glow, dark, away * nightK);
+-    } else {
+-      glow *= mix(vec3(1.0), vec3(0.85), nightK);
+-    }
+-    // a small crimson lamp at one corner of a few tall roofs
+-    if (vSize.y > 45.0 && h21(vec2(seed, 97.0)) < 0.2 && h21(vec2(seed, face + 41.0)) < 0.5) {
+-      float r = max(0.35, max(fwidth(u), fwidth(h)) * 1.15);
+-      vec2 q = vec2(u - r, vSize.y - h - r);
+-      float lampAt = 1.0 - smoothstep(r * 0.55, r, length(q));
+-      col = mix(col, vec3(0.2, 0.0, 0.03), lampAt * nightK);
+-      glow = mix(glow, vec3(1.5, 0.02, 0.16), lampAt * nightK);
+-    }
+-  }
+-  // a wet night: one side of every street is lit magenta-red, the other cyan
+-  float wet = FALL * smoothstep(0.5, 0.9, NIGHT) * PAINTED;
+-  if (wet > 0.0) {
+-    vec3 side = N.x + N.z * 1.03 > 0.0 ? vec3(1.0, 0.025, 0.2) : vec3(0.02, 0.55, 0.85);
+-    float low = 0.3 + 0.7 * exp(-max(wy - 4.0, 0.0) / 34.0);
+-    float patch_ = 0.55 + 0.75 * smoothstep(0.35, 0.6, vnoise(vec2(u * 0.11 + seed * 9.0, h * 0.07)));
+-    glow += side * (col * 1.3 + 0.022) * low * patch_ * wet;
+-    float l = dot(glow, LUMA);
+-    glow = mix(glow, side * l * 2.2, 0.45 * wet * step(0.12, l));
+-  }
+-}
+-
+-/** roofs: dark and cool under a pink or a night sky, a light stroke on some edges */
+-void toonRoof(inout vec3 roof, float edge, float seed) {
+-  if (PAINTED <= 0.0) return;
+-  float l = dot(roof, vec3(0.299, 0.587, 0.114));
+-  float cool = max(DUSK, smoothstep(0.5, 0.9, NIGHT)) * PAINTED;
+-  roof = mix(roof, vec3(0.35, 0.75, 1.6) * l * 0.55, cool * 0.8);
+-  float stroke = (1.0 - smoothstep(0.08, 0.08 + fwidth(edge) * 1.3, abs(edge - 0.35))) * step(h21(vec2(seed, 73.0)), 0.55);
+-  roof = mix(roof, mix(vec3(0.5, 0.36, 0.28), vec3(0.05, 0.22, 0.42), cool), stroke * 0.75 * PAINTED);
+-}
+-`;
+diff --git a/src/render/toonPrint.ts b/src/render/toonPrint.ts
+deleted file mode 100644
+index 9a18ab5..0000000
+--- a/src/render/toonPrint.ts
++++ /dev/null
+@@ -1,69 +0,0 @@
+-// What the 'toon' style does to the finished frame: the far distance is painted
+-// with a loose brush, its colour plates are printed out of register instead of
+-// being blurred as a lens would, lamps glow in dots, and (if asked) fine pen
+-// lines pick out near creases. Everything is anchored to the world, so nothing
+-// crawls when the camera turns, and sized against a 720p picture.
+-import { Matrix4, Vector3, type PerspectiveCamera } from 'three';
+-
+-export const PRINT_UNIFORMS = () => ({
+-  uPlates: { value: 0 }, uBrush: { value: 0 }, uGlowDots: { value: 0 }, uLines: { value: 0 },
+-  /** how far the street itself is held in shade, so that it frames the washed distance */
+-  uStreetShade: { value: 0 },
+-  uInvViewProj: { value: new Matrix4() }, uEye: { value: new Vector3() },
+-  /** radians under one pixel of a 720p picture */
+-  uPixel: { value: 0.0015 },
+-});
+-
+-export function setCamera(u: { uInvViewProj: { value: Matrix4 }; uEye: { value: Vector3 }; uPixel: { value: number } }, camera: PerspectiveCamera) {
+-  u.uInvViewProj.value.multiplyMatrices(camera.matrixWorld, camera.projectionMatrixInverse);
+-  u.uEye.value.setFromMatrixPosition(camera.matrixWorld);
+-  u.uPixel.value = (2 * Math.tan((camera.fov * Math.PI) / 360)) / 720 / camera.zoom;
+-}
+-
+-export const PRINT_PARS = /* glsl */`
+-uniform float uPlates, uBrush, uGlowDots, uLines, uPixel, uStreetShade;
+-uniform mat4 uInvViewProj; uniform vec3 uEye;
+-vec3 worldAt(vec2 uv) {
+-  vec4 w = uInvViewProj * vec4(uv * 2.0 - 1.0, texture2D(tDepth, uv).x * 2.0 - 1.0, 1.0);
+-  return w.xyz / w.w;
+-}
+-float farAt(vec2 uv) { return texture2D(tDepth, uv).x >= 0.999999 ? 1e5 : length(worldAt(uv) - uEye); }
+-float hash3(vec3 p) { p = fract(p * 0.3183099 + vec3(0.1, 0.27, 0.43)); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+-float noise3(vec3 p) {
+-  vec3 i = floor(p), f = fract(p);
+-  f = f * f * (3.0 - 2.0 * f);
+-  return mix(mix(mix(hash3(i), hash3(i + vec3(1, 0, 0)), f.x), mix(hash3(i + vec3(0, 1, 0)), hash3(i + vec3(1, 1, 0)), f.x), f.y),
+-             mix(mix(hash3(i + vec3(0, 0, 1)), hash3(i + vec3(1, 0, 1)), f.x), mix(hash3(i + vec3(0, 1, 1)), hash3(i + vec3(1, 1, 1)), f.x), f.y), f.z);
+-}
+-/** a point that stays with what is seen: the surface, or for the sky its direction */
+-vec3 anchorAt(vec2 uv, out float dist) {
+-  vec3 w = worldAt(uv);
+-  dist = length(w - uEye);
+-  if (texture2D(tDepth, uv).x >= 0.999999) { dist = 1000.0; return normalize(w - uEye) * 1000.0; }
+-  return w;
+-}
+-/** dabs of a brush about \`size\` 720p-pixels across, as a push in pixels */
+-vec2 brushAt(vec2 uv, float size) {
+-  float dist; vec3 at = anchorAt(uv, dist);
+-  float level = log2(max(dist, 1.0) * uPixel * size);
+-  float a = exp2(floor(level)), t = fract(level), b = a * 2.0;
+-  vec3 stretch = vec3(1.0, 1.8, 1.0);                     // strokes lie flat
+-  vec2 pa = vec2(noise3(at * stretch / a), noise3(at * stretch / a + 17.3));
+-  vec2 pb = vec2(noise3(at * stretch / b), noise3(at * stretch / b + 17.3));
+-  return mix(pa, pb, t) - 0.5;
+-}
+-/** a screen of dots stuck to what is seen */
+-float glowScreen(vec2 uv, float amount) {
+-  float dist; vec3 at = anchorAt(uv, dist);
+-  vec3 face = abs(at - uEye);
+-  if (texture2D(tDepth, uv).x < 0.999999) face = abs(cross(dFdx(at), dFdy(at)));
+-  vec2 q = face.y > max(face.x, face.z) ? at.xz : (face.x > face.z ? at.zy : at.xy);
+-  float level = log2(max(dist, 1.0) * uPixel * 6.0);
+-  float a = exp2(floor(level)), t = fract(level), b = a * 2.0;
+-  mat2 turn = mat2(0.9659, -0.2588, 0.2588, 0.9659);
+-  float r = 0.5 * sqrt(amount);
+-  float da = 1.0 - smoothstep(r - 0.17, r + 0.17, length(fract(turn * q / a) - 0.5));
+-  float db = 1.0 - smoothstep(r - 0.17, r + 0.17, length(fract(turn * q / b) - 0.5));
+-  return mix(da, db, t) * step(0.01, amount);
+-}
+-`;
+diff --git a/src/render/toonSurface.ts b/src/render/toonSurface.ts
+deleted file mode 100644
+index ea6a2d0..0000000
+--- a/src/render/toonSurface.ts
++++ /dev/null
+@@ -1,115 +0,0 @@
+-// The printed surface of the 'toon' style, for every lit material: coloured key
+-// and rim light, Ben-Day dots where the light does not reach and pen strokes
+-// where a face is turned away from it. The dots and strokes belong to the
+-// surface, not the screen, so they stay put as the camera or the thing moves;
+-// their size follows the distance in octaves, so on screen they stay equally fine.
+-import { ShaderLib } from 'three';
+-import './photoLight';
+-
+-const VERTEX = /* glsl */`
+-  {
+-    // the surface's own coordinates, in metres
+-    vec3 inkAt = transformed;
+-    mat4 inkFrame = modelMatrix;
+-    #ifdef USE_INSTANCING
+-      inkFrame = modelMatrix * instanceMatrix;
+-    #endif
+-    vInk = inkAt * vec3(length(inkFrame[0].xyz), length(inkFrame[1].xyz), length(inkFrame[2].xyz));
+-  }`;
+-
+-const PARS = /* glsl */`
+-varying vec3 vInk;
+-float toonHash(vec2 p) { p = fract(p * vec2(0.3183, 0.3678)) + 0.71; p *= 17.0; return fract(p.x * p.y * (p.x + p.y)); }
+-float toonNoise(vec2 p) {
+-  vec2 i = floor(p), f = fract(p);
+-  f = f * f * (3.0 - 2.0 * f);
+-  return mix(mix(toonHash(i), toonHash(i + vec2(1, 0)), f.x), mix(toonHash(i + vec2(0, 1)), toonHash(i + vec2(1, 1)), f.x), f.y);
+-}
+-// flat dabs laid at a slant, their edges ragged
+-float toonDabs(vec2 q) {
+-  vec2 p = vec2(q.x + q.y * 0.35, q.y * 2.4);
+-  float n = toonNoise(p) * 0.75 + toonNoise(p * 2.7 + 13.0) * 0.25;
+-  return smoothstep(0.34, 0.42, n) * 0.5 + smoothstep(0.58, 0.66, n) * 0.5;
+-}
+-// coverage of a screen of dots, or of strokes, in one cell size; aa is a pixel in cells
+-float toonDots(vec2 q, float amount, float aa) {
+-  vec2 g = mat2(0.7071, -0.7071, 0.7071, 0.7071) * q;
+-  float r = 0.52 * sqrt(amount);
+-  return (1.0 - smoothstep(r - aa, r + aa, length(fract(g) - 0.5))) * step(0.01, amount);
+-}
+-float toonStrokes(vec2 q, float amount, float aa) {
+-  float s = abs(fract(dot(q, vec2(0.62, 0.78))) - 0.5);
+-  float half_ = 0.2 * amount;
+-  return (1.0 - smoothstep(half_ - aa, half_ + aa, s)) * step(0.01, amount);
+-}
+-`;
+-
+-const SURFACE = /* glsl */`
+-if (PAINTED > 0.0) {
+-  // brush dabs that belong to the surface: each a little warmer or cooler than the last
+-  vec3 dx = dFdx(vInk), dy = dFdy(vInk);
+-  vec3 face = abs(cross(dx, dy));
+-  vec2 q = face.y > max(face.x, face.z) ? vInk.xz : (face.x > face.z ? vInk.zy : vInk.xy);
+-  float level = log2(max(max(length(dx), length(dy)), 1e-4) * 34.0);   // a dab is some thirty pixels
+-  level = max(level, -0.5);
+-  float a = exp2(floor(level)), dab = mix(toonDabs(q / a), toonDabs(q / (a * 2.0)), fract(level));
+-  float shines_ = smoothstep(0.06, 0.4, dot(totalEmissiveRadiance, vec3(0.299, 0.587, 0.114)));
+-  outgoingLight *= mix(vec3(1.0), mix(vec3(0.82, 0.86, 1.04), vec3(1.16, 1.08, 0.94), dab), PAINTED * (1.0 - shines_));
+-}
+-if (DOTSK + HATCHK + KEYS > 0.0) {
+-  const vec3 LUMA = vec3(0.299, 0.587, 0.114);
+-  float lumD = dot(reflectedLight.directDiffuse, LUMA), lumI = dot(reflectedLight.indirectDiffuse, LUMA);
+-  float shade = 1.0 - smoothstep(0.05, 0.42, lumD / (lumD + lumI + 1e-4));
+-  float shines = smoothstep(0.06, 0.4, dot(totalEmissiveRadiance, LUMA));
+-  vec3 toEye = normalize(vViewPosition);
+-  float toSun = dot(nonPerturbedNormal, normalize((viewMatrix * vec4(SUNDIR, 0.0)).xyz));
+-  float far = length(vViewPosition);
+-
+-  if (KEYS > 0.0) {
+-    // warm where the sun strikes, cool violet where it does not
+-    vec3 cool = mix(vec3(0.72, 0.95, 1.18), vec3(0.76, 0.8, 1.32), NIGHT);
+-    outgoingLight *= mix(vec3(1.0), cool, shade * 0.75 * KEYS * (1.0 - shines));
+-    outgoingLight *= mix(vec3(1.0), vec3(1.12, 1.02, 0.86), (1.0 - shade) * (1.0 - NIGHT) * KEYS * (1.0 - shines));
+-    // and a second colour along whatever turns away from the eye
+-    float up = inverseTransformDirection(nonPerturbedNormal, viewMatrix).y;
+-    float turned = smoothstep(0.42, 0.96, 1.0 - saturate(dot(nonPerturbedNormal, toEye))) * (1.0 - smoothstep(0.45, 0.8, up));
+-    float side = smoothstep(-0.2, 0.3, toSun);
+-    vec3 rimColour = mix(mix(vec3(0.04, 0.35, 0.55), vec3(1.0, 0.5, 0.2), side),
+-                         mix(vec3(0.9, 0.04, 0.26), vec3(0.02, 0.56, 0.85), side), NIGHT);
+-    // stronger on a wet night, and on small rounded things more than on whole walls
+-    outgoingLight += rimColour * turned * mix(0.16, 0.1, NIGHT) * (1.0 + 2.2 * FALL) * KEYS * (1.0 - shines) * (1.0 - smoothstep(60.0, 180.0, far));
+-  }
+-
+-  float near = (1.0 - smoothstep(55.0, 150.0, far)) * (1.0 - shines);
+-  if (DOTSFINE > 0.0 && near > 0.0 && DOTSK + HATCHK > 0.0) {
+-    vec3 dx = dFdx(vInk), dy = dFdy(vInk);
+-    vec3 face = abs(cross(dx, dy));
+-    vec2 q = face.y > max(face.x, face.z) ? vInk.xz : (face.x > face.z ? vInk.zy : vInk.xy);
+-    float pixel = max(max(length(dx), length(dy)), 1e-5);      // metres under one screen pixel
+-    float level = log2(pixel * 5.0 * DOTSFINE);                // a cell of five pixels of a 720p picture
+-    float step0 = exp2(floor(level)), mixUp = fract(level), step1 = step0 * 2.0;
+-    // dots where the light turns into shade, a faint screen of them in the shade close
+-    // by, and strokes on faces turned from the sun: print, not a mesh over everything
+-    float turn = smoothstep(-0.03, 0.07, toSun) * smoothstep(0.42, 0.16, toSun);
+-    float close = 1.0 - smoothstep(18.0, 45.0, far);
+-    float away = smoothstep(-0.05, -0.4, toSun);
+-    float dotted = max(turn * 0.3, shade * (1.0 - away) * close * 0.09) * near * DOTSK;
+-    float struck = shade * away * close * 0.6 * HATCHK;
+-    float ink = mix(toonDots(q / step0, dotted, pixel / step0), toonDots(q / step1, dotted, pixel / step1), mixUp);
+-    float pen = mix(toonStrokes(q / (step0 * 1.3), struck, pixel / step0), toonStrokes(q / (step1 * 1.3), struck, pixel / step1), mixUp);
+-    outgoingLight *= mix(vec3(1.0), vec3(0.79, 0.73, 0.9), ink);
+-    outgoingLight *= mix(vec3(1.0), vec3(0.8, 0.75, 0.9), pen);
+-  }
+-}`;
+-
+-const toon = ShaderLib.toon;
+-const SUM_END = 'reflectedLight.indirectSpecular + totalEmissiveRadiance;';
+-if (!toon.fragmentShader.includes(SUM_END) || !toon.vertexShader.includes('#include <fog_vertex>')) {
+-  console.warn('toonSurface: the toon shader differs; the printed surface is off');
+-} else {
+-  toon.vertexShader = 'varying vec3 vInk;\n' + toon.vertexShader.replace('#include <fog_vertex>', '#include <fog_vertex>' + VERTEX);
+-  toon.fragmentShader = toon.fragmentShader
+-    // (surfaces.ts, where a material includes it, reads gPaint as it samples)
+-    .replace('void main() {', PARS + '\nvoid main() {\n#ifdef HAS_SURFACES\n  gPaint = PAINTED;\n#endif')
+-    .replace(SUM_END, SUM_END + '\n' + SURFACE);
+-}
+diff --git a/src/ui/SettingsSheet.ts b/src/ui/SettingsSheet.ts
+index 2ffa7de..3aae50c 100644
+--- a/src/ui/SettingsSheet.ts
++++ b/src/ui/SettingsSheet.ts
+@@ -118,7 +118,7 @@ export class SettingsSheet {
+   private picture(s: Element) {
+     const set = this.settings, d = set.data;
+     this.choice<Quality>(s, 'Качество графики', d.quality, [['low', 'Низкое'], ['medium', 'Среднее'], ['high', 'Высокое']], (v) => set.set('quality', v));
+-    this.choice<Comic>(s, 'Стиль картинки', d.comic, [['full', 'Комикс'], ['light', 'Комикс + реализм'], ['off', 'Реализм'], ['toon', 'Мультфильм']], (v) => set.set('comic', v));
++    this.choice<Comic>(s, 'Стиль картинки', d.comic, [['full', 'Комикс'], ['light', 'Комикс + реализм'], ['off', 'Реализм']], (v) => set.set('comic', v));
+     const full = this.choice<'0' | '1'>(s, 'Полный экран', '0', [['0', 'Нет'], ['1', 'Да']], (v) => setFullscreen(v === '1'));
+     watchFull = (on) => full.set(on ? '1' : '0');
+     if (!watching) { watching = true; onFullscreen((on) => watchFull?.(on)); }
+diff --git a/src/world/Environment.ts b/src/world/Environment.ts
+index 87ac4e3..14224a4 100644
+--- a/src/world/Environment.ts
++++ b/src/world/Environment.ts
+@@ -31,25 +31,17 @@ const SKY_FRAGMENT = `
+     return fbm(p + warp * 0.9) + (n(p * vec2(38.0, 13.0)) - 0.5) * 0.035;
+   }
+   void main(){
++    float soft = PHOTO * (1.0 - PAINTED);                  // a photograph's sky, not a painted one
+     vec3 d = normalize(vDir);
+     vec4 w = districtW(cameraPosition.xz + d.xz * 420.0);
+     // the washes of the sky are not quite level: broad strokes drag through them
+-    float stroke = (fbm(vec2(atan(d.z, d.x) * 2.6, d.y * 17.0)) - 0.5) * (1.0 - PHOTO);
++    float stroke = (fbm(vec2(atan(d.z, d.x) * 2.6, d.y * 17.0)) - 0.5) * (1.0 - soft);
+     vec3 col = skyGradient(normalize(d + vec3(0.0, stroke * (0.07 + 0.09 * PAINTED), 0.0)), cameraPosition.xz);
+     if (PAINTED > 0.0) {
+-      // flat patches of paint, and here and there a thin stroke dragged across them
++      // flat patches of paint
+       vec2 sky_ = vec2(atan(d.z, d.x) * 5.0, d.y * 17.0);
+       float patch_ = fbm(sky_ * vec2(1.0, 1.6) + fbm(sky_ * 2.0) * 1.3);
+       col *= 1.0 + (smoothstep(0.4, 0.45, patch_) + smoothstep(0.56, 0.61, patch_) - 1.0) * 0.07 * PAINTED;
+-      vec2 cell_ = vec2(atan(d.z, d.x) * 7.0, d.y * 16.0), id_ = floor(cell_), at_ = fract(cell_) - 0.5;
+-      float pick_ = nightHash(id_ + 31.0);
+-      if (pick_ > 0.93) {
+-        float slant = (nightHash(id_ + 7.0) - 0.5) * 1.3;
+-        float off_ = abs(at_.y - at_.x * slant) / max(fwidth(cell_.y), 1e-4);
+-        float along_ = 1.0 - smoothstep(0.18, 0.42, abs(at_.x));
+-        col = mix(col, mix(vec3(1.0, 0.86, 0.9), vec3(0.16, 0.1, 0.34), step(0.965, pick_)),
+-          (1.0 - smoothstep(0.5, 1.3, off_)) * along_ * 0.5 * PAINTED * (1.0 - smoothstep(0.55, 0.9, NIGHT)) * step(0.02, d.y) * step(d.y, 0.55));
+-      }
+     }
+     vec3 sun = SUNDIR;
+     float md = max(dot(d, sun), 0.0), t = duskward(d);
+@@ -67,7 +59,7 @@ const SKY_FRAGMENT = `
+     float disc = (1.0 - smoothstep(0.94, 1.03, rq)) * front;
+     float seas = smoothstep(0.42, 0.66, fbm(mq * 2.1 + 3.0)) * moonish;
+     // (a photograph has a soft glare round the sun, not printed rings)
+-    col += SUNCOL * front * (1.0 - moonish) * mix((1.0 - smoothstep(1.9, 2.0, rq)) * 0.2 + (1.0 - smoothstep(3.5, 3.65, rq)) * 0.08, exp(-rq * 0.9) * 0.45, PHOTO);
++    col += SUNCOL * front * (1.0 - moonish) * mix((1.0 - smoothstep(1.9, 2.0, rq)) * 0.2 + (1.0 - smoothstep(3.5, 3.65, rq)) * 0.08, exp(-rq * 0.9) * 0.45, soft);
+     col = mix(col, SUNCOL * mix(1.5, 1.15 - 0.3 * seas - 0.18 * rq * rq, moonish), disc * step(0.01, max(SUNCOL.r, SUNCOL.b)));
+     // clouds: two layers, each with a shaded body and an edge lit from the sun's side
+     for (int k = 1; k >= 0; k--) {
+@@ -78,12 +70,12 @@ const SKY_FRAGMENT = `
+       // overcast closes the gaps
+       float edge = 0.55 - 0.3 * OVERCAST + fk * 0.02;
+       // blocked-in masses on the drawn page, soft vapour in a photograph
+-      float cloud = smoothstep(edge - 0.04 * PHOTO, edge + 0.035 + 0.1 * OVERCAST + 0.2 * PHOTO, c1) * smoothstep(0.015, 0.11, d.y) * (1.0 - smoothstep(0.6 + 0.4 * OVERCAST, 0.98 + 0.4 * OVERCAST, d.y));
++      float cloud = smoothstep(edge - 0.04 * soft, edge + 0.035 + 0.1 * OVERCAST + 0.2 * soft, c1) * smoothstep(0.015, 0.11, d.y) * (1.0 - smoothstep(0.6 + 0.4 * OVERCAST, 0.98 + 0.4 * OVERCAST, d.y));
+       if (cloud <= 0.001) continue;
+       // sampled a little towards the sun: where the mass thins that way, it catches light
+       float toward = cloudAt(cp + normalize(sun.xz + 1e-4) * 0.085 - vec2(0.0, 0.045));
+-      float lit = smoothstep(0.012 - 0.04 * PHOTO, 0.05 + 0.08 * PHOTO, c1 - toward);
+-      float core = smoothstep(edge + 0.1, edge + 0.135 + 0.2 * PHOTO, c1);
++      float lit = smoothstep(0.012 - 0.04 * soft, 0.05 + 0.08 * soft, c1 - toward);
++      float core = smoothstep(edge + 0.1, edge + 0.135 + 0.2 * soft, c1);
+       vec3 c = mix(uSky[16], horizonColor(w) * 0.85, (1.0 - smoothstep(0.02, 0.4, d.y)) * 0.55);
+       c = mix(c, c * 0.78, core * (1.0 - lit));
+       c = mix(c, uSky[17], lit * (0.85 - 0.45 * OVERCAST));
+@@ -98,7 +90,7 @@ const SKY_FRAGMENT = `
+     float swell = fbm(round_ * 3.2 + 11.0);
+     float heap = fbm(round_ * 11.0 + vec2(uTime * 0.004, d.y * 26.0));
+     float top = 0.045 + 0.17 * swell * swell + (heap - 0.5) * 0.085;
+-    float bank = (1.0 - smoothstep(top - 0.006, top, d.y)) * smoothstep(0.006, 0.03, d.y) * smoothstep(0.34, 0.46, swell) * (1.0 - FOGGY) * (1.0 - OVERCAST * 0.6) * (1.0 - 0.75 * PHOTO);
++    float bank = (1.0 - smoothstep(top - 0.006, top, d.y)) * smoothstep(0.006, 0.03, d.y) * smoothstep(0.34, 0.46, swell) * (1.0 - FOGGY) * (1.0 - OVERCAST * 0.6) * (1.0 - 0.75 * soft);
+     if (bank > 0.001) {
+       vec3 c = mix(uSky[16], horizonColor(w) * 0.9, 1.0 - smoothstep(0.02, top, d.y));
+       c = mix(c, uSky[17], smoothstep(top - 0.045, top - 0.006, d.y - (heap - 0.5) * 0.04) * 0.85);
+diff --git a/src/world/atmosphere.ts b/src/world/atmosphere.ts
+index 4c13a80..6287623 100644
+--- a/src/world/atmosphere.ts
++++ b/src/world/atmosphere.ts
+@@ -46,35 +46,38 @@ ShaderChunk.fog_fragment = /* glsl */`
+     // cool night air, a little warmer towards the last of the dusk
+     float t = duskward(ray);
+     vec3 haze = mix(hazeColor(fw), horizonColor(fw), t * t * 0.45);
+-    if (PHOTO > 0.5) {
+-      // clear air: things pale and cool evenly with distance, sooner in weather
+-      vec3 air = mix(hazeColor(fw), horizonColor(fw), 0.35 + 0.4 * t * t);
+-      float thickness = (0.00017 + 0.00029 * FALL + 0.00012 * SNOW) * mix(1.0, 0.5, smoothstep(40.0, 320.0, up));
+-      gl_FragColor.rgb = mix(gl_FragColor.rgb, air, 1.0 - exp(-max(dist - 40.0, 0.0) * thickness));
+-      if (FOGGY > 0.01) {
+-        float murk = (1.0 - exp(-max(dist - 14.0, 0.0) * 0.0085)) * FOGGY * mix(1.0, 0.45, smoothstep(40.0, 260.0, up));
+-        gl_FragColor.rgb = mix(gl_FragColor.rgb, uSky[18] + haze * 0.25, murk);
+-      }
+-      float end = smoothstep(ff * 0.6, ff * 1.5, dist);
+-      vec3 beyond = skyGradient(normalize(vec3(ray.x, max(ray.y, 0.0) * 0.5 + 0.035, ray.z)), cameraPosition.xz);
+-      gl_FragColor.rgb = mix(gl_FragColor.rgb, beyond * 0.95, end * 0.85);
+-    } else if (KEYS > 0.0) {
+-      // the animated style: distance in layers, each paler than the one before,
+-      // so the far city flattens into shapes
++    if (PAINTED > 0.0) {
++      // painted air: distance in layers, each paler than the one before, so the far
++      // city flattens into calm shapes
+       float layered = 0.03 * smoothstep(60.0, 200.0, dist) + 0.09 * smoothstep(170.0, 240.0, dist) + 0.14 * smoothstep(360.0, 460.0, dist)
+         + 0.2 * smoothstep(660.0, 820.0, dist) + 0.3 * smoothstep(1150.0, 1450.0, dist);
+-      layered *= mix(1.0, 0.85, smoothstep(60.0, 320.0, up)) * (1.0 + 0.12 * NIGHT);
++      layered *= mix(1.0, 0.85, smoothstep(60.0, 320.0, up)) * (1.0 + 0.1 * NIGHT);
+       layered = min(layered, 0.9);
+       vec3 air = mix(haze, horizonColor(fw), 0.25 + 0.35 * t * t);
+       // lit things carry through the air more than what they stand on
+-      float carried = smoothstep(mix(0.5, 0.08, NIGHT), mix(1.3, 0.42, NIGHT), max(gl_FragColor.r, max(gl_FragColor.g, gl_FragColor.b)));
+-      gl_FragColor.rgb = mix(gl_FragColor.rgb, air, layered * (1.0 - mix(0.55, 0.85, NIGHT) * carried));
++      float carried = smoothstep(mix(0.5, 0.1, NIGHT), mix(1.3, 0.5, NIGHT), max(gl_FragColor.r, max(gl_FragColor.g, gl_FragColor.b)));
++      gl_FragColor.rgb = mix(gl_FragColor.rgb, air, layered * (1.0 - mix(0.55, 0.8, NIGHT) * carried));
++      // and after dark the depth of the streets holds a cool white-cyan light
++      float canyon = exp(-up / 20.0) * smoothstep(40.0, 380.0, dist) * smoothstep(0.55, 0.9, NIGHT) * mix(0.25, 1.0, CYANWIN);
++      gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.16, 0.42, 0.62), canyon * 0.26 * (1.0 - carried));
+       if (FOGGY > 0.01) {
+         float murk = (1.0 - exp(-max(dist - 14.0, 0.0) * 0.0085)) * FOGGY * mix(1.0, 0.45, smoothstep(40.0, 260.0, up));
+         gl_FragColor.rgb = mix(gl_FragColor.rgb, uSky[18] + haze * 0.25, murk);
+       }
+       vec3 beyond = skyGradient(normalize(vec3(ray.x, max(ray.y, 0.0) * 0.5 + 0.035, ray.z)), cameraPosition.xz);
+       gl_FragColor.rgb = mix(gl_FragColor.rgb, beyond * 0.95, smoothstep(ff * 0.6, ff * 1.45, dist) * 0.85);
++    } else if (PHOTO > 0.5) {
++      // clear air: things pale and cool evenly with distance, sooner in weather
++      vec3 air = mix(hazeColor(fw), horizonColor(fw), 0.35 + 0.4 * t * t);
++      float thickness = (0.00017 + 0.00029 * FALL + 0.00012 * SNOW) * mix(1.0, 0.5, smoothstep(40.0, 320.0, up));
++      gl_FragColor.rgb = mix(gl_FragColor.rgb, air, 1.0 - exp(-max(dist - 40.0, 0.0) * thickness));
++      if (FOGGY > 0.01) {
++        float murk = (1.0 - exp(-max(dist - 14.0, 0.0) * 0.0085)) * FOGGY * mix(1.0, 0.45, smoothstep(40.0, 260.0, up));
++        gl_FragColor.rgb = mix(gl_FragColor.rgb, uSky[18] + haze * 0.25, murk);
++      }
++      float end = smoothstep(ff * 0.6, ff * 1.5, dist);
++      vec3 beyond = skyGradient(normalize(vec3(ray.x, max(ray.y, 0.0) * 0.5 + 0.035, ray.z)), cameraPosition.xz);
++      gl_FragColor.rgb = mix(gl_FragColor.rgb, beyond * 0.95, end * 0.85);
+     } else {
+     // looking down from height the air is clear; haze gathers along level lines of sight
+     float level = 1.0 - smoothstep(0.1, 0.65, abs(ray.y));
+diff --git a/src/world/materials.ts b/src/world/materials.ts
+index 70e845f..5ed7339 100644
+--- a/src/world/materials.ts
++++ b/src/world/materials.ts
+@@ -5,7 +5,7 @@ import { GLSL_PALETTE } from './palette';
+ import { useReflections } from '../render/reflections';
+ import { GLSL_SHADE, shadeUniforms } from './sunShade';
+ import { GLSL_SURFACES, surfaceUniforms } from './surfaces';
+-import { GLSL_TOON_FACADE } from '../render/toonFacade';
++import { GLSL_PAINT_FACADE } from '../render/paintFacade';
+ 
+ /** uRain is how wet the surfaces are, uNight how far the lamps carry the picture, uFlash a flash of lightning */
+ export const worldUniforms = { uNight: { value: 0 }, uTime: { value: 0 }, uRain: { value: 0 }, uFlash: { value: 0 } };
+@@ -130,7 +130,7 @@ export function facadeMaterial(merged = false): MeshToonMaterial {
+       vWorld = (modelMatrix * vec4(position, 1.0)).xyz;` : `#include <begin_vertex>
+       vLocal = position * aSize; vSize = aSize; vN = normal; vInfo = aInfo; vBase = instanceMatrix[3][1] - aSize.y * 0.5;
+       vWorld = (modelMatrix * instanceMatrix * vec4(position, 1.0)).xyz;`);
+-    s.fragmentShader = 'uniform float uNight; uniform float uTime; uniform float uRain; varying vec3 vLocal; varying vec3 vSize; varying vec3 vN; varying vec3 vInfo; varying vec3 vWorld; varying float vBase;\n' + GLSL_PALETTE + GLSL_SURFACES + NOISE + GLSL_TOON_FACADE + RIPPLES + PULSE + ROOM +
++    s.fragmentShader = 'uniform float uNight; uniform float uTime; uniform float uRain; varying vec3 vLocal; varying vec3 vSize; varying vec3 vN; varying vec3 vInfo; varying vec3 vWorld; varying float vBase;\n' + GLSL_PALETTE + GLSL_SURFACES + NOISE + GLSL_PAINT_FACADE + RIPPLES + PULSE + ROOM +
+       s.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+       {
+         int style = int(vInfo.x + 0.5);
+@@ -190,7 +190,7 @@ export function facadeMaterial(merged = false): MeshToonMaterial {
+           }
+           roof = mix(roof, base * 0.14 + vec3(0.036, 0.034, 0.038), 1.0 - smoothstep(0.5, 0.6, edge));
+           roof = mix(roof, ${SNOW_COL}, SNOW * smoothstep(0.1, 0.55, vnoise(q * 0.3 + seed * 3.0) + SNOW * 0.4));
+-          toonRoof(roof, edge, seed);
++          paintRoof(roof, edge, seed);
+           diffuseColor.rgb = roof * (1.0 - 0.45 * band(edge, 0.56, 0.75));
+         } else {
+           float h = vLocal.y + vSize.y * 0.5;
+@@ -262,7 +262,7 @@ export function facadeMaterial(merged = false): MeshToonMaterial {
+           vec3 frameCol = h21(vec2(seed, 11.0)) < 0.5 ? vec3(0.34, 0.3, 0.26) : h21(vec2(seed, 12.0)) < 0.5 ? vec3(0.035, 0.028, 0.035) : vec3(0.03, 0.07, 0.065);
+           vec3 relief = surfRelief(stuff, st, span);
+ 
+-          float fine = 1.0 - smoothstep(0.22 - 0.17 * PAINTED, 0.6 - 0.42 * PAINTED, max(fwidth(g.x), fwidth(g.y)));
++          float fine = 1.0 - smoothstep(0.22 - 0.06 * PAINTED, 0.6 - 0.24 * PAINTED, max(fwidth(g.x), fwidth(g.y)));
+           if (style == 1) wall *= 1.0 - 0.14 * band(fract(h / 3.3), 0.0, 0.03) * fine;
+           if ((style == 1 || style == 3) && h < first + 3.2) wall *= 1.0 - 0.3 * band(fract(h / 0.55), 0.0, 0.1) * fine;
+           if (style == 7) wall *= 1.0 - 0.1 * band(fract(h / 0.24), 0.0, 0.18) * (1.0 - smoothstep(0.2, 0.6, fwidth(h / 0.24)));
+@@ -339,12 +339,7 @@ export function facadeMaterial(merged = false): MeshToonMaterial {
+             lampCol = kind < 0.5 ? vec3(0.95, 0.93, 0.84) : kind < 0.8 ? vec3(0.76, 0.87, 1.0) : vec3(1.0, 0.78, 0.5);
+           }
+ 
+-          // (the animated style's night: most windows cyan, a few crimson)
+-          if (CYANWIN > 0.0) {
+-            float hue_ = h21(id.yx * 1.7 + seed * 11.0);
+-            vec3 cold = hue_ < 0.035 ? vec3(1.0, 0.06, 0.24) : hue_ < 0.8 ? mix(vec3(0.16, 0.72, 1.0), vec3(0.62, 0.9, 1.0), hue_) : lampCol;
+-            lampCol = mix(lampCol, cold, CYANWIN * 0.92);
+-          }
++          paintLamp(lampCol, id, seed);
+ 
+           // glazing: dark glass that mirrors the painted city around it
+           vec3 R = reflect(V, N);
+@@ -441,7 +436,7 @@ export function facadeMaterial(merged = false): MeshToonMaterial {
+             float within = step(0.0, g.x) * step(g.x, cols) * step(0.0, g.y) * step(first + (floor(g.y) + 1.0) * cell.y, vSize.y + 0.05);
+             float cover = pulse(g.x, win.x, win.y, fw.x) * pulse(g.y, win.z, win.w, fw.y) * within;
+             if (style == 15) cover *= step(mod(id.x, 4.0), 2.5);
+-            float blur = smoothstep(0.16 - 0.11 * PAINTED, 0.55 - 0.33 * PAINTED, max(fw.x, fw.y));
++            float blur = smoothstep(0.16, 0.55, max(fw.x, fw.y));
+             float share = mix(lit, chance, blur);
+             vec3 farGlow = mix(reflection * 0.95, lampCol * mix(0.9, 0.5, PHOTO) * mix(0.12, 1.0, mix(NIGHT, smoothstep(0.3, 1.0, NIGHT), PHOTO)) + reflection * 0.8 * (1.0 - NIGHT), share);
+             vec3 farWall = wall * (1.0 + 0.16 * (step(0.12, fract(g.y)) - 0.88) * (1.0 - blur));
+@@ -456,8 +451,7 @@ export function facadeMaterial(merged = false): MeshToonMaterial {
+             // whole floors of an office are lit or dark together
+             float storey = step(0.62, h21(vec2(floor(g.y), seed * 41.0 + face * 0.1)));
+             share = mix(share, curtainWall ? storey * 0.55 : share, smoothstep(0.3, 0.7, max(fw.x, fw.y)));
+-            // (painted: a few floors and bays at a time take one tone, so blocks read as shapes)
+-            farWall *= 1.0 + PAINTED * 0.5 * (h21(vec2(floor(g.y / 5.0), floor(g.x / 7.0) + seed * 31.0)) - 0.5);
++            paintCalm(cover, farWall, wall, win, within, fw, g, seed);
+             col = mix(col, mix(farWall, pane, cover), far);
+             glow = mix(glow, farGlow * cover, far);
+           }
+@@ -522,7 +516,7 @@ export function facadeMaterial(merged = false): MeshToonMaterial {
+           }
+           col *= mix(mix(0.7, 0.86, PHOTO), 1.0, clamp(wy / 10.0, 0.0, 1.0));
+           col *= 1.0 - 0.16 * smoothstep(vSize.y - 2.6, vSize.y - 0.4, h);
+-          toonFacade(col, glow, N, u, h, wy, width, seed, face, g, cols, first, cell.y, lampCol, fine);
++          paintFacade(col, glow, N, u, h, wy, width, seed, face, g, cols, first, cell.y, lampCol, fine, glass, win);
+           // the street lamps light the lower storeys
+           glow += streetColor(dw) * col * 0.42 * exp(-max(wy - 3.0, 0.0) / 9.0) * (1.0 - glass) * NIGHT;
+           diffuseColor.rgb = col;
+diff --git a/src/world/palette.ts b/src/world/palette.ts
+index 4471867..12a391e 100644
+--- a/src/world/palette.ts
++++ b/src/world/palette.ts
+@@ -118,8 +118,8 @@ vec4 districtW(vec2 p){
+ vec3 hazeColor(vec4 w){ return ${live(0)}; }
+ vec3 horizonColor(vec4 w){ return ${live(4)}; }
+ // (in a photograph the street lamps are near enough one warm white everywhere)
+-vec3 streetColor(vec4 w){ return mix(mix(${mood('street')}, ${vec3('#ffc88a')}, PHOTO * 0.8), vec3(1.0, 0.07, 0.24), step(0.001, KEYS) * FALL * 0.75); }
+-vec3 accentColor(vec4 w){ return mix(mix(${mood('accent')}, ${vec3('#ffe2c0')}, PHOTO * 0.6), vec3(0.05, 0.75, 1.0), step(0.001, KEYS) * FALL * 0.6); }
++vec3 streetColor(vec4 w){ return mix(mix(${mood('street')}, ${vec3('#ffc88a')}, PHOTO * (0.8 - 0.55 * PAINTED)), vec3(1.0, 0.07, 0.24), PAINTED * FALL * 0.6); }
++vec3 accentColor(vec4 w){ return mix(mix(${mood('accent')}, ${vec3('#ffe2c0')}, PHOTO * 0.6 * (1.0 - PAINTED)), vec3(0.05, 0.75, 1.0), PAINTED * FALL * 0.6); }
+ float nightHash(vec2 p){ p = fract(p * vec2(127.34, 311.7)); p += dot(p, p + 34.23); return fract(p.x * p.y); }
+ /** how much a direction looks towards where the sun goes down, 0..1 */
+ float duskward(vec3 d){ return smoothstep(-0.2, 1.0, dot(normalize(d.xz + 1e-4), normalize(${glsl(DUSK_DIR)}.xz))); }
+diff --git a/src/world/sky.ts b/src/world/sky.ts
+index 400b02e..e3dbae7 100644
+--- a/src/world/sky.ts
++++ b/src/world/sky.ts
+@@ -117,42 +117,42 @@ const PHOTO_TIMELINE: [number, Look][] = [
+   [0, clearNight], [4.6, clearNight], [5.7, clearDawn], [7.4, clearMorning], [9.8, clearDay], [16.4, clearDay], [18.4, clearSunset], [19.7, clearDusk], [21, clearNight], [24, clearNight],
+ ];
+ 
+-// The hours of the animated style ('toon'): each has one hue that leads, dark
+-// shapes near at hand and distance that goes paler in layers. Night is
+-// ultramarine with cyan windows; day washes to warm white behind teal shade;
+-// the sun sets pink over a dark foreground; the blue hour keeps its lamps orange.
+-const toonNight: Look = {
+-  top: '#020316', mid: '#060d40', low: '#14308c', after: '#2c2476', haze: '#12308a', horizon: '#1e48a8', wash: 1,
+-  sun: '#4a78ff', sunI: 0.8, fill: '#2a3cac', fillI: 0.4, hemiSky: '#2c46b8', hemiGround: '#181450', hemiI: 1.15,
+-  night: 1, dir: 3, disc: '#e4ecff', cloud: '#081250', cloudLit: '#101f68', grey: '#101a46', murk: '#1f2e6c',
+-  shade: [0.86, 0.9, 1.24], light: [1.0, 0.98, 1.06], sat: 1.22, bloom: 0.82,
++// The hours of the painted picture (the default, comic and realism): each has one
++// hue that leads, dark shapes near at hand and distance that goes paler in
++// layers. Night is blue-violet grey, never black; day washes to warm white
++// behind teal shade; the sun sets pink; the blue hour keeps its lamps orange.
++const paintedNight: Look = {
++  top: '#10143a', mid: '#242a62', low: '#43468c', after: '#54478c', haze: '#30376e', horizon: '#565a98', wash: 1,
++  sun: '#6f90ff', sunI: 0.95, fill: '#5c46b4', fillI: 0.55, hemiSky: '#5060c0', hemiGround: '#262052', hemiI: 1.15,
++  night: 1, dir: 3, disc: '#e4ecff', cloud: '#1e2252', cloudLit: '#3a407e', grey: '#242a58', murk: '#3a4478',
++  shade: [0.92, 0.94, 1.16], light: [1.0, 0.98, 1.05], sat: 1.2, bloom: 0.75,
+ };
+-const toonDawn: Look = {
++const paintedDawn: Look = {
+   top: '#2a2a72', mid: '#6a5aa8', low: '#f09aa8', after: '#ffb496', haze: '#b084b0', horizon: '#ffc0b0', wash: 1,
+   sun: '#ffaa9a', sunI: 1.7, fill: '#4a4c96', fillI: 0.6, hemiSky: '#8486c8', hemiGround: '#3c2c4c', hemiI: 1.5,
+   night: 0.6, dir: 0, disc: '#ffe0cc', cloud: '#8a6aa8', cloudLit: '#ffc4bc', grey: '#5a5480', murk: '#b094b0',
+   shade: [0.86, 0.94, 1.18], light: [1.1, 0.97, 0.96], sat: 1.22, bloom: 0.55,
+ };
+-const toonDay: Look = {
++const paintedDay: Look = {
+   top: '#3a7cc4', mid: '#86b8dc', low: '#f8e6cc', after: '#fff2d8', haze: '#f0dfce', horizon: '#fff0d8', wash: 1,
+   sun: '#ffd694', sunI: 3.3, fill: '#2c7c9c', fillI: 0.95, hemiSky: '#74b4c8', hemiGround: '#5c3a4c', hemiI: 1.75,
+   night: 0, dir: 1, disc: '#fff8e4', cloud: '#b8c8dc', cloudLit: '#fff8ea', grey: '#9aa4b4', murk: '#d8d0c8',
+   shade: [0.8, 1.0, 1.14], light: [1.12, 1.0, 0.87], sat: 1.34, bloom: 0.34,
+ };
+-const toonSunset: Look = {
++const paintedSunset: Look = {
+   top: '#9a4c94', mid: '#d8689e', low: '#f494ae', after: '#ffb8a8', haze: '#e488b0', horizon: '#fab4be', wash: 1,
+   sun: '#ff86a0', sunI: 1.1, fill: '#173a62', fillI: 0.55, hemiSky: '#32507c', hemiGround: '#081c2a', hemiI: 1.05,
+   night: 0.35, dir: 2, disc: '#ffdcc8', cloud: '#c86498', cloudLit: '#ffc0c4', grey: '#86547e', murk: '#cc7ea6',
+   shade: [0.7, 0.92, 1.12], light: [1.08, 0.95, 1.01], sat: 1.22, bloom: 0.45,
+ };
+-const toonBlue: Look = {
+-  top: '#080e48', mid: '#19227a', low: '#4a3280', after: '#e0845c', haze: '#1e2368', horizon: '#6e4668', wash: 1,
+-  sun: '#6c80ff', sunI: 0.85, fill: '#343c9c', fillI: 0.5, hemiSky: '#4050bc', hemiGround: '#301c44', hemiI: 1.35,
+-  night: 0.95, dir: 3, disc: '#eef0ff', cloud: '#181c62', cloudLit: '#7a487e', grey: '#1c2050', murk: '#343470',
+-  shade: [0.88, 0.9, 1.22], light: [1.14, 0.98, 0.86], sat: 1.26, bloom: 0.78,
++const paintedBlue: Look = {
++  top: '#0e1450', mid: '#242a7c', low: '#4e3a84', after: '#e0845c', haze: '#2a2c6c', horizon: '#6e4a70', wash: 1,
++  sun: '#6c80ff', sunI: 0.85, fill: '#343c9c', fillI: 0.5, hemiSky: '#4a58c0', hemiGround: '#301c44', hemiI: 1.3,
++  night: 0.95, dir: 3, disc: '#eef0ff', cloud: '#1e2266', cloudLit: '#7a487e', grey: '#1c2050', murk: '#343470',
++  shade: [0.88, 0.9, 1.22], light: [1.14, 0.98, 0.86], sat: 1.26, bloom: 0.75,
+ };
+-const TOON_TIMELINE: [number, Look][] = [
+-  [0, toonNight], [4.6, toonNight], [5.7, toonDawn], [7.4, toonDawn], [9.8, toonDay], [16.4, toonDay], [18.4, toonSunset], [19.7, toonBlue], [21, toonNight], [24, toonNight],
++const PAINTED_TIMELINE: [number, Look][] = [
++  [0, paintedNight], [4.6, paintedNight], [5.7, paintedDawn], [7.4, paintedDawn], [9.8, paintedDay], [16.4, paintedDay], [18.4, paintedSunset], [19.7, paintedBlue], [21, paintedNight], [24, paintedNight],
+ ];
+ 
+ /** what the weather adds: each 0..1 */
+@@ -176,7 +176,7 @@ function saved(): Saved {
+ }
+ 
+ /** the size of the uniform array; the meaning of each slot is in `GLSL_SKY` */
+-const SLOTS = 23;
++const SLOTS = 22;
+ export const skyData = new Float32Array(SLOTS * 3);
+ export const skyUniform = { value: skyData };
+ 
+@@ -196,13 +196,9 @@ uniform vec3 uSky[${SLOTS}];
+ #define CEL uSky[19].y
+ #define WETLOOK uSky[19].z
+ #define RIMLIGHT uSky[20].x
+-#define DOTSK uSky[20].y
+-#define HATCHK uSky[20].z
+-#define KEYS uSky[21].x
+-#define DOTSFINE uSky[21].y
+-#define CYANWIN uSky[21].z
+-#define PAINTED uSky[22].x
+-#define DUSK uSky[22].y
++#define PAINTED uSky[20].y
++#define DUSK uSky[20].z
++#define CYANWIN uSky[21].x
+ #endif
+ `;
+ // every built-in material gets the array, so that the fog of all of them can read it
+@@ -279,8 +275,8 @@ export const sky = {
+   apply() {
+     const h = this.hour;
+     // (the photographic styles have skies of their own, see render/look.ts)
+-    const toon = skyData[21 * 3] > 0;
+-    const hours = skyData[19 * 3] > 0.5 ? PHOTO_TIMELINE : toon ? TOON_TIMELINE : TIMELINE;
++    const painted = skyData[20 * 3 + 1] > 0;
++    const hours = painted ? PAINTED_TIMELINE : skyData[19 * 3] > 0.5 ? PHOTO_TIMELINE : TIMELINE;
+     let i = 0;
+     while (i < hours.length - 2 && hours[i + 1][0] <= h) i++;
+     const [h0, a] = hours[i], [h1, b] = hours[i + 1];
+@@ -299,11 +295,11 @@ export const sky = {
+     });
+     // how cyan the lit windows are: the dead of night yes, the blue hour and dusk keep them warm
+     const night21 = Math.max(0, Math.min(1, this.hour > 12 ? (this.hour - 19.7) / 1.3 : (5.7 - this.hour) / 1.1));
+-    skyData[21 * 3 + 2] = toon ? night21 : 0;
++    skyData[21 * 3] = painted ? night21 : 0;
+     // how much it is the pink end of the day
+-    skyData[22 * 3 + 1] = toon ? Math.max(0, 1 - Math.abs(this.hour - 18.4) / 1.2) : 0;
++    skyData[20 * 3 + 2] = painted ? Math.max(0, 1 - Math.abs(this.hour - 18.4) / 1.2) : 0;
+     // and a wet night turns the streets' air magenta under a pale cyan distance
+-    const wetNight = toon ? fall * night_ : 0;
++    const wetNight = painted ? fall * night_ : 0;
+     if (wetNight > 0) DISTRICT_AIR.forEach((_, k) => {
+       for (const [slot, c, much] of [[k, '#74175c', 0.75], [4 + k, '#62c4e4', 0.7]] as const) {
+         const now = new Color().fromArray(skyData, slot * 3).lerp(new Color(c), much * wetNight);
+@@ -347,12 +343,12 @@ export const sky = {
+     light.bloom = num('bloom') * (1 + 0.3 * fog * night_);
+     // two lamps against each other in the rain: cyan from one side, red from the other
+     if (wetNight > 0) {
+-      light.sun.lerp(new Color('#3ac8ff'), 0.85 * wetNight);
+-      light.sunI += 0.5 * wetNight;
+-      light.fill.lerp(new Color('#ff1a50'), 0.9 * wetNight);
+-      light.fillI += 0.6 * wetNight;
+-      light.hemiSky.lerp(new Color('#6c34a0'), 0.7 * wetNight);
+-      light.hemiGround.lerp(new Color('#8a1240'), 0.8 * wetNight);
++      light.sun.lerp(new Color('#3ac8ff'), 0.7 * wetNight);
++      light.sunI += 0.4 * wetNight;
++      light.fill.lerp(new Color('#f0246a'), 0.8 * wetNight);
++      light.fillI += 0.35 * wetNight;
++      light.hemiSky.lerp(new Color('#6c34a0'), 0.55 * wetNight);
++      light.hemiGround.lerp(new Color('#6e1850'), 0.6 * wetNight);
+     }
+   },
+ };
+diff --git a/src/world/surfaces.ts b/src/world/surfaces.ts
+index 760970d..455f8a7 100644
+--- a/src/world/surfaces.ts
++++ b/src/world/surfaces.ts
+@@ -59,14 +59,11 @@ export function loadSurfaces(): Promise<void> {
+ export const GLSL_SURFACES = `
+ uniform sampler2DArray uAlbedo;
+ uniform sampler2DArray uRelief;
+-// the animated style paints the city in flat planes: its shader sets this (render/toonSurface.ts)
+-#define HAS_SURFACES
+-float gPaint = 0.0;
+ // colour of the material, as a multiple of its mean
+-vec3 surfColour(int layer, vec2 st, float span){ return mix(texture(uAlbedo, vec3(st / span, float(layer))).rgb * 2.0, vec3(1.0), 0.78 * gPaint); }
++vec3 surfColour(int layer, vec2 st, float span){ return texture(uAlbedo, vec3(st / span, float(layer))).rgb * 2.0; }
+ // xy: the lean of the surface along st, z: roughness
+ vec3 surfRelief(int layer, vec2 st, float span){
+   vec3 s = texture(uRelief, vec3(st / span, float(layer))).rgb;
+-  return vec3((s.rg * 2.0 - 1.0) * (1.0 - 0.85 * gPaint), s.b);
++  return vec3(s.rg * 2.0 - 1.0, s.b);
+ }
+ `;
+diff --git a/tools/gfx/bench.mjs b/tools/gfx/bench.mjs
+new file mode 100644
+index 0000000..8576fe3
+--- /dev/null
++++ b/tools/gfx/bench.mjs
+@@ -0,0 +1,166 @@
++// What a frame costs, pass by pass, on the level HIGH.
++//   node bench.mjs URL out.json [other URL] [part,part]
++// Plays into a swing off the start roof and draws it with every pass timed on its own (a pixel is
++// read back around each, so that its whole work is waited for). With a second URL (a server of
++// another commit) the two are drawn turn and turn about, so that whatever else the machine is
++// doing falls on both alike. Parts: compare, and the trials of one setting against another in
++// VARIANTS. In software (swiftshader) the milliseconds say what is heavy relative to what; they
++// are not the frame times of a graphics card. Run again with the same out file to carry on.
++import { createRequire } from 'node:module';
++import { writeFileSync, readFileSync, existsSync } from 'node:fs';
++const require = createRequire(import.meta.url);
++const { chromium } = require('/opt/node-tools/node_modules/playwright');
++
++const [url, out, other, partList] = process.argv.slice(2);
++const SCENES = { rain: ['night', 'rain'], day: ['day', 'clear'] };
++const VARIANTS = ['facades-plain', 'mirror-35', 'mirror-off', 'probe-small', 'probe-off', 'shadow-2048', 'shadow-off', 'air-lite', 'air-off', 'ao-off', 'bloom-off', 'msaa-2', 'res-70'];
++const parts = partList ? partList.split(',') : ['compare', ...VARIANTS];
++const results = existsSync(out) ? JSON.parse(readFileSync(out)) : {};
++
++const b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
++const errors = [];
++
++async function open(at) {
++  const page = await b.newPage({ viewport: { width: 960, height: 540 } });
++  page.setDefaultTimeout(900000);
++  page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
++  await page.goto(at);
++  await page.waitForSelector('#btn-play', { timeout: 900000 });
++  await page.evaluate(() => { window.__game.manual = true; });
++  await page.click('#btn-free');
++  await page.evaluate(async () => {
++    const g = window.__game; window.__start = g.player.pos.clone();
++    g.settings.set('quality', 'high'); g.settings.set('comic', 'light');
++    document.querySelector('#ui').style.display = 'none';
++    const { LEVELS } = await import('/src/render/quality.ts');
++    const R = g.renderer, post = g.post, m = post.mirrors, gl = R.getContext(), px = new Uint8Array(4);
++    const sync = () => {
++      const was = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING);
++      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
++      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
++      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, was);
++    };
++    const T = {};
++    const wrap = (obj, name, label, when) => {
++      const f = obj[name];
++      obj[name] = function (...a) {
++        if (when && !when(a)) return f.apply(this, a);
++        sync();
++        const t = performance.now(), res = f.apply(this, a);
++        sync();
++        const l = typeof label === 'function' ? label() : label;
++        T[l] = (T[l] ?? 0) + performance.now() - t;
++        return res;
++      };
++    };
++    wrap(m, 'capture', 'probe');
++    for (const mirror of [m.ground, m.water]) wrap(mirror, 'render', 'mirror');
++    wrap(R.shadowMap, 'render', 'shadow', () => R.shadowMap.autoUpdate);
++    wrap(R, 'render', 'scene+shadow', (a) => a[0] === g.scene && a[1] === g.camera.camera);
++    wrap(post.occlusion, 'render', 'ao');
++    wrap(post.air, 'render', 'air');
++    wrap(post.bloom, 'render', 'bloom');
++
++    const undo = [];
++    const set = (o, k, v) => { const was = o[k]; o[k] = v; undo.push(() => { o[k] = was; }); };
++    const size = (ratio) => { R.setPixelRatio(ratio); R.setSize(innerWidth, innerHeight); post.setSize(Math.round(innerWidth * ratio), Math.round(innerHeight * ratio)); };
++    const key = g.env.key;
++    const shadowSize = (n) => { key.shadow.mapSize.set(n, n); key.shadow.map?.dispose(); key.shadow.map = null; };
++    const apply = {
++      'facades-plain': () => {
++        const plain = new Map();
++        g.scene.traverse((o) => {
++          const mat = o.material;
++          if (!o.isMesh || Array.isArray(mat) || !String(mat?.customProgramCacheKey?.()).startsWith('facade')) return;
++          let p = plain.get(mat);
++          if (!p) { p = new mat.constructor({ gradientMap: mat.gradientMap, vertexColors: mat.vertexColors }); plain.set(mat, p); }
++          set(o, 'material', p);
++        });
++      },
++      'mirror-35': () => { set(m, 'level', { ...LEVELS.high.mirror, scale: 0.35, far: 450 }); m.setSize(m.w, m.h); undo.unshift(() => m.setSize(m.w, m.h)); },
++      'mirror-off': () => set(m, 'level', null),
++      'probe-small': () => { const was = LEVELS.high.probe; m.configure(m.level, { face: 128, width: 512, every: 3 }); undo.push(() => m.configure(m.level, was)); },
++      'probe-off': () => set(m, 'probeLevel', null),
++      'shadow-2048': () => { const was = key.shadow.mapSize.x; shadowSize(2048); undo.push(() => shadowSize(was)); },
++      'shadow-off': () => set(key, 'castShadow', false),
++      'air-lite': () => { post.air.configure(0.35, 14, 16); set(post.air, 'maxLights', 16); undo.push(() => post.air.configure(LEVELS.high.air.scale, LEVELS.high.air.steps, LEVELS.high.air.lights)); post.air.setSize(post.size.x, post.size.y); },
++      'air-off': () => set(post, 'level', { ...post.level, air: null }),
++      'ao-off': () => set(post, 'level', { ...post.level, aoSamples: 0 }),
++      'bloom-off': () => { const tex = post.uniforms.tBloom.value; set(post.bloom, 'render', () => tex); },
++      'msaa-2': () => { const was = post.target.samples; post.target.samples = 2; post.target.dispose(); undo.push(() => { post.target.samples = was; post.target.dispose(); }); },
++      'res-70': () => { size(0.7); undo.push(() => size(1)); },
++    };
++    window.__bench = {
++      apply: (name) => { while (undo.length) undo.pop()(); if (name) apply[name](); },
++      frame: () => {
++        for (const k in T) delete T[k];
++        R.info.autoReset = false; R.info.reset();
++        sync();
++        const t = performance.now();
++        g.render();
++        sync();
++        const total = performance.now() - t;
++        const res = { ...T, total, calls: R.info.render.calls, tris: R.info.render.triangles };
++        R.info.autoReset = true;
++        res.scene = (res['scene+shadow'] ?? 0) - (res.shadow ?? 0);
++        delete res['scene+shadow'];
++        res.composite = total - ['probe', 'mirror', 'shadow', 'scene', 'ao', 'air', 'bloom'].reduce((s, k) => s + (res[k] ?? 0), 0);
++        return res;
++      },
++      scene: (time, weather) => {
++        const p = g.player, V = p.pos.constructor;
++        g.sky.setTime(time); g.sky.setWeather(weather);
++        for (let i = 0; i < 20; i++) g.sky.advance(0.25);
++        p.teleport(new V(...window.__start.toArray()), 0);
++        g.camera.snap(p);
++        g.world.prewarm(p.pos);
++        const run = (n, keys) => {
++          for (const k of keys) g.input.simulate(k, true);
++          for (let i = 0; i < n; i++) g.step(1 / 60);
++          for (const k of keys) g.input.simulate(k, false);
++        };
++        run(72, ['KeyW', 'ShiftLeft']);
++        for (let i = 0; i < 2; i++) { run(54, ['KeyW', 'Mouse0']); run(15, ['KeyW']); }
++        run(34, ['KeyW', 'Mouse0']);
++        g.env.update(p.pos, g.camera.camera.position);
++        for (let i = 0; i < 3; i++) g.render();
++      },
++    };
++  });
++  return page;
++}
++
++const mean = (list) => Object.fromEntries(Object.keys(Object.assign({}, ...list)).map((k) => [k, Math.round(list.reduce((s, r) => s + (r[k] ?? 0), 0) / list.length)]));
++const save = () => writeFileSync(out, JSON.stringify(results, null, 1));
++const mine = await open(url);
++const theirs = other && parts.includes('compare') && Object.keys(SCENES).some((s) => !results[s]?.compare) ? await open(other) : null;
++
++for (const [scene, [time, weather]] of Object.entries(SCENES)) {
++  results[scene] ??= {};
++  const todo = parts.filter((p) => !results[scene][p] && (p !== 'compare' || theirs) && (scene === 'rain' || ['compare', 'facades-plain', 'shadow-2048', 'shadow-off', 'res-70'].includes(p)));
++  if (!todo.length) continue;
++  await mine.evaluate(([t, w]) => window.__bench.scene(t, w), [time, weather]);
++  if (theirs) await theirs.evaluate(([t, w]) => window.__bench.scene(t, w), [time, weather]);
++  for (const part of todo) {
++    const a = [], c = [];
++    if (part === 'compare') {
++      for (let i = 0; i < 8; i++) {
++        a.push(await mine.evaluate(() => window.__bench.frame()));
++        c.push(await theirs.evaluate(() => window.__bench.frame()));
++      }
++      results[scene][part] = { new: mean(a), old: mean(c) };
++    } else {
++      // blocks of the usual and of the trial by turns; two frames to settle after every switch
++      for (const trial of [false, true, false, true]) {
++        await mine.evaluate((name) => { window.__bench.apply(name); window.__bench.frame(); window.__bench.frame(); }, trial ? part : null);
++        for (let i = 0; i < 4; i++) (trial ? c : a).push(await mine.evaluate(() => window.__bench.frame()));
++      }
++      await mine.evaluate(() => window.__bench.apply(null));
++      results[scene][part] = { usual: mean(a), trial: mean(c) };
++    }
++    console.log(scene, part, JSON.stringify(results[scene][part]));
++    save();
++  }
++}
++if (errors.length) console.log(errors.join('\n'));
++await b.close();
+diff --git a/tools/gfx/compare.py b/tools/gfx/compare.py
+new file mode 100644
+index 0000000..ff85fe2
+--- /dev/null
++++ b/tools/gfx/compare.py
+@@ -0,0 +1,57 @@
++# the picture as it was beside the picture as it is, from two servers
++#   python3 compare.py plan old URL   what was: both of its styles 'light' and 'toon'
++#   python3 compare.py plan new URL   what is: the one style
++#     each writes $GFX_OUT/compare_<old|new>.json for looks.mjs; add view names to render only those
++#   python3 compare.py sheet          composes $GFX_OUT/compare_sheet.png
++# (an "old" server: git archive <commit> index.html package.json tsconfig.json src tools/gfx
++#  into an empty folder, link node_modules into it, run vite there)
++import json, os, sys
++base = os.environ.get('GFX_OUT', '/tmp/gfx')
++# name, view, time/weather, clock hour or None, title
++views = [
++    ('spot', [-540, 42, 520, -800, 18, 505], 'night/rain', None, 'Дом у крыши, ночь с дождём (место из круга)'),
++    ('spot2', [-700, 45, 1500, -705, 15, 1200], 'night/rain', None, 'Крыши невысоких домов, ночь с дождём'),
++    ('far', [-1500, 110, 900, -200, 190, -900], 'day/clear', None, 'Дальний горизонт днём'),
++    ('night', [-700, 150, 760, 40, 160, -240], 'night/clear', None, 'Ночной горизонт'),
++    ('down', [-260, 260, 640, -200, 0, 520], 'night/clear', None, 'Вид сверху вниз, ночь'),
++    ('rain', 'street', 'night/rain', None, 'Дождливая ночная улица'),
++    ('dusk', [150, 150, 620, -160, 135, -300], 'sunset/clear', 18.4, 'Розовые сумерки'),
++    ('blue', [2700, 75, 5350, 1200, 55, 5650], 'sunset/clear', 19.6, 'Синий час над рекой'),
++    ('day', 'avenue', 'day/clear', None, 'День на проспекте'),
++    ('fly', 'fly', 'day/clear', None, 'Полёт на паутине'),
++]
++columns = [('old', 'light', 'было: Комикс + реализм'), ('old', 'toon', 'было: Мультфильм'), ('new', 'light', 'стало: один стиль')]
++
++if sys.argv[1] == 'plan':
++    side, url, only = sys.argv[2], sys.argv[3], sys.argv[4:]
++    shots = []
++    for name, view, cond, hour, _ in views:
++        if only and name not in only:
++            continue
++        for k, (of, style, _) in enumerate(c for c in columns if c[0] == side):
++            shot = {'file': f'{name}_{side}_{style}', 'view': view, 'cond': cond, 'style': style}
++            if hour is not None:
++                shot['hour'] = hour
++            if k:
++                shot['hold'] = True             # the very same frame, only the style changes
++            shots.append(shot)
++    out = f'{base}/compare_{side}.json'
++    json.dump({'url': url, 'size': [1280, 720], 'out': f'{base}/compare', 'shots': shots}, open(out, 'w'))
++    print(out)
++    sys.exit()
++
++from PIL import Image, ImageDraw
++from sheet import font, label
++W, H, gap = 640, 360, 6
++rows = [v for v in views if all(os.path.exists(f'{base}/compare/{v[0]}_{s}_{st}.png') for s, st, _ in columns)]
++out = Image.new('RGB', (W * 3 + gap * 2, (H + 44 + gap) * len(rows)), (24, 24, 24))
++for i, (name, _, _, _, title) in enumerate(rows):
++    y = i * (H + 44 + gap)
++    ImageDraw.Draw(out).text((12, y + 8), title, fill=(255, 255, 255), font=font(26))
++    for j, (side, style, text) in enumerate(columns):
++        im = Image.open(f'{base}/compare/{name}_{side}_{style}.png').convert('RGB').resize((W, H), Image.LANCZOS)
++        label(im, text, 18)
++        out.paste(im, (j * (W + gap), y + 44))
++out.save(f'{base}/compare_sheet.png')
++out.save(f'{base}/compare_sheet.jpg', quality=92)
++print(f'{base}/compare_sheet.jpg')
+diff --git a/tools/gfx/toon.py b/tools/gfx/toon.py
+deleted file mode 100644
+index e4c9970..0000000
+--- a/tools/gfx/toon.py
++++ /dev/null
+@@ -1,50 +0,0 @@
+-# the current look beside the animated style, the very same frame twice
+-#   python3 toon.py [1 2 ..]  writes $GFX_OUT/toon_pairs.json for looks.mjs (the six, or those numbers)
+-#   python3 toon.py sheet     composes $GFX_OUT/toon_sheet.png (and toon_more.png) and a file per view
+-import json, os, sys
+-base = os.environ.get('GFX_OUT', '/tmp/gfx')
+-os.makedirs(base + '/pairs', exist_ok=True)
+-hero = {'angle': 0.55, 'dist': 3.1}
+-# file, view, time/weather, clock hour or None, title
+-five = [('1_night', [-700, 150, 760, 40, 160, -240], 'night/clear', None, 'Ночь'),
+-        ('2_rain_night', 'street', 'night/rain', None, 'Дождливая ночная улица'),
+-        ('3_dusk_pink', [150, 150, 620, -160, 135, -300], 'sunset/clear', 18.4, 'Розовые сумерки'),
+-        ('4_blue_hour', [2700, 75, 5350, 1200, 55, 5650], 'sunset/clear', 19.6, 'Синий час над рекой'),
+-        ('5_day_avenue', 'avenue', 'day/clear', None, 'День на проспекте')]
+-five.append(('6_flight_day', 'fly', 'day/clear', None, 'Полёт на паутине'))
+-more = [('7_square_day', 'square', 'day/clear', None, 'Таймс-сквер, день'),
+-        ('8_square_night', 'square', 'night/clear', None, 'Таймс-сквер, ночь'),
+-        ('9_hero_noon', 'hero', 'day/clear', None, 'Герой, полдень'),
+-        ('10_hero_night', 'hero', 'night/clear', None, 'Герой, ночь'),
+-        ('11_flight_sunset', 'fly', 'sunset/clear', None, 'Полёт, закат')]
+-views = five + more
+-if sys.argv[1:2] != ['sheet']:
+-    shots = []
+-    for n, v, c, hour, _ in views:
+-        if not any(n.startswith(a + '_') for a in sys.argv[1:] or ['1', '2', '3', '4', '5', '6']):
+-            continue
+-        extra = {} if hour is None else {'hour': hour}
+-        shots.append({'file': n + '_now', 'view': v, 'cond': c, 'style': 'light', 'hero': hero, **extra})
+-        shots.append({'file': n + '_toon', 'view': v, 'cond': c, 'style': 'toon', 'hold': True, **extra})
+-    json.dump({'url': os.environ.get('GFX_URL', 'http://localhost:5401/'), 'size': [1280, 720], 'out': base + '/pairs/raw', 'shots': shots}, open(base + '/toon_pairs.json', 'w'))
+-    sys.exit()
+-from PIL import Image
+-from sheet import pair
+-def sheet(rows, name):
+-    rows = [r for r in rows if os.path.exists(f'{base}/pairs/raw/{r[0]}_toon.png')]
+-    if not rows:
+-        return
+-    ims = []
+-    for n, _, _, _, title in rows:
+-        im = pair(f'{base}/pairs/raw/{n}_now.png', f'{base}/pairs/raw/{n}_toon.png', 'сейчас: Комикс + реализм', 'новый стиль: Мультфильм', title)
+-        im.save(f'{base}/pairs/{n}.png')
+-        ims.append(im)
+-    out = Image.new('RGB', (ims[0].width, sum(i.height + 10 for i in ims)), (24, 24, 24))
+-    y = 0
+-    for i in ims:
+-        out.paste(i, (0, y))
+-        y += i.height + 10
+-    out.resize((out.width * 3 // 4, out.height * 3 // 4), Image.LANCZOS).save(f'{base}/{name}.png')
+-    print(f'{base}/{name}.png')
+-sheet(five, 'toon_sheet')
+-sheet(more, 'toon_more')

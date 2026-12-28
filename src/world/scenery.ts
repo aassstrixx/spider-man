@@ -13,7 +13,7 @@ import { worldUniforms } from './materials';
 export function lampCones(at: { x: number; y: number; z: number }[]): InstancedMesh {
   const geo = new ConeGeometry(2.3, 5.9, 14, 1, true).translate(0, -2.95, 0);
   const mat = new ShaderMaterial({
-    transparent: true, depthWrite: false, blending: AdditiveBlending, side: DoubleSide, uniforms: { uSky: skyUniform },
+    transparent: true, depthWrite: false, blending: AdditiveBlending, side: DoubleSide, forceSinglePass: true, uniforms: { uSky: skyUniform },
     vertexShader: `
       varying vec3 vW; varying vec3 vN; varying float vDown;
       void main(){

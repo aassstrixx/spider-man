@@ -67,10 +67,11 @@ function parks() {
 }
 
 /** survey one square of the city; `clear` marks whatever else is spoken for (the big square, say) */
-export function raster(chunk: CityChunk, clear?: (x: number, z: number) => boolean): Raster {
+export function* rasterSteps(chunk: CityChunk, clear?: (x: number, z: number) => boolean): Generator<void, Raster> {
   const r: Raster = { x0: chunk.x - 200, z0: chunk.z - 200, cells: new Uint8Array(SIDE * SIDE) };
   for (let j = 0; j < SIDE; j++) {
     for (let i = 0; i < SIDE; i++) if (onLand(r.x0 + (i + 0.5) * CELL, r.z0 + (j + 0.5) * CELL)) r.cells[j * SIDE + i] = Ground.Open;
+    if (j % 40 === 39) yield;
   }
   const land = (now: number) => now !== Ground.Off;
   const x1 = r.x0 + SIDE * CELL, z1 = r.z0 + SIDE * CELL;
@@ -89,6 +90,7 @@ export function raster(chunk: CityChunk, clear?: (x: number, z: number) => boole
       if (box[1] > r.x0 && box[0] < x1 && box[3] > r.z0 && box[2] < z1) paint(r, patch.rings, Ground.Road, land);
     }
   }
+  yield;
   for (const c of about) {
     for (const s of c.streets) {
       const road = s.kind === Kind.Street || s.kind === Kind.Highway || s.kind === Kind.Ramp || s.kind === Kind.Bridge;
@@ -104,12 +106,14 @@ export function raster(chunk: CityChunk, clear?: (x: number, z: number) => boole
       }
     }
   }
+  yield;
   for (const c of about) {
     for (const b of c.buildings) {
       if (b.x1 < r.x0 || b.x0 > x1 || b.z1 < r.z0 || b.z0 > z1) continue;
       paint(r, [b.ring], Ground.Built);
     }
   }
+  yield;
   if (clear) {
     for (let j = 0; j < SIDE; j++) {
       for (let i = 0; i < SIDE; i++) if (r.cells[j * SIDE + i] === Ground.Open && clear(r.x0 + (i + 0.5) * CELL, r.z0 + (j + 0.5) * CELL)) r.cells[j * SIDE + i] = Ground.Walk;

@@ -3,7 +3,7 @@
 // bus stops and wait (hooting) for whoever stands in the road.
 import { parkHeight } from './city/park';
 import { Color, Matrix4, Quaternion, Vector3 } from 'three';
-import { rng, clamp } from '../core/math';
+import { clamp, dist, rng } from '../core/math';
 import type { Grapple } from '../traversal/Grapple';
 import { data } from './city/data';
 import { Flag, Kind, type Street } from './city/format';
@@ -21,6 +21,7 @@ export interface Edge {
   length: number;
   /** how far short of each end the crossing starts: [at the start, at the end] */
   inset: [number, number];
+  junctions?: [boolean, boolean];
 }
 /** one way out of a junction */
 export interface Way { edge: Edge; dir: 1 | -1 }
@@ -48,7 +49,7 @@ export function roads(): Network {
       // (the drives of the big park are closed to cars; its sunk crossroads are not)
       if (street.points.some((p) => parkHeight(p[0], p[1]) > 0.3)) continue;
       const run = [0];
-      for (let i = 1; i < street.points.length; i++) run.push(run[i - 1] + Math.hypot(street.points[i][0] - street.points[i - 1][0], street.points[i][1] - street.points[i - 1][1]));
+      for (let i = 1; i < street.points.length; i++) run.push(run[i - 1] + dist(street.points[i][0] - street.points[i - 1][0], street.points[i][1] - street.points[i - 1][1]));
       const length = run[run.length - 1];
       if (length < 2) continue;
       const first = street.points[0], last = street.points[street.points.length - 1];
@@ -68,15 +69,27 @@ export function roads(): Network {
   return (network = net);
 }
 
+/** whether there is a junction to wait at, at the first and at the last point of a street */
+function junctions(edge: Edge): [boolean, boolean] {
+  if (edge.junctions) return edge.junctions;
+  const points = edge.street.points, degree = roads().degree;
+  const busy = ([x, z]: (typeof points)[number]) => (degree.get(nodeKey(x, z)) ?? 0) >= 3;
+  return (edge.junctions = [busy(points[0]), busy(points[points.length - 1])]);
+}
+
 /** the point and heading `s` metres along a way */
-export function along(way: Way, s: number): { x: number; z: number; dx: number; dz: number } {
+export function along(way: Way, s: number, out = { x: 0, z: 0, dx: 0, dz: 0 }) {
   const { street, run, length } = way.edge;
   const u = clamp(way.dir > 0 ? s : length - s, 0, length);
   let i = 1;
   while (i < run.length - 1 && run[i] < u) i++;
-  const [ax, az] = street.points[i - 1], [bx, bz] = street.points[i];
+  const from = street.points[i - 1], to = street.points[i], ax = from[0], az = from[1], bx = to[0], bz = to[1];
   const L = run[i] - run[i - 1] || 1, t = (u - run[i - 1]) / L;
-  return { x: ax + (bx - ax) * t, z: az + (bz - az) * t, dx: ((bx - ax) / L) * way.dir, dz: ((bz - az) / L) * way.dir };
+  out.x = ax + (bx - ax) * t;
+  out.z = az + (bz - az) * t;
+  out.dx = ((bx - ax) / L) * way.dir;
+  out.dz = ((bz - az) / L) * way.dir;
+  return out;
 }
 
 // ---------------------------------------------------------------- the lights
@@ -132,6 +145,11 @@ export class Traffic {
   private up = new Vector3(0, 1, 0);
   private one = new Vector3(1, 1, 1);
   private pos = new Vector3();
+  /** (scratch for the sums of every car of every frame) */
+  private spot = { x: 0, z: 0, dx: 0, dz: 0 };
+  private end = { x: 0, z: 0, dx: 0, dz: 0 };
+  private turn = { x: 0, z: 0, dx: 0, dz: 0 };
+  private ahead: Car[] = [];
   /** people in the roadway, to be waited for */
   walkers: { x: number; z: number }[] = [];
   /** horns and bus brakes since the last frame */
@@ -163,12 +181,12 @@ export class Traffic {
   }
 
   /** the cars near a point (for whoever crosses the road) */
-  near(x: number, z: number): Car[] {
-    const out: Car[] = [];
+  near(x: number, z: number, out: Car[] = []): Car[] {
+    out.length = 0;
     for (let i = -1; i <= 1; i++) {
       for (let j = -1; j <= 1; j++) {
         const list = this.spots.get((Math.floor(x / 14) + i + 4096) * 8192 + Math.floor(z / 14) + j + 4096);
-        if (list) out.push(...list);
+        if (list) for (const car of list) out.push(car);
       }
     }
     return out;
@@ -188,9 +206,11 @@ export class Traffic {
   }
 
   private place(car: Car, way: Way, s: number) {
-    const p = along(way, s), off = this.offset(way, car.lane);
+    const p = along(way, s, this.spot), off = this.offset(way, car.lane);
     // (keep to the right of the line of travel)
-    return { x: p.x - p.dz * off, z: p.z + p.dx * off, dx: p.dx, dz: p.dz };
+    p.x -= p.dz * off;
+    p.z += p.dx * off;
+    return p;
   }
 
   private spawn(car: Car, anywhere: boolean) {
@@ -212,8 +232,8 @@ export class Traffic {
       const at = this.place(car, way, s);
       // (not into the pedestrian islands of the square, nor on top of another)
       if (inSquare(at.x, at.z) && Math.abs(at.x) > 9) continue;
-      if (this.near(at.x, at.z).some((o) => o !== car && Math.hypot(o.x - at.x, o.z - at.z) < 9)) continue;
-      if (Math.hypot(at.x - this.focus.x, at.z - this.focus.z) < (anywhere ? 8 : 30)) continue;
+      if (this.near(at.x, at.z).some((o) => o !== car && dist(o.x - at.x, o.z - at.z) < 9)) continue;
+      if (dist(at.x - this.focus.x, at.z - this.focus.z) < (anywhere ? 8 : 30)) continue;
       car.way = way;
       car.next = null;
       car.s = s;
@@ -240,13 +260,13 @@ export class Traffic {
   /** choose how to leave the junction at the end of this way */
   private choose(car: Car): Way | null {
     const way = car.way!;
-    const end = along(way, way.edge.length);
+    const end = along(way, way.edge.length, this.end);
     const ways = roads().out.get(nodeKey(end.x, end.z));
     if (!ways) return null;
     let best: Way | null = null, score = -Infinity;
     for (const w of ways) {
       if (w.edge === way.edge) continue;
-      const d = along(w, 1);
+      const d = along(w, 1, this.turn);
       const straight = d.dx * end.dx + d.dz * end.dz;
       if (straight < -0.6) continue;
       if (car.model === 'bus' && w.edge.street.width < 12) continue;
@@ -262,7 +282,7 @@ export class Traffic {
     signalClock.t = this.clock;
     this.fresh += dt;
     // (put somewhere new: fill the streets all round at once)
-    if (Math.hypot(focus.x - this.focus.x, focus.z - this.focus.z) > 150) this.fresh = 0;
+    if (dist(focus.x - this.focus.x, focus.z - this.focus.z) > 150) this.fresh = 0;
     this.focus.copy(focus);
     this.events.length = 0;
     this.spots.clear();
@@ -271,7 +291,7 @@ export class Traffic {
     for (let i = 0; i < this.cars.length; i++) {
       const car = this.cars[i];
       if (i >= this.count) { car.way = null; continue; }
-      if (!car.way || Math.hypot(car.x - focus.x, car.z - focus.z) > REACH + 60) {
+      if (!car.way || dist(car.x - focus.x, car.z - focus.z) > REACH + 60) {
         if (spawned < 5 || this.fresh < 0.1) { this.spawn(car, this.fresh < 1); spawned++; }
         continue;
       }
@@ -288,17 +308,17 @@ export class Traffic {
     // the light at the far end, and somewhere to turn slowly
     const exit: 0 | 1 = way.dir > 0 ? 1 : 0;
     const stop = way.edge.length - way.edge.inset[exit] - length / 2 - 0.6;
-    const end = along(way, way.edge.length);
-    if ((roads().degree.get(nodeKey(end.x, end.z)) ?? 0) >= 3 && car.s < stop + 0.8) {
+    const end = along(way, way.edge.length, this.end);
+    if (junctions(way.edge)[exit] && car.s < stop + 0.8) {
       const colour = signal(this.clock, end.x, end.z, Math.abs(end.dz) > Math.abs(end.dx));
       if (colour === 0 || (colour === 1 && stop - car.s > car.v * 1.2)) limit = Math.min(limit, Math.max(0, (stop - car.s) * 0.9));
     }
     if (car.next) {
-      const d = along(car.next, 2);
+      const d = along(car.next, 2, this.turn);
       if (d.dx * end.dx + d.dz * end.dz < 0.7 && way.edge.length - car.s < 16) limit = Math.min(limit, 5);
     } else limit = Math.min(limit, Math.max(0, (stop - car.s) * 0.9));
     // whatever is in front: another car, or somebody in the road
-    for (const other of this.near(car.x + hx * 7, car.z + hz * 7)) {
+    for (const other of this.near(car.x + hx * 7, car.z + hz * 7, this.ahead)) {
       if (other === car) continue;
       const dx = other.x - car.x, dz = other.z - car.z;
       const ahead = dx * hx + dz * hz, aside = Math.abs(dx * hz - dz * hx);
@@ -340,7 +360,7 @@ export class Traffic {
     const nx = car.x + (p.x - car.x) * k, nz = car.z + (p.z - car.z) * k;
     const mx = nx - car.x, mz = nz - car.z;
     let want = car.yaw;
-    if (Math.hypot(mx, mz) > car.v * dt * 0.4 && car.v > 0.4) want = Math.atan2(mx, mz);
+    if (dist(mx, mz) > car.v * dt * 0.4 && car.v > 0.4) want = Math.atan2(mx, mz);
     car.yaw += Math.atan2(Math.sin(want - car.yaw), Math.cos(want - car.yaw)) * Math.min(1, dt * 6);
     car.x = nx;
     car.z = nz;
@@ -351,7 +371,7 @@ export class Traffic {
     const { x, y, z } = this.focus;
     for (const car of this.cars) {
       if (!car.way) continue;
-      const d = Math.hypot(car.x - x, car.z - z);
+      const d = dist(car.x - x, car.z - z);
       if (d < REACH + 30) fleet.draw(car.model, car.matrix, car.color, true, d < NEAR_CAR && y < 60);
     }
   }

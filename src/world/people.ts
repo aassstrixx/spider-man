@@ -6,7 +6,7 @@ import {
   CapsuleGeometry, Color, ConeGeometry, CylinderGeometry, Group, InstancedMesh, Matrix4, Quaternion, SphereGeometry, TorusGeometry, Vector3,
   type BufferGeometry, type Material, type Object3D,
 } from 'three';
-import { partMaterial } from './materials';
+import { partMaterial, used } from './materials';
 import { peopleModels } from './streetModels';
 import { box, cyl, paint } from './vehicles';
 import { rng } from '../core/math';
@@ -77,6 +77,14 @@ function hairs(): BufferGeometry[] {
     paint([[cap(1.06), '#9a9a9a'], [box(0.16, 0.022, 0.11, 0, 0.215, 0.13), '#8a8a8a']]),
     paint([[cyl(0.2, 0.2, 0.016, 0, 0.23, 0, 12), '#777777'], [cyl(0.105, 0.125, 0.11, 0, 0.285, 0, 10), '#777777'], [cyl(0.127, 0.127, 0.028, 0, 0.247, 0, 10), '#222222']]),
   ];
+}
+
+const tones = new Map<string, Color>();
+/** a colour by its name, read once: reading one for every limb of every passer-by each frame adds up */
+function tone(name: string): Color {
+  let c = tones.get(name);
+  if (!c) tones.set(name, (c = new Color(name)));
+  return c;
 }
 
 export class Crowd {
@@ -150,7 +158,7 @@ export class Crowd {
     const i = mesh.count;
     if (i >= mesh.instanceMatrix.count) return;
     mesh.setMatrixAt(i, m);
-    mesh.setColorAt(i, this.c.set(color ?? '#ffffff'));
+    mesh.setColorAt(i, tone(color ?? '#ffffff'));
     mesh.count = i + 1;
   }
 
@@ -197,10 +205,7 @@ export class Crowd {
   }
 
   end() {
-    for (const mesh of this.all) {
-      mesh.instanceMatrix.needsUpdate = true;
-      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-    }
+    for (const mesh of this.all) used(mesh);
   }
 }
 

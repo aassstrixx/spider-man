@@ -1,7 +1,7 @@
 // Flight where the buildings are low: the hook button held for a minute across
 // Harlem, Inwood and the Brooklyn water front, and half a minute over the open
-// park. He must get on, stay off the street, throw no short line and never be
-// drawn into a wall.
+// park. He must get on, stay off the street, throw no stub of a line (short ones
+// are for low buildings only, never under 12 m) and never be drawn into a wall.
 // Usage: node tests/lowrise.mjs [url]   (a dev server must be running)
 //   RUNS=harlem,park  only those   SECONDS=20  shorter   LOG=1  what happened
 import { createRequire } from 'node:module';
@@ -169,7 +169,7 @@ for (const run of runs) {
   const seconds = r.frames / 60;
   check(`${run.name}: keeps moving on`, r.path > seconds * 13 && r.stalls === 0, `${Math.round(r.path)} m, ${r.stalls} stalls`);
   check(`${run.name}: off the street`, share(r.street) < 3, `${share(r.street)}%`);
-  check(`${run.name}: no short lines`, !r.lines.n || r.lines.min >= 30, `${r.lines.min} m at least`);
+  check(`${run.name}: no stub lines`, !r.lines.n || r.lines.min >= 12, `${r.lines.min} m at least`);
   check(`${run.name}: not drawn into walls`, r.hardWalls === 0 && r.inside === 0 && r.walls <= Math.ceil(seconds / 20), `${r.walls} contacts, ${r.hardWalls} hard, ${r.inside} frames inside`);
 }
 check('no page errors', !errors.length, errors.slice(0, 3).join(' | '));

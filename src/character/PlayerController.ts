@@ -3,7 +3,7 @@ import { Matrix4, Quaternion, Vector3 } from 'three';
 import type { Input } from '../core/Input';
 import { CAPSULE_RADIUS, CENTRE, type Physics, type Hit } from '../physics/Physics';
 import { angleDiff, clamp, damp, UP } from '../core/math';
-import { AIMED_SLOPE, arcClear, attachImpulse, CLEARANCE, corridorOffset, findAnchor, floorBelow, lineFor, makeAnchor, MAX_RANGE, MIN_RISE, MIN_SWING, releaseImpulse, swingStep, swingTurn, type Anchor } from '../traversal/Tether';
+import { AIMED_SLOPE, arcClear, attachImpulse, CLEARANCE, corridorOffset, findAnchor, floorBelow, lineFor, makeAnchor, MAX_RANGE, MIN_RISE, MIN_SWING, LOW_SWING, releaseImpulse, swingStep, swingTurn, type Anchor } from '../traversal/Tether';
 import { room, steerClear } from '../traversal/Avoid';
 import { findSkim, findTwin, sighted, SKIM_DIVE, SKIM_HEIGHT, SKIM_LEFT, SKIM_SPEED, type Bite } from '../traversal/LowRise';
 import { crouches, findPerch, pathAt, perchNear, plan, type Path, type Spot } from '../traversal/Perch';
@@ -497,6 +497,19 @@ export class PlayerController {
     if (!anchor) wider(false, false);
     // nothing does, and there is little room underneath: the buildings are low
     // here, and he goes on by the low moves instead
+    // nothing long fits and the buildings are low here: the line takes its length
+    // from how far off the roofs are, as long a one as there is room for
+    if (!anchor && clear < 30) {
+      for (const least of LOW_SWING) {
+        const list: { hit: Hit; score: number }[] = [];
+        findAnchor(this.physics, mass, heading, null, { side: -this.lastSide, wide: true, list, length: least + 10, least });
+        for (const c of list.sort((a, b) => b.score - a.score).slice(0, 16)) {
+          anchor = makeAnchor(this.physics, c.hit, mass, this.vel, heading, drop, false, 0.3, least);
+          if (anchor) { hit = c.hit; break; }
+        }
+        if (anchor) break;
+      }
+    }
     if (!anchor && clear < 30 && this.lowMove(mass, heading)) return true;
     // flatter or back over the shoulder, only from high up: lower down such a
     // line drags him back to where he has been (the wing takes him down to where
@@ -1657,7 +1670,7 @@ export class PlayerController {
       if ((this.swingAge < 0.3 || Math.hypot(this.vel.x, this.vel.z) > 9) && a.pivot.y - this.pos.y > 8 && !diving) {
         this.vel.y = 6;
         this.pos.y += 0.2;
-        a.target = Math.max(MIN_SWING, Math.min(a.target, this.chest.distanceTo(a.pivot) - 2));
+        a.target = Math.max(a.least ?? MIN_SWING, Math.min(a.target, this.chest.distanceTo(a.pivot) - 2));
       } else {
         this.anchor = null;
         this.mode = 'ground';
@@ -1668,7 +1681,7 @@ export class PlayerController {
     }
     // while the catch is still being taken up the hand draws in any loose silk, so
     // the line stays taut from the moment it bites
-    if (this.swingAge < 0.6) a.length = Math.max(MIN_SWING, Math.min(a.length, this.chest.distanceTo(a.pivot) + 0.05));
+    if (this.swingAge < 0.6) a.length = Math.max(a.least ?? MIN_SWING, Math.min(a.length, this.chest.distanceTo(a.pivot) + 0.05));
     // let go at the best moment of the rise, and turn it into a trick
     const rope = a.pivot.clone().sub(this.chest);
     const len = rope.length() || 1;
@@ -1737,7 +1750,7 @@ export class PlayerController {
         // with room to spare the line swings round in a curve
         if (clear > 0.4) this.dodgeRate = Math.min(this.dodgeRate, 150 / Math.max(30, flat));
         // no way round: take in line and ride over it
-        if (!this.dodge) a.target = Math.max(MIN_SWING, Math.min(a.target, a.length - 6));
+        if (!this.dodge) a.target = Math.max(a.least ?? MIN_SWING, Math.min(a.target, a.length - 6));
       }
       const wandering = !wish.lengthSq() || wish.x * this.vel.x + wish.z * this.vel.z > flat * 0.8;
       if (wandering && flat > 10) this.drift = clamp(corridorOffset(this.physics, mass, right) ?? 0, -7, 7);
@@ -1759,7 +1772,7 @@ export class PlayerController {
   private floorGuard(dt: number, a: Anchor) {
     const clear = this.clearance(0.55);
     if (clear < CLEARANCE && this.vel.y < 6) {
-      a.target = Math.max(MIN_SWING, Math.min(a.target, a.length - (CLEARANCE - clear)));
+      a.target = Math.max(a.least ?? MIN_SWING, Math.min(a.target, a.length - (CLEARANCE - clear)));
     }
     // the faster the drop, the sooner the cushion starts
     const margin = 4.5 + Math.min(6, (this.vel.y * this.vel.y) / 220);

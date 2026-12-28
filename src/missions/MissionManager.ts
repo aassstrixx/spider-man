@@ -92,7 +92,7 @@ export class MissionManager {
   private ring(at: Vector3, radius: number): Group {
     const g = new Group();
     const torus = new Mesh(new TorusGeometry(radius * 0.55, 0.3, 8, 40), new MeshBasicMaterial({ color: '#ffd257' }));
-    const beam = new Mesh(new CylinderGeometry(0.5, 0.5, 60, 8, 1, true), new MeshBasicMaterial({ color: '#ffa62b', transparent: true, opacity: 0.16, blending: AdditiveBlending, depthWrite: false, side: DoubleSide }));
+    const beam = new Mesh(new CylinderGeometry(0.5, 0.5, 60, 8, 1, true), new MeshBasicMaterial({ color: '#ffa62b', transparent: true, opacity: 0.16, blending: AdditiveBlending, depthWrite: false, side: DoubleSide, forceSinglePass: true }));
     beam.position.y = 30;
     g.add(torus, beam);
     g.position.copy(at);
