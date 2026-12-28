@@ -314,7 +314,7 @@ export class UI implements MissionUI {
     const way = this.waypoint ? { pos: new Vector3(this.waypoint.x, Math.max(2, s.position.y), this.waypoint.z), kind: 'way' as const, label: 'Метка' } : null;
     const marks: MapMark[] = way ? [...s.markers, way] : s.markers;
 
-    const d = `${s.district}${s.camo ? ' · маскировка' : ''}${s.speed > 14 ? ` · ${Math.round(s.speed * 3.6)} км/ч` : ''}`;
+    const d = `${s.district}${s.camo ? ' · маскировка' : ''}`;
     if (this.district.textContent !== d) this.district.textContent = d;
     this.reticle.className = `reticle ${s.tether}`;
     // a ring on the very spot the line would take
