@@ -3,6 +3,7 @@
 import type { Grapple } from '../traversal/Grapple';
 import type { Harbour } from './boats';
 import { Frustum, Matrix4, Sphere, type PerspectiveCamera, type Scene, type Vector3 } from 'three';
+import { parkHeight } from './city/park';
 import type { City, Spot } from './layout';
 import { Crowd, lookFor, newPose, pose, type Look, type Mood } from './people';
 import { Traffic } from './traffic';
@@ -46,6 +47,14 @@ export class Life {
     this.crowd = new Crowd(scene, CAPACITY);
   }
 
+  private children = new WeakMap<Look, Look>();
+  /** the same person made small */
+  private child(of: Look, size: number): Look {
+    let c = this.children.get(of);
+    if (!c) this.children.set(of, (c = { ...of, height: of.height * size, umbrella: null }));
+    return c;
+  }
+
   setDensity(k: number) {
     this.count = Math.round(CAPACITY * k);
     this.walkers.capacity = Math.round((CAPACITY - 90) * k);
@@ -85,19 +94,30 @@ export class Life {
     for (const w of this.walkers.list) if (this.seen(w.x, 0, w.z)) this.crowd.draw(w.x, 0, w.z, w.yaw, w.look, pose(this.pose, w.mood, w.t, w.up));
     for (let i = 0, many = Math.min(this.near.length, this.count - this.walkers.list.length); i < many; i++) {
       const s = this.near[i];
-      if (!this.seen(s.x, s.y, s.z)) continue;
+      if (!s.walk && !this.seen(s.x, s.y, s.z)) continue;
       let look = this.looks.get(s);
       if (!look) this.looks.set(s, (look = lookFor(1000 + this.made++)));
-      const mood: Mood = s.act === 'stroll' ? 'walk' : s.act;
-      pose(this.pose, mood, this.clock + Math.abs(s.x * 3.1 + s.z * 7.3) % 40);
+      let mood: Mood = s.act === 'stroll' ? 'walk' : s.act, x = s.x, y = s.y, z = s.z, yaw = s.yaw, t = this.clock + Math.abs(s.x * 3.1 + s.z * 7.3) % 40;
+      if (s.walk) {
+        // up and down their stretch of the walk
+        const [bx, by, bz] = s.walk, L = dist(bx - s.x, bz - s.z) || 1, pace = s.run ? 3.2 : 1.15;
+        const u = ((t * pace) / L) % 2, k = u < 1 ? u : 2 - u;
+        x += (bx - s.x) * k; z += (bz - s.z) * k; y += (by - s.y) * k;
+        y = parkHeight(x, z) || y;
+        if (u >= 1) yaw += Math.PI;
+        mood = s.run ? 'run' : 'walk';
+        t *= s.run ? 9 : 5.4;
+        if (!this.seen(x, y, z)) continue;
+      }
+      pose(this.pose, mood, t);
       // heads turn after whoever swings past
-      const d = dist(s.x - focus.x, s.z - focus.z);
+      const d = dist(x - focus.x, z - focus.z);
       if (focus.y > 4 && d < 34) {
-        const to = Math.atan2(focus.x - s.x, focus.z - s.z) - s.yaw;
+        const to = Math.atan2(focus.x - x, focus.z - z) - yaw;
         this.pose.headYaw = clamp(Math.atan2(Math.sin(to), Math.cos(to)), -1.2, 1.2);
         this.pose.headPitch = -clamp(Math.atan2(focus.y - 1.3, Math.max(d, 2)), 0, 0.9);
       }
-      this.crowd.draw(s.x, s.y, s.z, s.yaw, look, this.pose);
+      this.crowd.draw(x, y, z, yaw, s.size ? this.child(look, s.size) : look, this.pose);
     }
     this.crowd.end();
     this.sound.traffic = Math.max(0, 1 - focus.y / 90);

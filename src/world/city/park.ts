@@ -228,17 +228,10 @@ class Drapes {
   }
 }
 
-/** the surfaces of the park, patch by patch, with the layer each lies on */
-export function parkGround(): { sheet: Sheet; layer: number }[] {
-  if (!heights) build();
-  const { park } = data, d = new Drapes();
-  const areas = park.areas, lines = park.lines;
-  d.ring(park.outline, Surface.Lawn, 1);
-  const cover: [string, Surface][] = [['wood', Surface.Wild], ['garden', Surface.Wild], ['grass', Surface.Lawn], ['sand', Surface.Sand], ['pitch', Surface.Field], ['diamond', Surface.Field], ['rock', Surface.Rock]];
-  for (const [name, kind] of cover) for (const ring of areas[name] ?? []) d.ring(ring, kind, 2);
-  for (const name of ['paving', 'playground', 'zoo']) for (const ring of areas[name] ?? []) d.ring(ring, Surface.Plaza, 2);
-  // the infields: a quarter round of red clay from home plate, the sharpest corner of each ground
-  for (const ring of areas.diamond ?? []) {
+/** the ball grounds: home plate is the sharpest corner of each, and the field opens from it */
+function infields(): { home: P; from: number; sweep: number }[] {
+  const out: { home: P; from: number; sweep: number }[] = [];
+  for (const ring of data.park.areas.diamond ?? []) {
     let home = 0, sharpest = Infinity, from = 0, sweep = 0;
     for (let i = 0; i < ring.length; i++) {
       const p = ring[i];
@@ -253,8 +246,24 @@ export function parkGround(): { sheet: Sheet; layer: number }[] {
       const u = far(1), v = far(-1), turn = Math.atan2(Math.sin(v - u), Math.cos(v - u));
       if (Math.abs(turn) < sharpest) { sharpest = Math.abs(turn); home = i; from = u; sweep = turn; }
     }
-    if (sharpest > 2.2) continue;
-    const [hx, hz] = ring[home];
+    if (sharpest <= 2.2) out.push({ home: ring[home], from, sweep });
+  }
+  return out;
+}
+
+/** the surfaces of the park, patch by patch, with the layer each lies on */
+export function parkGround(): { sheet: Sheet; layer: number }[] {
+  if (!heights) build();
+  const { park } = data, d = new Drapes();
+  const areas = park.areas, lines = park.lines;
+  d.ring(park.outline, Surface.Lawn, 1);
+  const cover: [string, Surface][] = [['wood', Surface.Wild], ['garden', Surface.Wild], ['grass', Surface.Lawn], ['sand', Surface.Sand], ['pitch', Surface.Field], ['diamond', Surface.Field], ['rock', Surface.Rock]];
+  for (const [name, kind] of cover) for (const ring of areas[name] ?? []) d.ring(ring, kind, 2);
+  for (const name of ['paving', 'playground', 'zoo']) for (const ring of areas[name] ?? []) d.ring(ring, Surface.Plaza, 2);
+  // the rough, dark floor of the thickets that stand between the lawns
+  for (const ring of groves()) d.ring(ring, Surface.Wild, 2);
+  // the infields: a quarter round of red clay from home plate
+  for (const { home: [hx, hz], from, sweep } of infields()) {
     const arc: P[] = [[hx, hz]];
     for (let n = 0; n <= 10; n++) arc.push([hx + Math.cos(from + (sweep * n) / 10) * 27, hz + Math.sin(from + (sweep * n) / 10) * 27]);
     d.ring(arc, Surface.Sand, 3);
@@ -334,8 +343,120 @@ let filled: Map<string, Fill> | null = null;
 
 const chunkKey = (x: number, z: number) => `${Math.floor(x / CHUNK)},${Math.floor(z / CHUNK)}`;
 
+// ---- the plan of the park, as squares of two metres each with what lies there
+
+const SQUARE = 2;
+const enum Use { Water = 1, Built = 2, Rock = 4, Paved = 8, Lawn = 16, Wood = 32, Way = 64, Grove = 128, Outside = 256 }
+let plan: Uint8Array | null = null;
+let px0 = 0, pz0 = 0, pw = 0, ph = 0;
+
+/** mark every square whose middle lies inside a ring */
+function paint(ring: P[], use: number) {
+  const [, , c, d] = boundsOf(ring);
+  const xs: number[] = [];
+  for (let j = Math.max(0, Math.ceil((c - pz0) / SQUARE - 0.5)); j <= Math.min(ph - 1, Math.floor((d - pz0) / SQUARE - 0.5)); j++) {
+    const z = pz0 + (j + 0.5) * SQUARE;
+    xs.length = 0;
+    for (let i = 0, k = ring.length - 1; i < ring.length; k = i++) {
+      const [ax, az] = ring[k], [bx, bz] = ring[i];
+      if ((az > z) !== (bz > z)) xs.push(ax + ((bx - ax) * (z - az)) / (bz - az));
+    }
+    xs.sort((p, q) => p - q);
+    for (let n = 1; n < xs.length; n += 2) {
+      for (let i = Math.max(0, Math.ceil((xs[n - 1] - px0) / SQUARE - 0.5)); i <= Math.min(pw - 1, Math.floor((xs[n] - px0) / SQUARE - 0.5)); i++) plan![j * pw + i] |= use;
+    }
+  }
+}
+
+function survey() {
+  if (plan) return;
+  const { park } = data;
+  const [a, b, c, d] = boundsOf(park.outline);
+  px0 = a; pz0 = c;
+  pw = Math.ceil((b - a) / SQUARE) + 1; ph = Math.ceil((d - c) / SQUARE) + 1;
+  plan = new Uint8Array(pw * ph);
+  for (const [names, use] of [[['water', 'basin'], Use.Water], [['building'], Use.Built], [['rock'], Use.Rock], [['paving', 'playground'], Use.Paved], [['grass', 'pitch', 'diamond', 'sand', 'zoo'], Use.Lawn], [['wood', 'garden'], Use.Wood]] as [string[], number][]) {
+    for (const name of names) for (const ring of park.areas[name] ?? []) paint(ring, use);
+  }
+  for (const [name, half] of [['path', 2], ['drive', 6], ['road', 7], ['mall', 5], ['bridle', 2.5], ['steps', 2.5]] as [string, number][]) {
+    for (const l of park.lines[name] ?? []) {
+      for (let n = 1; n < l.p.length; n++) {
+        const [ax, az] = l.p[n - 1], [bx, bz] = l.p[n], L = Math.hypot(bx - ax, bz - az);
+        for (let u = 0; u <= L; u += SQUARE) {
+          const i = Math.floor((ax + ((bx - ax) * u) / (L || 1) - px0) / SQUARE), j = Math.floor((az + ((bz - az) * u) / (L || 1) - pz0) / SQUARE);
+          const reach = Math.ceil(half / SQUARE);
+          for (let dv = -reach; dv <= reach; dv++) for (let du = -reach; du <= reach; du++) if (i + du >= 0 && i + du < pw && j + dv >= 0 && j + dv < ph) plan[(j + dv) * pw + i + du] |= Use.Way;
+        }
+      }
+    }
+  }
+}
+
+function useAt(x: number, z: number): number {
+  const i = Math.floor((x - px0) / SQUARE), j = Math.floor((z - pz0) / SQUARE);
+  return i < 0 || j < 0 || i >= pw || j >= ph ? Use.Outside : plan![j * pw + i];
+}
+
+/** nothing grows on these */
+const BARE = Use.Water | Use.Built | Use.Rock | Use.Paved | Use.Way | Use.Outside;
+
+let thickets: P[][] | null = null;
+/**
+ * The survey marks few of the park's woods. Ragged groves are laid over much of
+ * what is neither lawn nor water, so that dense wood and open glade take turns.
+ */
+function groves(): P[][] {
+  if (thickets) return thickets;
+  survey();
+  const r = rng(7411), out: P[][] = [];
+  const [a, b, c, d] = boundsOf(data.park.outline);
+  const no = Use.Water | Use.Built | Use.Rock | Use.Paved | Use.Lawn | Use.Wood | Use.Outside;
+  for (let z = c; z < d; z += 32) {
+    for (let x = a; x < b; x += 32) {
+      const cx = x + (r() - 0.5) * 24, cz = z + (r() - 0.5) * 24, roll = r();
+      let R = 12 + r() * 16;
+      const rough = Array.from({ length: 11 }, () => 0.7 + r() * 0.55);
+      if (roll > 0.8 || useAt(cx, cz) & no || !inRing(cx, cz, data.park.outline)) continue;
+      // (drawn in until it clears the lawns and water about it)
+      for (let tries = 0; tries < 3; tries++, R *= 0.68) {
+        const ring = rough.map((k, i): P => [cx + Math.sin((i / 11) * 6.283) * R * k, cz + Math.cos((i / 11) * 6.283) * R * k]);
+        if (ring.some(([u, v]) => useAt(u, v) & no || useAt((u + cx) / 2, (v + cz) / 2) & no)) continue;
+        out.push(ring);
+        break;
+      }
+    }
+  }
+  for (const ring of out) paint(ring, Use.Grove);
+  return (thickets = out);
+}
+
+/** climbing towers, swings and sand on a playground, with children and grown-ups about them */
+export function playground(ring: P[], r: () => number, height: (x: number, z: number) => number, at: (x: number, z: number) => Fill): P[] {
+  const [a, b, c, d] = boundsOf(ring);
+  const want = Math.min(9, 1 + Math.floor(((b - a) * (d - c)) / 260));
+  const placed: P[] = [];
+  for (let t = 0; t < want * 14 && placed.length < want; t++) {
+    const x = a + r() * (b - a), z = c + r() * (d - c);
+    if (!inRing(x, z, ring) || edgeDistance(x, z, ring) < 2.6 || placed.some(([u, v]) => Math.hypot(u - x, v - z) < 6.5)) continue;
+    const kind = (['playset', 'swings', 'sandbox'] as const)[placed.length % 3], y = height(x, z);
+    placed.push([x, z]);
+    at(x, z).props.push({ kind, x, y, z, rot: r() * 6.283, sx: 1, sy: 1, sz: 1, variant: 0 });
+    for (let k = 0, n = 1 + ((r() * 3) | 0); k < n; k++) {
+      const u = r() * 6.283, far = 2.8 + r() * 1.4, sx = x + Math.sin(u) * far, sz = z + Math.cos(u) * far;
+      if (inRing(sx, sz, ring)) at(sx, sz).spots.push({ x: sx, y: height(sx, sz), z: sz, yaw: u + Math.PI, act: r() < 0.3 ? 'talk' : 'watch', size: k ? 0.66 : 1 });
+    }
+  }
+  return placed;
+}
+
+/** species of the census, for the woods: the cheaper shapes come oftenest */
+const WOODLAND = [1, 4, 5, 1, 2, 3, 6, 4, 1, 0, 5];
+/** the woods' trees are seen many at a time: they give up their leaves sooner */
+const WOOD_SWAP = 52;
+
 function fill(): Map<string, Fill> {
   if (!heights) build();
+  groves();
   const { park } = data, r = rng(1857), out = new Map<string, Fill>();
   const at = (x: number, z: number) => {
     const k = chunkKey(x, z);
@@ -343,31 +464,28 @@ function fill(): Map<string, Fill> {
     if (!f) out.set(k, (f = { props: [], spots: [] }));
     return f;
   };
-  // no tree stands in a walk, a lake or a house: a mask of two-metre squares
-  const taken = new Set<number>();
-  const mark = (x: number, z: number) => Math.round(x / 2) * 100000 + Math.round(z / 2);
-  for (const [name, half] of [['path', 2], ['drive', 6], ['road', 7], ['mall', 5], ['bridle', 2.5], ['steps', 2.5]] as [string, number][]) {
-    for (const l of park.lines[name] ?? []) {
-      for (let i = 1; i < l.p.length; i++) {
-        const [ax, az] = l.p[i - 1], [bx, bz] = l.p[i], L = Math.hypot(bx - ax, bz - az);
-        for (let u = 0; u <= L; u += 2) {
-          const x = ax + ((bx - ax) * u) / (L || 1), z = az + ((bz - az) * u) / (L || 1);
-          for (let du = -half; du <= half; du += 2) for (let dv = -half; dv <= half; dv += 2) taken.add(mark(x + du, z + dv));
-        }
-      }
-    }
-  }
-  const bare = ['water', 'building', 'rock', 'paving', 'playground'].flatMap((k) => (park.areas[k] ?? []).map((ring) => ({ ring, box: boundsOf(ring) })));
-  const open = (x: number, z: number) => !bare.some(({ ring, box: [a, b, c, d] }) => x >= a && x <= b && z >= c && z <= d && inRing(x, z, ring));
   const planted = new Set<number>();
-  const plant = (x: number, z: number, trunk: number, species: number) => {
+  let shade = 0;
+  /** `grown`: how far beyond the size its trunk says: in a wood the crowns close over */
+  const plant = (x: number, z: number, trunk: number, species: number, grown = 1): Prop | null => {
     const k = Math.round(x / 3.5) * 100000 + Math.round(z / 3.5);
-    if (planted.has(k)) return;
+    if (planted.has(k)) return null;
     planted.add(k);
-    at(x, z).props.push(treeProp(x, parkHeight(x, z) - 0.05, z, trunk, species, r));
+    const t = treeProp(x, parkHeight(x, z) - 0.05, z, trunk, species, r);
+    t.sx *= grown; t.sz *= grown; t.sy *= 1 + (grown - 1) * 0.5;
+    if (useAt(x, z) & (Use.Wood | Use.Grove)) {
+      // (broader in the crown, so that from above the wood closes over; one shadow in two is
+      // enough under it, and the greens run deeper)
+      t.sx *= 1.24; t.sz *= 1.24;
+      t.swap = WOOD_SWAP;
+      t.shadeless = (shade++ & 1) === 1;
+      t.color = '#' + [1, 3, 5].map((i) => Math.round(parseInt(t.color!.slice(i, i + 2), 16) * (i === 1 ? 0.8 : 0.86)).toString(16).padStart(2, '0')).join('');
+    }
+    at(x, z).props.push(t);
+    return t;
   };
-  for (const [x, z, trunk, species] of park.trees) plant(x, z, trunk, species);
-  for (const [x, z] of park.points.tree ?? []) plant(x, z, 8 + r() * 24, (r() * 7) | 0);
+  for (const [x, z, trunk, species] of park.trees) plant(x, z, trunk, species, 1.2);
+  for (const [x, z] of park.points.tree ?? []) plant(x, z, 8 + r() * 24, (r() * 7) | 0, 1.2);
   // the Mall's avenue of great elms, two rows a side, with benches under them
   // (its run is set by eye from the promenade: the survey here lists few of its trees)
   const [fx, fz] = [231, -1862], [tx0, tz0] = [211, -2104];
@@ -375,66 +493,157 @@ function fill(): Map<string, Fill> {
   for (let u = 0; u <= run; u += 9) {
     for (const s of [-1, 1]) {
       const along = (out2: number, more = 0): P => [fx + ax * (u + more) - az * out2 * s, fz + az * (u + more) + ax * out2 * s];
-      for (const [out2, more] of [[9, 0], [15.5, 4.5]]) plant(...along(out2, more), 34, 1);
+      for (const [out2, more] of [[9, 0], [15.5, 4.5]]) plant(...along(out2, more), 34, 1, 1.15);
       const [bx, bz] = along(6.6, 4);
       const yaw = Math.atan2(az * s, -ax * s);
       at(bx, bz).props.push({ kind: 'bench', x: bx, y: parkHeight(bx, bz), z: bz, rot: yaw, sx: 1, sy: 1, sz: 1, variant: 0 });
-      if (r() < 0.3) at(bx, bz).spots.push({ x: bx, y: parkHeight(bx, bz), z: bz, yaw, act: r() < 0.1 ? 'sax' : 'sit' });
+      if (r() < 0.45) at(bx, bz).spots.push({ x: bx, y: parkHeight(bx, bz), z: bz, yaw, act: r() < 0.1 ? 'sax' : 'sit' });
     }
   }
-  // the woods are filled in between the surveyed trunks, and the park is mostly wood:
-  // what is not lawn, ball ground, water, rock, paving or a walk is planted
   const boxed = (names: string[]) => names.flatMap((k) => (park.areas[k] ?? []).map((ring) => ({ ring, box: boundsOf(ring) })));
-  const within = (list: ReturnType<typeof boxed>, x: number, z: number) => list.some(({ ring, box: [a, b, c, d] }) => x >= a && x <= b && z >= c && z <= d && inRing(x, z, ring));
-  const lawns = boxed(['grass', 'pitch', 'diamond', 'sand', 'zoo']), woods = boxed(['wood', 'garden']), water = boxed(['water', 'basin']);
-  const nearWater = (x: number, z: number, d: number) => within(water, x + d, z) || within(water, x - d, z) || within(water, x, z + d) || within(water, x, z - d);
+  const water = boxed(['water', 'basin']);
+  const nearWater = (x: number, z: number, d: number) => ((useAt(x + d, z) | useAt(x - d, z) | useAt(x, z + d) | useAt(x, z - d)) & Use.Water) !== 0;
   const [pa, pb, pc, pd] = boundsOf(park.outline);
   const put0 = (kind: Prop['kind'], x: number, z: number, s: number, color: string, extra: Partial<Prop> = {}) =>
     at(x, z).props.push({ kind, x, y: parkHeight(x, z) - 0.04, z, rot: r() * 6.283, sx: s, sy: s, sz: s, variant: 0, color, ...extra });
   const green = () => GREENS[(r() * GREENS.length) | 0];
-  const STEP = 7.2;
+
+  // ---- the trees: closed woods and groves, and glades with a few standing alone
+  const STEP = 6.3;
   for (let z = pc; z <= pd; z += STEP) {
     for (let x = pa; x <= pb; x += STEP) {
-      const px = x + (r() - 0.5) * 5.5, pz = z + (r() - 0.5) * 5.5;
-      if (!inRing(px, pz, park.outline) || taken.has(mark(px, pz)) || !open(px, pz)) continue;
-      const wood = within(woods, px, pz), lawn = !wood && within(lawns, px, pz);
-      if (lawn) {
+      const px = x + (r() - 0.5) * 4.6, pz = z + (r() - 0.5) * 4.6;
+      const use = useAt(px, pz);
+      if (use & BARE) continue;
+      if (use & (Use.Wood | Use.Grove)) {
+        if (r() > 0.92) continue;
+        const by = nearWater(px, pz, 6) && r() < 0.4;
+        const t = plant(px, pz, 8 + r() * 26, by ? 5 : WOODLAND[(r() * WOODLAND.length) | 0], 1.28 + r() * 0.3);
+        // (a willow by the water, a pine here and there among the rest)
+        if (t && by) t.variant = 4;
+        else if (t && r() < 0.1) { t.variant = 3; t.color = '#2f5e3c'; }
+      } else if (use & Use.Lawn) {
         // (a lone shade tree on the open grass now and then)
-        if (r() < 0.012) plant(px, pz, 20 + r() * 16, (r() * 7) | 0);
+        if (r() < 0.018) plant(px, pz, 22 + r() * 14, (r() * 6) | 0, 1.3);
+      } else {
+        const roll = r();
+        if (roll < 0.21) plant(px, pz, 10 + r() * 24, (r() * 7) | 0, 1.15 + r() * 0.35);
+        // (now and then a little stand of three or four)
+        else if (roll < 0.235) {
+          for (let n = 3 + ((r() * 2) | 0); n > 0; n--) {
+            const qx = px + (r() - 0.5) * 11, qz = pz + (r() - 0.5) * 11;
+            if (!(useAt(qx, qz) & (BARE | Use.Lawn))) plant(qx, qz, 8 + r() * 22, (r() * 6) | 0, 1.15);
+          }
+        }
+      }
+    }
+  }
+  // undergrowth: thickets between the trunks, rocks here and there
+  for (let z = pc; z <= pd; z += 4.8) {
+    for (let x = pa; x <= pb; x += 4.8) {
+      const px = x + (r() - 0.5) * 4, pz = z + (r() - 0.5) * 4;
+      const use = useAt(px, pz);
+      if (use & BARE) continue;
+      const wood = use & (Use.Wood | Use.Grove), roll = r();
+      // (the mown lawns have only clumps of longer grass and daisies)
+      if (!wood && use & Use.Lawn) {
+        if (roll < 0.022) put0('bedwild', px, pz, 0.55 + r() * 0.7, green());
         continue;
       }
-      if (r() < (wood ? 0.92 : 0.66)) {
-        const by = nearWater(px, pz, 5) && r() < 0.35;
-        if (by) at(px, pz).props.push({ ...treeProp(px, parkHeight(px, pz) - 0.05, pz, 14 + r() * 14, 5, r), variant: 4 });
-        else plant(px, pz, 6 + r() * 26, r() < 0.34 ? 1 : r() < 0.07 ? 6 : (r() * 6) | 0);
-      }
+      if (roll < (wood ? 0.27 : 0.07)) put0('shrub', px, pz, wood ? 1.2 + r() * 1.3 : 0.7 + r() * 1.1, green());
+      else if (roll < (wood ? 0.3 : 0.095)) put0('bedwild', px, pz, 1.2 + r(), green());
+      else if (roll < (wood ? 0.312 : 0.1)) put0('rock', px, pz, 0.6 + r() * 1.7, '#ffffff');
     }
   }
-  // undergrowth between the trunks, rocks here and there, reeds along the water
-  for (let z = pc; z <= pd; z += 4.6) {
-    for (let x = pa; x <= pb; x += 4.6) {
-      const px = x + (r() - 0.5) * 4, pz = z + (r() - 0.5) * 4;
-      if (!inRing(px, pz, park.outline) || taken.has(mark(px, pz)) || !open(px, pz)) continue;
-      const wood = within(woods, px, pz), roll = r();
-      if (!wood && within(lawns, px, pz)) continue;
-      if (roll < (wood ? 0.34 : 0.14)) put0('shrub', px, pz, 0.7 + r() * 1.1, green());
-      else if (roll < (wood ? 0.37 : 0.17)) put0('bedwild', px, pz, 1.2 + r(), green());
-      else if (roll < (wood ? 0.385 : 0.176)) put0('rock', px, pz, 0.6 + r() * 1.7, '#ffffff');
+  // ---- outcrops: boulders heaped on the bare rock
+  for (const { ring, box: [a, b, c, d] } of boxed(['rock'])) {
+    for (let n = Math.min(14, 1 + Math.floor(((b - a) * (d - c)) / 130)); n > 0; n--) {
+      const x = a + r() * (b - a), z = c + r() * (d - c);
+      if (!inRing(x, z, ring) || useAt(x, z) & (Use.Water | Use.Way | Use.Built)) continue;
+      const s = 1.3 + r() * r() * 2.4;
+      at(x, z).props.push({ kind: 'boulder', x, y: parkHeight(x, z) - 0.12 * s, z, rot: r() * 6.283, sx: s, sy: s * (0.6 + r() * 0.5), sz: s, variant: 0, color: r() < 0.5 ? '#ffffff' : '#d8d0c4' });
     }
   }
-  for (const { ring } of water) {
+  // ---- the water's edge: reeds and stones along the bank, lily pads just off it, boats out on the lakes
+  water.forEach(({ ring, box: [a, b, c, d] }, n) => {
+    const level = (levels[n] ?? parkHeight(ring[0][0], ring[0][1])) + 0.4;
     for (let i = 0; i < ring.length; i++) {
       const [ax, az] = ring[i], [bx, bz] = ring[(i + 1) % ring.length], L = Math.hypot(bx - ax, bz - az) || 1;
       for (let u = 0; u < L; u += 2.6) {
-        if (r() > 0.4) continue;
+        const roll = r();
+        if (roll > 0.6) continue;
         const x = ax + ((bx - ax) * u) / L + (r() - 0.5) * 1.2, z = az + ((bz - az) * u) / L + (r() - 0.5) * 1.2;
-        if (inRing(x, z, park.outline) && !taken.has(mark(x, z))) put0(r() < 0.82 ? 'reeds' : 'rock', x, z, 0.7 + r() * 0.6, '#ffffff');
+        if (!(useAt(x, z) & (Use.Way | Use.Outside | Use.Built | Use.Paved))) {
+          if (roll < 0.4) put0('reeds', x, z, 0.7 + r() * 0.6, '#ffffff');
+          else put0('rock', x, z, 0.5 + r() * 0.9, '#ffffff');
+        }
+        // (pads on the water, a few metres to whichever side of the bank is wet)
+        if (roll > 0.54) {
+          const side = 2.5 + r() * 3, ox = (-(bz - az) / L) * side, oz = ((bx - ax) / L) * side;
+          const [qx, qz] = inRing(x + ox, z + oz, ring) ? [x + ox, z + oz] : [x - ox, z - oz];
+          if (inRing(qx, qz, ring)) at(qx, qz).props.push({ kind: 'lily', x: qx, y: level + 0.01, z: qz, rot: r() * 6.283, sx: 1, sy: 1, sz: 1, variant: 0 });
+        }
       }
     }
-  }
+    if ((b - a) * (d - c) < 20000) return;
+    for (let k = Math.min(16, Math.floor(((b - a) * (d - c)) / 14000)), t = 0; k > 0 && t < 200; t++) {
+      const x = a + r() * (b - a), z = c + r() * (d - c);
+      if (!inRing(x, z, ring) || edgeDistance(x, z, ring) < 9) continue;
+      k--;
+      const rot = r() * 6.283;
+      at(x, z).props.push({ kind: 'rowboat', x, y: level, z, rot, sx: 1, sy: 1, sz: 1, variant: 0, color: ['#c8402c', '#2a6a5a', '#2a4a8a', '#e8b030', '#e8e4dc'][(r() * 5) | 0] });
+      if (r() < 0.75) at(x, z).spots.push({ x: x - Math.sin(rot) * 0.55, y: level - 0.28, z: z - Math.cos(rot) * 0.55, yaw: rot, act: 'sit' });
+    }
+  });
   const put = (kind: Prop['kind'], x: number, z: number, rot: number, extra: Partial<Prop> = {}) => {
     at(x, z).props.push({ kind, x, y: parkHeight(x, z), z, rot, sx: 1, sy: 1, sz: 1, variant: 0, ...extra });
   };
+  for (const ring of park.areas.playground ?? []) playground(ring, r, parkHeight, at);
+  // ball grounds: a backstop behind home plate and a game going on
+  for (const { home: [hx, hz], from, sweep } of infields()) {
+    const mid = from + sweep / 2, ux = Math.cos(mid), uz = Math.sin(mid), playing = r() < 0.6;
+    put('backstop', hx - ux * 3, hz - uz * 3, Math.atan2(ux, uz));
+    if (!playing) continue;
+    for (const [far, turn] of [[1, 0], [13, 0], [19, -0.62], [19, 0.62], [24, 0], [31, -0.3], [33, 0.4]]) {
+      const x = hx + Math.cos(mid + turn) * far, z = hz + Math.sin(mid + turn) * far;
+      at(x, z).spots.push({ x, y: parkHeight(x, z), z, yaw: Math.atan2(hx - x, hz - z) + (far < 2 ? Math.PI : 0), act: 'watch' });
+    }
+  }
+  // ---- along the walks: benches, lamps, people stopped to talk and people out walking
+  for (const l of park.lines.path ?? []) {
+    let carried = r() * 40;
+    for (let i = 1; i < l.p.length; i++) {
+      const [ax, az] = l.p[i - 1], [bx, bz] = l.p[i], L = Math.hypot(bx - ax, bz - az) || 1;
+      const tx = (bx - ax) / L, tz = (bz - az) / L, nx = -tz, nz = tx;
+      // (a long enough straight is somebody's stroll, up and down it)
+      if (L > 16 && r() < 0.16) {
+        const side = (r() - 0.5) * 1.4, running = r() < 0.22;
+        const x = ax + nx * side, z = az + nz * side, qx = bx + nx * side, qz = bz + nz * side;
+        const walk: [number, number, number] = [qx, parkHeight(qx, qz), qz];
+        at(x, z).spots.push({ x, y: parkHeight(x, z), z, yaw: Math.atan2(tx, tz), act: 'stroll', walk, run: running });
+      }
+      for (; carried < L; carried += 30) {
+        const roll = r(), side = r() < 0.5 ? 1 : -1;
+        const x = ax + tx * carried, z = az + tz * carried;
+        const beside = (off: number): P => [x + nx * off * side, z + nz * off * side];
+        if (roll < 0.22) {
+          const [u, v] = beside(2.4), yaw = Math.atan2(-nx * side, -nz * side);
+          if (useAt(u, v) & (Use.Water | Use.Built)) continue;
+          put('bench', u, v, yaw);
+          if (r() < 0.3) at(u, v).spots.push({ x: u, y: parkHeight(u, v), z: v, yaw, act: 'sit' });
+          if (r() < 0.3) put('trash', u + tx * 2.2, v + tz * 2.2, 0);
+        } else if (roll < 0.34) {
+          const [u, v] = beside(2.2);
+          if (!(useAt(u, v) & (Use.Water | Use.Built))) put('lamp', u, v, Math.atan2(-nx * side, -nz * side), { sx: 0.7, sy: 0.62, sz: 0.7 });
+        } else if (roll < 0.45) {
+          const [u, v] = beside(1), yaw = r() * 6.28;
+          at(u, v).spots.push({ x: u, y: parkHeight(u, v), z: v, yaw, act: 'talk' });
+          if (r() < 0.7) at(u, v).spots.push({ x: u + Math.sin(yaw), y: parkHeight(u, v), z: v + Math.cos(yaw), yaw: yaw + Math.PI, act: 'talk' });
+        }
+      }
+      carried -= L;
+    }
+  }
   /** the direction from a point to the nearest walk, so benches look onto it */
   const walks = ['path', 'mall', 'drive'].flatMap((k) => park.lines[k] ?? []);
   const facing = (x: number, z: number) => {
@@ -460,6 +669,7 @@ function fill(): Map<string, Fill> {
   }
   for (const [x, z] of park.points.lamp ?? []) put('lamp', x, z, facing(x, z), { sx: 0.7, sy: 0.62, sz: 0.7 });
   // lamp posts, benches and bins down the drives and the Mall, where the survey notes few
+  const mark = (x: number, z: number) => Math.round(x / 2) * 100000 + Math.round(z / 2);
   const lit = new Set((park.points.lamp ?? []).map(([x, z]) => mark(x / 8, z / 8)));
   for (const [name, gap, out2] of [['drive', 34, 5.4], ['mall', 16, 4.4]] as [string, number, number][]) {
     for (const l of park.lines[name] ?? []) {
@@ -492,21 +702,33 @@ function fill(): Map<string, Fill> {
     put('cart', x, z, yaw, { color: '#ffe098' });
     at(x, z).spots.push({ x: x - Math.sin(yaw), y, z: z - Math.cos(yaw), yaw, act: 'vendor' }, { x: x + Math.sin(yaw) * 1.6, y, z: z + Math.cos(yaw) * 1.6, yaw: yaw + Math.PI, act: 'queue' });
   }
-  // people out on the lawns, in twos and threes
+  // people out on the lawns: in twos and threes on their feet, and picnics on spread blankets
+  const BLANKETS = ['#c8382a', '#2a6ac8', '#e8b030', '#7a4ac8', '#2a8a6a', '#e86a8a'];
   for (const ring of park.areas.grass ?? []) {
     const [a, b, c, d] = boundsOf(ring);
-    const many = Math.min(40, Math.floor(((b - a) * (d - c)) / 900));
+    const many = Math.min(130, Math.floor(((b - a) * (d - c)) / 260));
     for (let n = 0; n < many; n++) {
       const x = a + r() * (b - a), z = c + r() * (d - c);
-      if (!inRing(x, z, ring) || !open(x, z)) continue;
-      const y = parkHeight(x, z), turn = r() * 6.28;
+      if (!inRing(x, z, ring) || useAt(x, z) & BARE) continue;
+      const y = parkHeight(x, z), turn = r() * 6.28, sat = r() < 0.55;
+      if (sat) put('blanket', x, z, turn, { color: BLANKETS[(r() * BLANKETS.length) | 0] });
       for (let k = 0, size = 1 + ((r() * 3) | 0); k < size; k++) {
-        const u = turn + (k / size) * 6.28;
-        at(x, z).spots.push({ x: x + Math.sin(u) * 0.8, y, z: z + Math.cos(u) * 0.8, yaw: u + Math.PI, act: 'watch' });
+        const u = turn + (k / size) * 6.28, far = sat ? 0.75 : 0.8;
+        // (sat on the ground, the hips come down to it)
+        at(x, z).spots.push({ x: x + Math.sin(u) * far, y: sat ? y - 0.34 : y, z: z + Math.cos(u) * far, yaw: u + Math.PI, act: sat ? 'sit' : 'watch' });
       }
     }
   }
   return out;
+}
+
+/** the height of the water at a point of the park, or nothing where there is none */
+export function waterAt(x: number, z: number): number | null {
+  if (!heights) build();
+  survey();
+  if (!(useAt(x, z) & Use.Water)) return null;
+  const n = (data.park.areas.water ?? []).findIndex((ring) => inRing(x, z, ring));
+  return n < 0 ? null : levels[n] + 0.4;
 }
 
 /** what the park puts in one square of the city */
