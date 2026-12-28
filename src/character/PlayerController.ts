@@ -7,8 +7,7 @@ import { AIMED_SLOPE, arcClear, attachImpulse, CLEARANCE, corridorOffset, findAn
 import { room, steerClear } from '../traversal/Avoid';
 import { findSkim, findTwin, sighted, SKIM_DIVE, SKIM_HEIGHT, SKIM_LEFT, SKIM_SPEED, type Bite } from '../traversal/LowRise';
 import { CLOSING, crouches, findPerch, pathAt, perchNear, plan, type Path, type Spot } from '../traversal/Perch';
-import { howMany, isTrick, STYLE_NAMES, styleGroup, trickGroup, TRICKS, Variety } from './tricks';
-import { StuntTag } from '../fx/StuntTag';
+import { howMany, isTrick, styleGroup, trickGroup, TRICKS, Variety } from './tricks';
 import { GAITS, gaitSpeed } from './gait';
 import { comic, HOLD, type Character } from './CharacterModel';
 import type { Grapple, Snag } from '../traversal/Grapple';
@@ -165,7 +164,6 @@ export class PlayerController {
   /** the trick turning now was asked for with the stunt key */
   private called = false;
   private stunts = 0;
-  private tag = new StuntTag();
   /** the crouch he is in, the ones that suit the spot, and how long until he shifts */
   private sit = { pose: 'perch', poses: ['perch'], shift: 6, yaw: 0, ease: 1, from: new Vector3() };
   /** a moment after a landing in which, standing still, he settles on an edge */
@@ -270,7 +268,6 @@ export class PlayerController {
     this.slung = false;
     this.called = false;
     this.stunts = 0;
-    this.tag.clear();
     this.springTime = 0;
     this.perchAim = null;
     this.spotClock = 0;
@@ -945,7 +942,7 @@ export class PlayerController {
     this.diving = false;
     this.turn(name, false);
     this.called = true;
-    this.tag.show(STYLE_NAMES[name] ?? (onLine ? 'На нити' : 'Рывок'), ++this.stunts);
+    ++this.stunts;
   }
 
   /** is there height, and clear air ahead, for `time` more seconds of flight */
