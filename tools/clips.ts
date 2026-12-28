@@ -315,6 +315,24 @@ export function buildClips(): AnimationClip[] {
     [0.56, AIR({ hips: [-0.1, 0.1, 0], spine: [0.22, 0, 0], chest: [0.1, 0.1, 0], head: [-0.05, -0.05, 0], tL: [0.14, -0.05, 0.99], sL: [0.02, -0.92, -0.38], tR: [0.12, -0.22, 0.97], sR: [0.02, -0.85, -0.52], aL: [0.8, -0.2, -0.55], fL: [0.7, -0.1, -0.2], aR: [0.8, -0.2, -0.55], fR: [0.7, -0.1, -0.2], pL: 0.8, pR: 0.8, gL: 0.2, gR: 0.2 })],
     [1, floating],
   ]);
+  // off a run: the trailing leg drives and stays long behind while the other
+  // knee is thrown ahead, arms working against them, then the front leg reaches
+  // out for the ground
+  const stride = AIR({ hips: [0.22, -0.18, 0], spine: [0.06, 0, 0], chest: [-0.08, 0.3, 0], head: [-0.16, -0.14, 0], aL: [0.3, -0.5, -0.81], fL: [0.2, -0.75, -0.2], aR: [0.35, 0.15, 0.93], fR: [-0.05, 0.75, 0.66], tL: [0.1, -0.2, 0.98], sL: [0.02, -0.98, 0.1], tR: [0.08, -0.82, -0.57], sR: [0.02, -0.34, -0.94], pL: 0.3, pR: 1.1, gL: 0.5, gR: 0.5 });
+  const reaching = AIR({ hips: [0.04, 0.06, 0], spine: [0.04, 0, 0], chest: [-0.04, -0.1, 0], head: [0.02, 0.06, 0], aL: [0.75, -0.2, 0.62], fL: [0.4, 0.2, 0.89], aR: [0.85, -0.2, -0.49], fR: [0.7, -0.3, 0.1], tL: [0.1, -0.7, 0.71], sL: [0.02, -0.96, 0.27], tR: [0.1, -0.96, -0.26], sR: [0.02, -0.5, -0.87], pL: -0.15, pR: 0.9, gL: 0.3, gR: 0.3, oL: 0.6, oR: 0.6 });
+  const run = gait(GAITS.run, RUN);
+  // (never held as a statue: the back heel comes up and the front leg opens)
+  const later: Pose = { ...stride, tL: [0.1, -0.34, 0.94], sL: [0.02, -0.9, 0.44], tR: [0.08, -0.93, -0.36], sR: [0.02, 0.02, -1], aR: [0.55, 0.35, 0.76], fR: [0.25, 0.8, 0.55] };
+  keys('jump_run', 0.7, [[0, run(0.3)], [0.18, stride], [0.56, later], [1, reaching]], { stiffness: 1.5, lag: 0.5 });
+  const flip = (p: Pose): Pose => ({ ...p, aL: p.aR, fL: p.fR, aR: p.aL, fR: p.fL, tL: p.tR, sL: p.sR, tR: p.tL, sR: p.sL, pL: p.pR, pR: p.pL, gL: p.gR, gR: p.gL, oL: p.oR, oR: p.oL, hips: [p.hips![0], -p.hips![1], 0], chest: [p.chest![0], -p.chest![1], 0], head: [p.head![0], -p.head![1], 0] });
+  keys('jump_run_b', 0.7, [[0, run(0.8)], [0.18, flip(stride)], [0.56, flip(later)], [1, flip(reaching)]], { stiffness: 1.5, lag: 0.5 });
+  // coming down on the run: the front knee takes the weight as the body folds
+  // over it, the back leg swings through, and he is running again
+  keys('land_run', 0.36, [
+    [0, reaching],
+    [0.35, P({ root: [0, -0.26, 0], hips: [0.44, 0.08, 0], spine: [0.2, 0, 0], chest: [0.08, -0.16, 0], head: [-0.42, 0.06, 0], aL: [0.45, -0.85, -0.3], fL: [0.2, -0.6, 0.77], aR: [0.55, -0.7, 0.45], fR: [0.15, -0.2, 0.97], tL: [0.12, -0.55, 0.84], sL: [0.02, -0.86, -0.5], tR: [0.1, -0.9, 0.1], sR: [0.02, -0.34, -0.94], pL: -0.1, pR: 1, gL: 0.4, gR: 0.3 })],
+    [1, run(0.55)],
+  ], { stiffness: 1.8, lag: 0.3 });
   // touching down: knees soak it up, hips travel past and come back
   keys('land', 0.44, [
     [0, P({ root: [0, -0.12, 0], hips: [0.14, 0, 0], head: [0.05, 0, 0], kL: [0.17, ANKLE, 0.06], kR: [0.17, ANKLE, -0.08], aL: [0.85, 0.05, 0.2], fL: [0.65, 0.45, 0.45], aR: [0.9, -0.05, -0.1], fR: [0.7, 0.3, 0.25], oL: 0.9, oR: 0.9 })],

@@ -121,6 +121,8 @@ export class PlayerController {
   /** the trick now turning was a flourish on a fresh line */
   private quiet = false;
   /** the line just caught has not yet had its trick */
+  /** he is in the air off his own jump, not off a line or a launch */
+  private hop = false;
   /** turns to be made by himself on this line, and how many of them have been */
   private catches = 0;
   private caught = 0;
@@ -779,6 +781,7 @@ export class PlayerController {
     this.diving = false;
     this.action = null;
     this.swingAge = 0;
+    this.hop = false;
     this.catches = howMany(true);
     this.caught = 0;
     this.encores = 0;
@@ -1204,11 +1207,11 @@ export class PlayerController {
     }
     const target = wish.clone().multiplyScalar(sprint ? 15.5 : 7);
     if (this.action?.drift.lengthSq()) target.copy(this.action.drift);
-    // speed carried in from a swing or a roll bleeds off gradually instead of stopping dead
-    const carried = Math.hypot(this.vel.x, this.vel.z) > target.length() + 1 && wish.dot(this.vel) > 0;
-    const k = damp(this.action?.drift.lengthSq() ? 30 : carried ? 1.8 : wish.lengthSq() ? 9 : 13, dt);
-    this.vel.x += (target.x - this.vel.x) * k;
-    this.vel.z += (target.z - this.vel.z) * k;
+    if (this.action?.drift.lengthSq()) {
+      const k = damp(30, dt);
+      this.vel.x += (target.x - this.vel.x) * k;
+      this.vel.z += (target.z - this.vel.z) * k;
+    } else this.stride(target, wish, dt);
     this.vel.y = -4;
     if (wish.lengthSq()) { this.face(wish, dt); this.perched = false; }
 
@@ -1237,6 +1240,7 @@ export class PlayerController {
 
     if (this.input.hit('jump') && (!locked || this.action?.name === 'roll')) {
       this.jump(sprint ? 14 : 12);
+      this.hop = true;
       return;
     }
     const flatSpeed = Math.hypot(this.vel.x, this.vel.z);
@@ -1252,6 +1256,30 @@ export class PlayerController {
       else if (this.coyote <= 0) { this.mode = 'air'; this.vel.y = 0; this.airTime = 0; return; }
     }
     if (wish.lengthSq() && !locked) this.parkour(wish, res.normals, flatSpeed, sprint);
+  }
+
+  /**
+   * Running has weight: speed is gathered and shed at what legs can give, and a
+   * change of heading is run round, tighter the slower he goes. Turning right
+   * back, he brakes first and then drives away.
+   */
+  private stride(target: Vector3, wish: Vector3, dt: number) {
+    let speed = Math.hypot(this.vel.x, this.vel.z);
+    const want = Math.hypot(target.x, target.z);
+    let way = speed > 0.3 ? Math.atan2(this.vel.x, this.vel.z) : want > 0.01 ? Math.atan2(target.x, target.z) : this.yaw;
+    const off = want > 0.01 ? angleDiff(Math.atan2(target.x, target.z), way) : 0;
+    const back = want > 0.01 && Math.abs(off) > 2.3 && speed > 2.5;
+    if (!back && want > 0.01) {
+      const most = (16 - 9 * ramp(speed, 3, 14)) * dt;
+      way += clamp(off, -most, most);
+    }
+    const goal = back ? 0 : want;
+    // speed carried in from a swing or a roll bleeds off gradually instead of stopping dead
+    if (speed > goal + 1 && wish.dot(this.vel) > 0 && !back) speed += (goal - speed) * damp(1.8, dt);
+    else if (goal > speed) speed = Math.min(goal, speed + (speed < 7 ? 32 : 17) * dt);
+    else speed = Math.max(goal, speed - (back ? 48 : 30) * dt);
+    this.vel.x = Math.sin(way) * speed;
+    this.vel.z = Math.cos(way) * speed;
   }
 
   private perch(spot: Spot, yaw: number) {
@@ -1349,8 +1377,10 @@ export class PlayerController {
     this.coyote = 0;
     this.perched = false;
     this.action = null;
+    this.hop = false;
     this.events.jump();
-    this.clipNow = this.styles.pick(['jump', 'jump_b']);
+    // off a run it is a stride thrown long, one leg reaching; standing, a spring off both
+    this.clipNow = Math.hypot(this.vel.x, this.vel.z) > 6 ? this.styles.pick(['jump_run', 'jump_run_b']) : this.styles.pick(['jump', 'jump_b']);
     this.model.play(this.clipNow, { once: true, restart: true, fade: 0.06 });
   }
 
@@ -1368,6 +1398,7 @@ export class PlayerController {
   /** push off a wall with the feet: out, up and along, turning over on the way */
   private wallKick(n: Vector3) {
     this.ease = null;
+    this.hop = false;
     const along = new Vector3(this.vel.x, 0, this.vel.z);
     along.addScaledVector(n, -along.dot(n)).multiplyScalar(0.8);
     const cam = new Vector3(Math.sin(this.camYaw), 0, Math.cos(this.camYaw));
@@ -1429,6 +1460,7 @@ export class PlayerController {
   }
 
   launch(v: Vector3) {
+    this.hop = false;
     this.clipNow = '';
     this.ease = null;
     this.vel.copy(v);
@@ -1446,7 +1478,11 @@ export class PlayerController {
     const grip = this.input.held('sprint');
     // a little hang at the top of an arc
     const hang = Math.abs(this.vel.y) < 7 && this.speed > 18 ? 20 : GRAVITY;
-    this.vel.y -= (diving ? 48 : hang) * dt;
+    // a jump of his own legs: cut short if the key is let go, floats a moment at
+    // the top and comes down a shade faster than it went up
+    const vault = this.vel.y;
+    const jumped = !this.hop ? 1 : vault > 2.5 ? (this.input.held('jump') ? 1 : 1.4) : vault > -2.5 ? 0.72 : 1.12;
+    this.vel.y -= (diving ? 48 : hang * jumped) * dt;
     if (wish.lengthSq()) {
       const flat = new Vector3(this.vel.x, 0, this.vel.z);
       const before = flat.length();
@@ -1475,7 +1511,7 @@ export class PlayerController {
     this.face(this.vel.x * this.vel.x + this.vel.z * this.vel.z > 4 ? this.vel : wish, dt, 7);
 
     if (this.input.hit('jump') && !locked) {
-      if (this.coyote > 0) { this.jump(12); return; }
+      if (this.coyote > 0) { this.jump(12); this.hop = true; return; }
       if (this.bounceWindow > 0) { this.wallKick(this.bounceNormal); return; }
       const wall = this.nearWall(2.6);
       if (wall) { this.wallKick(wall); return; }
@@ -1564,6 +1600,7 @@ export class PlayerController {
     // (only a trick he called for can be botched: one he turned by himself never costs him)
     const botched = !!a && !this.selfTrick && isTrick(a.name) && a.t / a.dur < 0.72;
     this.mode = 'ground';
+    this.hop = false;
     this.vel.y = 0;
     this.action = null;
     this.chain = 0;
@@ -1585,8 +1622,16 @@ export class PlayerController {
       this.startAction('stumble', 0.7, true, new Vector3(this.vel.x, 0, this.vel.z).clampLength(0, 6));
     } else if (fall > 17 && hspeed > 6) this.startAction('roll', 0.6, true, new Vector3(this.vel.x, 0, this.vel.z).setLength(Math.min(hspeed, 21)));
     else if (fall > 26) { this.startAction('land_hard', 0.6, true); this.vel.set(0, 0, 0); }
-    else if (fall > 16) { this.startAction('land', 0.4, true); this.vel.set(0, 0, 0); }
-    else if (fall > 6) this.startAction('land', 0.3, false);
+    else if (fall > 16) { this.startAction('land', 0.44, true); this.vel.set(0, 0, 0); }
+    else if (fall > 6) {
+      // on the move the legs take it in their stride; standing, the knees soak it
+      // up, the deeper and longer the harder he came down
+      if (hspeed > 3.5 && this.wish().lengthSq() > 0) this.startAction('land_run', 0.26 + 0.012 * (fall - 6), false);
+      else {
+        this.vel.multiplyScalar(0.4);
+        this.startAction('land', 0.26 + 0.016 * (fall - 6), false);
+      }
+    }
   }
 
   private updateSwing(dt: number) {

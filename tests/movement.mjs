@@ -1,5 +1,5 @@
-// Play tests for the movement rules: walls bounce unless gripped, kicks, one
-// trick a flight, and coming down on purpose.
+// Play tests for the movement rules: walls bounce unless gripped, kicks, up to
+// three tricks a flight, and coming down on purpose.
 // Usage: node tests/movement.mjs [url] [outDir]   (a dev or preview server must be running)
 import { createRequire } from 'node:module';
 import { mkdirSync } from 'node:fs';
@@ -194,7 +194,7 @@ const flights = await page.evaluate((names) => {
   return results;
 }, TRICK_NAMES);
 check('every release turns a trick by itself', flights.filter((f) => f.hung && f.seen.length >= 1).length >= 7, JSON.stringify(flights.map((f) => f.seen)));
-check('and only one: never a string of them', flights.every((f) => f.seen.length <= 1), JSON.stringify(flights.map((f) => f.seen.length)));
+check('and never more than three: no endless string of them', flights.every((f) => f.seen.length <= 3), JSON.stringify(flights.map((f) => f.seen.length)));
 check('the tricks are varied', new Set(flights.flatMap((f) => f.seen)).size >= 4, [...new Set(flights.flatMap((f) => f.seen))].join(' '));
 await shot('trick');
 
