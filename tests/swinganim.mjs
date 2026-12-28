@@ -56,6 +56,9 @@ await page.evaluate(() => {
 
 const run = await page.evaluate(async () => {
   const { isTrick } = await import('/src/character/tricks.ts');
+  // the chain of poses itself is measured: the drawing of it, held to twelve poses
+  // a second, would read as a jump every time the held pose moves on
+  (await import('/src/character/CharacterModel.ts')).comic.twos.value = 0;
   const g = window.__game, p = g.player, A = window.A;
   A.start();
   const names = ['spine', 'chest', 'head', 'upperArmL', 'foreArmL', 'upperArmR', 'foreArmR', 'thighL', 'shinL', 'thighR', 'shinR'];
@@ -240,3 +243,4 @@ if (out) {
 check('no page errors', !errors.length, errors.join('; '));
 console.log(ok ? 'all good' : 'something failed');
 await browser.close();
+process.exit(ok ? 0 : 1);

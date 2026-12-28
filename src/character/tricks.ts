@@ -10,7 +10,7 @@ export const TRICKS = {
   diagonalLeft: ['corkscrew_l', 'axel_l', 'screw', 'arabian', 'barani', 'method'],
   diagonalRight: ['corkscrew_r', 'axel_r', 'screw', 'arabian', 'rudy', 'japan'],
   line: ['line_spin', 'line_flip', 'line_scissor', 'line_fan', 'line_whirl', 'line_overhead', 'line_cork', 'line_stag', 'line_pretzel', 'line_heron', 'line_knees',
-    'line_layback', 'line_invert', 'line_method', 'line_toes', 'line_kick', 'line_attitude', 'line_sit', 'line_ring', 'line_kip', 'line_coil'],
+    'line_lay_turn', 'line_upend', 'line_method', 'line_toes', 'line_scythe', 'line_attitude', 'line_chair_turn', 'line_ring', 'line_kip', 'line_coil'],
   wall: ['wallflip', 'wallspin'],
   /** the called tricks, by the direction held with the trick key (see STYLE_NAMES) */
   styleNone: ['st_burst', 'st_chair', 'st_stand'],
@@ -29,9 +29,9 @@ export const TRICKS = {
   racing: ['coil_l', 'coil_r', 'corkscrew_l', 'corkscrew_r', 'reach_flip', 'rodeo', 'flare', 'butterfly', 'grab', 'kickout', 'axel_l', 'axel_r', 'stag_l', 'stag_r', 'hurdle_twist',
     'method', 'melon', 'japan', 'heel_click', 'barani', 'airflare', 'dragon'],
   /** on a fresh line, by how the arc runs */
-  lineRising: ['line_flip', 'line_fan', 'line_scissor', 'line_heron', 'line_overhead', 'line_invert', 'line_kip', 'line_toes', 'line_layback', 'line_kick'],
-  lineRacing: ['line_whirl', 'line_cork', 'line_stag', 'line_overhead', 'line_pretzel', 'line_method', 'line_coil', 'line_ring', 'line_attitude', 'line_kick'],
-  lineEasy: ['line_spin', 'line_stag', 'line_pretzel', 'line_knees', 'line_scissor', 'line_sit', 'line_layback', 'line_attitude', 'line_toes', 'line_invert'],
+  lineRising: ['line_flip', 'line_fan', 'line_scissor', 'line_heron', 'line_overhead', 'line_upend', 'line_kip', 'line_toes', 'line_lay_turn', 'line_scythe'],
+  lineRacing: ['line_whirl', 'line_cork', 'line_stag', 'line_overhead', 'line_pretzel', 'line_method', 'line_coil', 'line_ring', 'line_attitude', 'line_scythe'],
+  lineEasy: ['line_spin', 'line_stag', 'line_pretzel', 'line_knees', 'line_scissor', 'line_chair_turn', 'line_lay_turn', 'line_attitude', 'line_toes', 'line_upend'],
 } as const;
 
 /** what each called trick is called on screen */

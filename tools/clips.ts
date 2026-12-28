@@ -1010,16 +1010,16 @@ export function buildClips(): AnimationClip[] {
   const onLine = (name: string, d: number, shape: Pose, turn: (a: number, t: number) => Partial<Pose>) =>
     trick(name, d, [[0, rise], [0.3, held(shape)], [0.7, held(shape)], [1, rise]], turn);
   const lift = (a: number) => [0, 0.16 * sin(Math.PI * a), 0] as Vec3;
-  onLine('line_layback', 1.15, { ...layback, aL: [0.8, 0.45, -0.4], fL: [0.6, 0.66, -0.45] }, (a, t) => ({ hips: [-0.5 * sin(Math.PI * t), TAU * a, 0.2 * sin(Math.PI * t)] }));
+  onLine('line_lay_turn', 1.15, { ...layback, aL: [0.8, 0.45, -0.4], fL: [0.6, 0.66, -0.45] }, (a, t) => ({ hips: [-0.5 * sin(Math.PI * t), TAU * a, 0.2 * sin(Math.PI * t)] }));
   // over until he hangs head down under the fist, legs split, held, and on round
   const hang2: Pose = { ...splitShape, aL: [0.95, -0.2, -0.24], fL: [0.8, -0.5, -0.33], head: [-0.5, 0, 0] };
-  trick('line_invert', 1.3, [[0, rise], [0.28, held(hang2)], [0.72, held({ ...hang2, tL: splitShape.tR, sL: splitShape.sR, tR: splitShape.tL, sR: splitShape.sL })], [1, rise]],
+  trick('line_upend', 1.3, [[0, rise], [0.28, held(hang2)], [0.72, held({ ...hang2, tL: splitShape.tR, sL: splitShape.sR, tR: splitShape.tL, sR: splitShape.sL })], [1, rise]],
     (_, t) => ({ hips: [-TAU * curve([[0, 0], [0.32, 0.46], [0.66, 0.54], [1, 1]])(t), 0, 0], root: lift(t) }));
   onLine('line_method', 1.05, { ...method, aL: method.aL, fL: method.fL }, (a, t) => ({ hips: [0.3 * sin(Math.PI * t), TAU * a, 0], root: lift(a) }));
   onLine('line_toes', 1.0, { ...russian, aL: [0.7, 0.1, 0.71], fL: [0.66, 0.06, 0.75] }, (a) => ({ roll: TAU * a, root: lift(a) }));
-  trick('line_kick', 0.95, [[0, rise], [0.3, held(lunge)], [0.62, held({ ...lunge, tL: lunge.tR, sL: lunge.sR, tR: lunge.tL, sR: lunge.sL })], [1, rise]], (a) => ({ hips: [0, -TAU * a, 0.3 * sin(Math.PI * a)] }));
+  trick('line_scythe', 0.95, [[0, rise], [0.3, held(lunge)], [0.62, held({ ...lunge, tL: lunge.tR, sL: lunge.sR, tR: lunge.tL, sR: lunge.sL })], [1, rise]], (a) => ({ hips: [0, -TAU * a, 0.3 * sin(Math.PI * a)] }));
   onLine('line_attitude', 1.2, { ...attitude, aL: [0.96, 0.2, 0.2], fL: [0.8, 0.45, 0.4] }, (a, t) => ({ hips: [0, TAU * 2 * smooth(a), 0.2 * sin(Math.PI * t)] }));
-  onLine('line_sit', 1.2, { ...chair, aL: [0.95, 0.3, -0.1], fL: [0.7, 0.7, -0.1] }, (a, t) => ({ hips: [-0.4 * sin(Math.PI * t), TAU * a, 0] }));
+  onLine('line_chair_turn', 1.2, { ...chair, aL: [0.95, 0.3, -0.1], fL: [0.7, 0.7, -0.1] }, (a, t) => ({ hips: [-0.4 * sin(Math.PI * t), TAU * a, 0] }));
   onLine('line_ring', 1.1, { ...ringShape, aL: [0.9, 0.3, -0.31], fL: [0.7, 0.5, -0.51] }, (a) => ({ roll: -TAU * a, root: lift(a) }));
   onLine('line_kip', 1.0, seat, (a) => ({ hips: [TAU * a, 0, 0], root: lift(a) }));
   onLine('line_coil', 1.15, coil, (a) => ({ hips: [-TAU * a, TAU * smooth((a - 0.2) / 0.6), 0], root: lift(a) }));
@@ -1149,6 +1149,9 @@ export function buildClips(): AnimationClip[] {
     [0.45, stand({ root: [0, -0.18, 0], spine: [0.22, 0, 0], head: [0.3, 0, 0], aL: [0.2, -0.6, 0.77], fL: [-0.85, 0.45, 0.28], aR: [0.2, -0.6, 0.77], fR: [-0.85, 0.3, 0.42] })],
     [1, stand({})],
   ]);
+  // (a second clip of a name would quietly take the first one's place in the game)
+  const twice = clips.find((c, i) => clips.findIndex((d) => d.name === c.name) !== i);
+  if (twice) throw new Error(`two clips are called ${twice.name}`);
   return clips;
 }
 
