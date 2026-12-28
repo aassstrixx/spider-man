@@ -87,6 +87,10 @@ const SHAPES: Partial<Record<PropKind, Shape>> = {
   mailbox: { boxes: [[0.62, 1.46, 0.6, 0, 0.73, 0]] },
   hydrant: { boxes: [[0.46, 0.8, 0.46, 0, 0.4, 0]] },
   cafe: { boxes: [[0.68, 0.78, 0.68, 0, 0.39, 0]], thin: true },
+  // the two decks of the climbing tower, the top bar of the swings, and a boulder's bulk
+  playset: { boxes: [[1.5, 0.12, 1.5, -0.9, 1.39, 0], [1.45, 0.12, 1.5, 0.55, 0.99, 0]] },
+  swings: { boxes: [[4.2, 0.16, 0.16, 0, 2.5, 0]] },
+  boulder: { boxes: [[1.7, 0.75, 1.3, 0, 0.3, 0]], thin: true },
   car: { boxes: [[2, 1.1, 4.5, 0, 0.55, 0], [1.72, 0.66, 2.3, 0, 1.4, -0.22]] },
   van: { boxes: [[2.12, 2.48, 3.8, 0, 1.24, -0.48], [2.12, 1.38, 0.96, 0, 0.69, 1.9]] },
   marquee: { boxes: [[1, 1.5, 2.36, 0, 0.75, 1.18]] },

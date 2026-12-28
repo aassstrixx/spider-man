@@ -38,39 +38,48 @@ export const DUSK_DIR = unit(-1, 0, -0.3);
 export interface Walls { brick: string[]; stone: string[]; deco: string[]; glass: string[]; office: string[]; trim: string[] }
 /** the materials themselves, in the colours they have by daylight */
 const brooklyn: Walls = {
-  brick: ['#8e4434', '#a45a3c', '#73353a', '#b07a50', '#5e3438', '#8a5444'], stone: ['#c8b294', '#a89080', '#d8c8a8', '#948478'],
-  deco: ['#b09870', '#8a6a5c', '#c4b090', '#6c6470'], glass: ['#4a6470', '#56586a', '#706058'], office: ['#a89484', '#807a84', '#b8a488'],
-  trim: ['#80796c', '#706556', '#3d302e', '#30383e'],
+  // brownstone, red and buff brick, and here and there a house its owner has painted
+  brick: ['#8e4434', '#a45a3c', '#73353a', '#b07a50', '#5e3438', '#8a5444', '#a8382c', '#c89a54', '#6a7a62', '#566c86', '#c87a62', '#d8b46a'],
+  stone: ['#c8b294', '#a89080', '#d8c8a8', '#948478', '#c99a86', '#a9b49c', '#e0c48c', '#9aaab8'],
+  deco: ['#b09870', '#8a6a5c', '#c4b090', '#6c6470', '#a86a4a', '#5f8078'], glass: ['#4a6470', '#56586a', '#706058', '#3f7474', '#4a5c8a'],
+  office: ['#a89484', '#807a84', '#b8a488', '#a86e5a', '#7e8e76'],
+  trim: ['#80796c', '#706556', '#3d302e', '#30383e', '#2e4a40', '#5a2a28'],
 };
 const midtown: Walls = {
-  brick: ['#76665e', '#5c6272', '#8a6258', '#a08468'], stone: ['#c6c8c0', '#a8b0b8', '#d4c8ac', '#b4aab4'],
-  deco: ['#bca880', '#7c8698', '#8a9a94', '#c4c0c4'], glass: ['#3c6478', '#3a5484', '#386c68', '#4a6496', '#4e5270', '#7a6c58'], office: ['#a4b0b4', '#8c94a8', '#c0b49c'],
-  trim: ['#7b807d', '#79705c', '#3d4850', '#2e384b'],
+  brick: ['#76665e', '#5c6272', '#8a6258', '#a08468', '#94463a', '#b49060', '#5a6e64', '#7a4a52'],
+  stone: ['#c6c8c0', '#a8b0b8', '#d4c8ac', '#b4aab4', '#c8a890', '#e2d8c0', '#9cb0a8'],
+  deco: ['#bca880', '#7c8698', '#8a9a94', '#c4c0c4', '#b4724c', '#5e8a84', '#c8a04c', '#8a5a6a'],
+  glass: ['#3c6478', '#3a5484', '#386c68', '#4a6496', '#4e5270', '#7a6c58', '#2c7088', '#2e5ca0', '#3e7a5a', '#8a6a42', '#7a4658'],
+  office: ['#a4b0b4', '#8c94a8', '#c0b49c', '#b08a78', '#8aa098', '#d0c4b0'],
+  trim: ['#7b807d', '#79705c', '#3d4850', '#2e384b', '#5a4434', '#284a48'],
 };
 export const WALLS = {
   brooklyn,
   midtown,
   neon: {
-    brick: ['#6c5058', '#585468', '#8a5450', '#4c4c5c'], stone: ['#b8aab0', '#9898a8', '#ccb4a8'],
-    deco: ['#8c7c94', '#a07874', '#6c7890'], glass: ['#40486c', '#5a4868', '#38586c', '#6c4858', '#3c6470'], office: ['#98909c', '#a89098', '#8490a0'],
-    trim: ['#797274', '#6e7477', '#312b3e', '#5e5755'],
+    brick: ['#6c5058', '#585468', '#8a5450', '#4c4c5c', '#a4483c', '#b48a58', '#4a6470'], stone: ['#b8aab0', '#9898a8', '#ccb4a8', '#d8c090', '#8ca8a8'],
+    deco: ['#8c7c94', '#a07874', '#6c7890', '#b07a48', '#4e8480', '#a85a6a'], glass: ['#40486c', '#5a4868', '#38586c', '#6c4858', '#3c6470', '#2a5c98', '#2c7a78', '#8a5a40'],
+    office: ['#98909c', '#a89098', '#8490a0', '#b49478', '#788e86'],
+    trim: ['#797274', '#6e7477', '#312b3e', '#5e5755', '#5a2a34'],
   },
   docks: {
-    brick: ['#80482e', '#94643a', '#4c5c50', '#60443c'], stone: ['#b0a080', '#8c9484', '#bcaa8c'],
-    deco: ['#947450', '#5c7468', '#706058'], glass: ['#3c5c5a', '#46586a', '#6a5c44'], office: ['#8c9080', '#a49070', '#748080'],
-    trim: ['#776e5c', '#696e60', '#262e2b', '#3d2b21'],
+    brick: ['#80482e', '#94643a', '#4c5c50', '#60443c', '#9a3a2c', '#b08446', '#3e5a6a'], stone: ['#b0a080', '#8c9484', '#bcaa8c', '#a8765a'],
+    deco: ['#947450', '#5c7468', '#706058', '#88503c'], glass: ['#3c5c5a', '#46586a', '#6a5c44'], office: ['#8c9080', '#a49070', '#748080', '#9a6650', '#5e7a8a'],
+    trim: ['#776e5c', '#696e60', '#262e2b', '#3d2b21', '#5a2c22'],
   },
   /** banks: pale stone, bronze and dark glass */
   finance: {
-    brick: ['#6c6460', '#7a6a58'], stone: ['#d8d4c4', '#bcb8ac', '#c8bca0', '#a4a8ac'],
-    deco: ['#c0ac7c', '#8c8478', '#a8b0b4'], glass: ['#2e4c5c', '#34406c', '#54503c', '#3a5a5a'], office: ['#b0ac9c', '#989ca4', '#c4bca8'],
-    trim: ['#827d70', '#6c5e3f', '#303134', '#453b30'],
+    brick: ['#6c6460', '#7a6a58', '#8a4e40'], stone: ['#d8d4c4', '#bcb8ac', '#c8bca0', '#a4a8ac', '#e4dccc', '#b8a084'],
+    deco: ['#c0ac7c', '#8c8478', '#a8b0b4', '#c89a52', '#6e928a'], glass: ['#2e4c5c', '#34406c', '#54503c', '#3a5a5a', '#246484', '#7a5c30', '#2c6a50'],
+    office: ['#b0ac9c', '#989ca4', '#c4bca8', '#a89078', '#8ca0a8'],
+    trim: ['#827d70', '#6c5e3f', '#303134', '#453b30', '#2a4640'],
   },
   /** the residential north: warm brick and limestone */
   uptown: {
-    brick: ['#94503c', '#a86c4c', '#805048', '#b48c64'], stone: ['#d4c4a4', '#bca48c', '#c8b8a8'],
-    deco: ['#bc9c6c', '#98786c', '#a8a498'], glass: ['#4c6474', '#5c5c74'], office: ['#bca48c', '#9c9094', '#c8b490'],
-    trim: ['#847d6e', '#776953', '#3e2e27', '#31383b'],
+    brick: ['#94503c', '#a86c4c', '#805048', '#b48c64', '#a83e30', '#c8a260', '#7a3a34', '#6e8068', '#607890', '#c27c66'],
+    stone: ['#d4c4a4', '#bca48c', '#c8b8a8', '#d8b098', '#b4bca4', '#e4cc94'],
+    deco: ['#bc9c6c', '#98786c', '#a8a498', '#b47452', '#6a8c86'], glass: ['#4c6474', '#5c5c74', '#3e7280'], office: ['#bca48c', '#9c9094', '#c8b490', '#b27e66', '#90a08a'],
+    trim: ['#847d6e', '#776953', '#3e2e27', '#31383b', '#2e4c3e', '#642e2a'],
   },
 } satisfies Record<string, Walls>;
 
