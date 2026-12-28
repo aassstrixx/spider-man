@@ -50,6 +50,8 @@ export class PostPipeline {
     /** how much of the drawn page is in the picture at all (0 none) */
     uComic: { value: 1 }, uPlanes: { value: new Vector2(0.1, 2600) },
     /** its elements one by one, and whether the picture is a photograph underneath */
+    /** the hero's contour round the city, and where he is, so that his own is not doubled */
+    uEdge: { value: 1 }, uHero: { value: new Vector3(0.5, 0.45, 6) }, uHeroR: { value: 0.2 },
     uInk: { value: 1 }, uDots: { value: 1 }, uBands: { value: 1 }, uOffset: { value: 1 }, uPhoto: { value: 0 },
     /** a momentary jolt of the printing plates on a hard impact */
     uJolt: { value: 0 },
@@ -66,6 +68,7 @@ export class PostPipeline {
         uniform float uTime, uFlash, uBloom, uCamo, uDanger, uStreak, uSmear;
         uniform vec3 uFlashColor; uniform vec2 uCamoCentre, uStreakCentre;
         uniform float uInk, uDots, uBands, uOffset, uPhoto, uJolt; uniform vec2 uPlanes;
+        uniform float uEdge, uHeroR; uniform vec3 uHero;
         uniform float uExposure, uContrast, uLift, uSat; uniform vec3 uShade, uDeep, uLight;
         uniform float uStreetShade; uniform mat4 uInvViewProj; uniform vec3 uEye;
         varying vec2 vUv;
@@ -77,6 +80,46 @@ export class PostPipeline {
           c = mat3(0.59719, 0.07600, 0.02840, 0.35458, 0.90834, 0.13383, 0.04823, 0.01566, 0.83777) * (c / 0.6);
           c = (c * (c + 0.0245786) - 0.000090537) / (c * (0.983729 * c + 0.4329510) + 0.238081);
           return clamp(mat3(1.60475, -0.10208, -0.00327, -0.53108, 1.10813, -0.07276, -0.07367, -0.00605, 1.07602) * c, 0.0, 1.0);
+        }
+        float away_(float near){ return uPlanes.y * uPlanes.x / (uPlanes.y - uPlanes.x) / max(near, 1e-7); }
+        // The city drawn with the hero's contour: a dark pen line just inside a
+        // shape, and outside it an edge of colour, rose down the left side and
+        // blue down the right, pale along the top. Only shapes some pixels across
+        // get one, so that the line he hangs from, wires and leaves stay thin,
+        // and it fades out before the far city, where it would turn to noise.
+        vec3 contour(vec3 p, vec2 uv){
+          float unit = max(1.0, uRes.y / 760.0);
+          vec2 px = unit / uRes;
+          float here = nearness(uv);
+          float line = 0.0, outer = 0.0; vec3 tint = vec3(0.0);
+          // (two reaches, the nearer one stronger: a soft edge, not a step)
+          for (int k = 0; k < 2; k++) {
+            float r = k == 0 ? 1.0 : 2.4, weight = k == 0 ? 1.0 : 0.55;
+            vec4 s = vec4(nearness(uv - vec2(px.x * r, 0.0)), nearness(uv + vec2(px.x * r, 0.0)),
+                          nearness(uv - vec2(0.0, px.y * r)), nearness(uv + vec2(0.0, px.y * r)));
+            // a flat surface seen at any angle cancels out here: only a step is left
+            vec2 bend = vec2(s.x + s.y, s.z + s.w) - 2.0 * here;
+            for (int axis = 0; axis < 2; axis++) {
+              float low = axis == 0 ? s.x : s.z, high = axis == 0 ? s.y : s.w;
+              float near = max(low, high);
+              float out_ = smoothstep(0.045, 0.13, bend[axis] / max(near, 1e-7)) * weight;
+              line = max(line, smoothstep(0.045, 0.13, -bend[axis] / max(here, 1e-7)) * weight);
+              if (out_ <= outer) continue;
+              vec2 dir = (axis == 0 ? vec2(px.x, 0.0) : vec2(0.0, px.y)) * (high > low ? 1.0 : -1.0);
+              // the thing beyond the step must go on for a few pixels
+              if (nearness(uv + dir * (r + 4.0)) < mix(here, near, 0.55)) continue;
+              float dist = away_(near);
+              if (abs(dist - uHero.z) < 1.8 && length((uv - uHero.xy) * vec2(uRes.x / uRes.y, 1.0)) < uHeroR) continue;
+              outer = out_ * (1.0 - smoothstep(110.0, 420.0, dist));
+              tint = axis == 0 ? (high > low ? vec3(0.92, 0.16, 0.45) : vec3(0.16, 0.7, 0.85))
+                : (high > low ? vec3(0.16, 0.7, 0.85) : vec3(0.72, 0.82, 1.0));
+            }
+          }
+          float nearHere = 1.0 - smoothstep(60.0, 260.0, away_(here));
+          if (abs(away_(here) - uHero.z) < 1.8 && length((uv - uHero.xy) * vec2(uRes.x / uRes.y, 1.0)) < uHeroR) nearHere = 0.0;
+          p = mix(p, vec3(0.06, 0.035, 0.09), line * nearHere * 0.5 * uEdge);
+          // (dimmer on a dark picture, or the night would fill with neon)
+          return mix(p, tint * (0.6 + 0.5 * smoothstep(0.05, 0.6, luma(p))), outer * 0.7 * uEdge);
         }
         void main(){
           vec2 uv = vUv;
@@ -186,6 +229,7 @@ export class PostPipeline {
             ink = max(ink, smoothstep(0.0035, 0.011, max(abs(lx), abs(ly))) * step(max(abs(lx), abs(ly)), 0.03) * (1.0 - smoothstep(30.0, 100.0, dist)) * 0.6);
             p = mix(p, mix(vec3(0.11, 0.045, 0.14), vec3(0.04, 0.035, 0.05), uPhoto), ink * 0.85 * uInk);
           }
+          if (uEdge > 0.0) p = contour(p, uv);
           col = pow(max(p, 0.0), vec3(2.2));
           float vig = smoothstep(1.02, 0.34, length(centre));
           col *= mix(mix(vec3(0.78, 0.78, 0.88), vec3(0.84), uPhoto), vec3(1.0), vig);
@@ -236,6 +280,7 @@ export class PostPipeline {
     const depth = this.target.depthTexture!;
     u.tAO.value = level.aoSamples ? this.occlusion.render(r, depth, camera) : OPEN;
     u.uInk.value = look.ink;
+    u.uEdge.value = look.edge;
     u.uDots.value = look.halftone;
     // (over a photograph, bands drawn across the picture turn textures blotchy: there only the light steps)
     u.uBands.value = look.photo ? 0 : look.cel;

@@ -31,21 +31,24 @@ export interface Look {
   /** 11: painted as an animated comic: saturated hours with their own skies, a hue for every
    * house, coloured key and rim light, distance in flat layers, 0..1 */
   paint: number;
+  /** 12: the hero's contour carried over to the city, 0..1 */
+  edge: number;
 }
 
 const effects = { bloom: true, volumetric: true, wet: true, grading: true };
 export const STYLES: Record<Comic, Look> = {
   /** the drawn page the game began with */
-  full: { photo: false, ink: 1, halftone: 1, cel: 1, offset: 1, colour: 0, rim: 0, paint: 0, ...effects },
+  full: { photo: false, ink: 1, halftone: 1, cel: 1, offset: 1, colour: 0, rim: 0, paint: 0, edge: 1, ...effects },
   /**
    * The game's own look, comic and realism: real light and materials, figures lit
    * in soft steps, and over them the palette, light and haze of a painted comic
    * film (see docs/spiderverse-look.md). No lines, dots, plate offset or motion
-   * blur: on a screen they read as dirt, pixels and broken buildings.
+   * blur: on a screen they read as dirt, pixels and broken buildings. The city does
+   * carry the hero's coloured contour, soft, near and middle distance only.
    */
-  light: { photo: true, ink: 0, halftone: 0, cel: 0.6, offset: 0, colour: 1, rim: 1, paint: 1, ...effects },
+  light: { photo: true, ink: 0, halftone: 0, cel: 0.6, offset: 0, colour: 1, rim: 1, paint: 1, edge: 1, ...effects },
   /** realism alone */
-  off: { photo: true, ink: 0, halftone: 0, cel: 0, offset: 0, colour: 0, rim: 0, paint: 0, ...effects },
+  off: { photo: true, ink: 0, halftone: 0, cel: 0, offset: 0, colour: 0, rim: 0, paint: 0, edge: 0, ...effects },
 };
 
 export const look: Look = { ...STYLES.light };

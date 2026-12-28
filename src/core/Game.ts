@@ -377,8 +377,12 @@ export class Game {
     u.uFlash.value = Math.max(this.combat.flash * 0.5, this.courses.glow * 0.16);
     u.uDanger.value = Math.max(this.combat.hurtPulse, this.combat.hp < 30 ? 0.5 : 0);
     u.uCamo.value = this.abilities.camoAmount;
-    const screen = p.chest.project(cam);
+    const chest = p.chest, far = cam.position.distanceTo(chest);
+    const screen = chest.project(cam);
     u.uCamoCentre.value.set(screen.x * 0.5 + 0.5, screen.y * 0.5 + 0.5);
+    // his own contour is on the figure: the city's is kept off him
+    u.uHero.value.set(screen.x * 0.5 + 0.5, screen.y * 0.5 + 0.5, far);
+    u.uHeroR.value = 1.25 / (Math.max(far, 0.5) * 2 * Math.tan((cam.fov * Math.PI) / 360));
 
     this.audio.intensity += ((this.combat.engaged ? 1 : 0) - this.audio.intensity) * damp(1.5, dt);
     if (this.hookIn > 0 && (this.hookIn -= dt) <= 0) {
