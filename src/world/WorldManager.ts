@@ -26,6 +26,7 @@ import { composeSquare, glowMesh } from './city/boards';
 import { signage, standLegs } from './city/signage';
 import { buildSquare, inSquare } from './city/square';
 import { Detail } from './detail';
+import { Relief } from './relief';
 import { streetModels } from './streetModels';
 import { signal, signalClock } from './traffic';
 import type { Signal } from './city/dress';
@@ -130,6 +131,7 @@ export class WorldManager {
   readonly grapple = new Grapple((x, z) => playEdge(x, z).d > -20);
   private rain: Rain;
   private detail: Detail;
+  private relief: Relief;
   private solids: Solids;
   private styles = propStyles();
   private facade = facadeMaterial(true);
@@ -205,6 +207,7 @@ export class WorldManager {
     scene.add(this.lenses);
     this.lenses.frustumCulled = false;
     this.detail = new Detail(physics, this.styles);
+    this.relief = new Relief(scene, this.propMat);
     this.city = {
       roofs: [], spots: [], screens: [], stops: [], doors: [],
       zones: data.index.parks.filter((p) => p.rings[0]).map((p) => {
@@ -413,6 +416,7 @@ export class WorldManager {
   private buildScreens() {
     const boards = composeSquare();
     this.city.screens = boards.screens;
+    this.relief.avoid(boards.screens);
     if (!boards.screens.length) return;
     this.detail.add([], boards.screens);
     const group = buildScreens(boards.screens);
@@ -649,6 +653,7 @@ export class WorldManager {
     const street = signage(chunk);
     standLegs(q, street.legs);
     const boards = street.screens.length ? buildScreens(street.screens) : null;
+    this.relief.avoid(street.screens);
     for (const p of street.props) props.push(p);
     yield;
     const group = yield* this.propSteps(props.filter((p) => p.kind !== 'car' && p.kind !== 'van'));
@@ -767,6 +772,7 @@ export class WorldManager {
     }
     // (the crowns fold away just where the trees stand in leaf, so both are settled together)
     if (eye && this.scatter.update(eye, focus, k, LEAF_RANGE * k)) this.leafAt.value.set(focus.x, focus.z, LEAF_RANGE * k);
+    if (eye) this.relief.update(eye, k);
     this.fleet.begin();
     const reach = (RANGE.car ?? 300) * k;
     for (const n of this.near.values()) {

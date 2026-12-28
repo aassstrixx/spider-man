@@ -75,6 +75,12 @@ export function rooftop(b: Block, out: Prop[]) {
   if (r() < 0.08 && size > 200) put('skylight', 2);
   if (b.h > 110 && r() < 0.35) put('antenna', 2);
   if (size > 500 && r() < 0.2) put('duct', 3);
+  // here and there somebody has made a garden of their roof: boxes of green, a table, a seat
+  if (b.h < 70 && size > 150 && r() < (old ? 0.14 : 0.08)) {
+    for (let i = 3 + ((r() * 4) | 0); i > 0; i--) put('planterbox', 1.3, { color: LEAVES[(r() * LEAVES.length) | 0] });
+    if (r() < 0.7) put('cafe', 1.8, { color: ['#c83a2a', '#e8b030', '#2a6a9a', '#e8e0d0'][(r() * 4) | 0] });
+    if (r() < 0.5) put('bench', 1.6);
+  }
 }
 
 export interface Signal {
