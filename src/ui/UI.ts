@@ -44,7 +44,6 @@ export class UI implements MissionUI {
   private reticle: HTMLElement;
   private hookMark: HTMLElement;
   private promptEl: HTMLElement;
-  private hints: HTMLElement;
   private comboEl: HTMLElement;
   private bossEl: HTMLElement;
   private sub: HTMLElement;
@@ -93,7 +92,6 @@ export class UI implements MissionUI {
     this.reticle = el('div', 'reticle', this.hud);
     this.hookMark = el('div', 'hookmark hidden', this.hud);
     this.promptEl = el('div', 'prompt hidden', this.hud);
-    this.hints = el('div', 'hints', this.hud);
     this.comboEl = el('div', 'combo hidden', this.hud);
     this.bossEl = el('div', 'boss hidden', this.hud);
     this.minimap = new Minimap(el('div', 'radar', this.hud));
@@ -106,7 +104,7 @@ export class UI implements MissionUI {
     el('div', 'skip', this.root, `<kbd>Пробел</kbd> пропустить`);
     this.fadeEl = el('div', 'fade', this.root);
 
-    const hooks: SheetHooks = { click: () => actions.click(), keysChanged: () => this.renderHints(), portraits: () => this.portraitSet };
+    const hooks: SheetHooks = { click: () => actions.click(), keysChanged: () => {}, portraits: () => this.portraitSet };
     this.title = new TitleMenu(this.root, settings, input, actions, hooks);
     this.pauseMenu = new PauseMenu(this.root, settings, input, actions, hooks);
     this.map = new WorldMap(this.root, settings, {
@@ -117,7 +115,6 @@ export class UI implements MissionUI {
     this.loading = new LoadingScreen(this.root, settings);
     document.getElementById('boot')?.remove();
 
-    this.renderHints();
     this.resize();
     addEventListener('resize', () => this.resize());
     // ahead of the game's own listeners, so that a key spent on a menu goes no further
@@ -242,19 +239,6 @@ export class UI implements MissionUI {
     const k = Math.min(4, this.unit * Math.min(devicePixelRatio, 2));
     canvas.width = canvas.height = Math.round(172 * k);
     canvas.getContext('2d')?.setTransform(k, 0, 0, k, 0, 0);
-  }
-
-  private renderHints() {
-    const b = this.settings.data.bindings;
-    const k = (a: string) => `<kbd>${keyName(b[a])}</kbd>`;
-    this.hints.innerHTML = [
-      `${k('tether')} держать — герой летит сам · ${k('zip')} рывок`,
-      `${k('forward')}${k('left')}${k('back')}${k('right')} куда лететь и ползти`,
-      `${k('jump')} прыжок или соскочить · ${k('dive')} пике / рогатка`,
-      `${k('attack')} удар · ${k('dodge')} уклонение · ${k('power')} разряд`,
-      `${k('camo')} маскировка · ${k('interact')} действие`,
-      `${k('map')} карта · ${k('pause')} меню и трассы`,
-    ].map((line) => `<p>${line}</p>`).join('');
   }
 
   // ---- words on the screen

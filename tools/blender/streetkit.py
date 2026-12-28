@@ -370,8 +370,51 @@ def binstore():
         slab(u('15161a'), x - 0.2, x - 0.12, 0.0, 0.14, -0.3, -0.2)
 
 
+def playset():
+    """A climbing tower for children: two decks, a little roof, a slide and a ladder."""
+    tag('playset')
+    post, red, blue, yellow = u('6a7078'), u('c8402c'), u('2a6ac8'), u('e8b030')
+    for x in (-1.6, -0.2, 1.2):
+        for z in (-0.7, 0.7):
+            tube(post, (x, 0.0, z), (x, 2.0 if x > -1.6 else 2.9, z), 0.06, 0.06, 6)
+    slab(u('8a6a48'), -1.66, -0.14, 1.34, 1.44, -0.76, 0.76)
+    slab(u('8a6a48'), -0.2, 1.26, 0.94, 1.04, -0.76, 0.76)
+    for z in (-0.73, 0.73):
+        slab(blue, -1.62, -0.2, 1.9, 1.98, z - 0.03, z + 0.03)
+        slab(yellow, -0.2, 1.22, 1.5, 1.58, z - 0.03, z + 0.03)
+        for x in (-1.25, -0.9, -0.55, 0.15, 0.5, 0.85):
+            low = 1.44 if x < -0.2 else 1.04
+            tube(post, (x, low, z), (x, low + 0.5, z), 0.018, 0.018, 4)
+    tube(post, (-1.6, 2.0, 0.7), (-1.6, 2.9, 0.7), 0.05, 0.05, 5)
+    mesh('d', red, [(-1.85, 2.55, -0.95), (0.05, 2.55, -0.95), (-0.9, 3.2, 0.0), (-1.85, 2.55, 0.95), (0.05, 2.55, 0.95)],
+         [(0, 2, 1), (1, 2, 4), (4, 2, 3), (3, 2, 0), (0, 1, 4, 3)])
+    for z in (-0.34, 0.34):
+        path(red, [(1.2, 1.2, z), (1.45, 1.05, z), (2.5, 0.35, z), (2.95, 0.28, z)], 0.04, 5)
+    mesh('d', yellow, [(1.2, 1.02, -0.32), (1.2, 1.02, 0.32), (2.5, 0.22, 0.32), (2.5, 0.22, -0.32), (2.95, 0.2, 0.32), (2.95, 0.2, -0.32)],
+         [(0, 1, 2, 3), (3, 2, 4, 5), (3, 2, 1, 0), (5, 4, 2, 3)])
+    for i in range(5):
+        y = 0.25 + i * 0.27
+        tube(post, (-2.05 + i * 0.1, y, -0.3), (-2.05 + i * 0.1, y, 0.3), 0.025, 0.025, 4)
+    for z in (-0.3, 0.3):
+        tube(post, (-2.15, 0.0, z), (-1.6, 1.44, z), 0.035, 0.035, 5)
+
+
+def swings():
+    """Three swings on a frame."""
+    tag('swings')
+    frame = u('2c5a40')
+    for x in (-2.0, 2.0):
+        tube(frame, (x, 0.0, -0.9), (x, 2.5, 0.0), 0.07, 0.07, 6)
+        tube(frame, (x, 0.0, 0.9), (x, 2.5, 0.0), 0.07, 0.07, 6)
+    tube(frame, (-2.1, 2.5, 0.0), (2.1, 2.5, 0.0), 0.08, 0.08, 7)
+    for x, sway in ((-1.2, 0.18), (0.0, -0.05), (1.2, 0.0)):
+        for dx in (-0.22, 0.22):
+            tube(METAL, (x + dx, 2.45, 0.0), (x + dx, 0.55, sway), 0.012, 0.012, 3)
+        slab(u('22242a'), x - 0.28, x + 0.28, 0.5, 0.56, sway - 0.1, sway + 0.1)
+
+
 reset()
-for build in (areaway, binstore, shop_display, shop_grocer, shop_cafe, shop_shutter, fruitstand, flowerstand, halal, menuboard, hatch, shed, bike, bikedock, pipes, litter, freight):
+for build in (playset, swings, areaway, binstore, shop_display, shop_grocer, shop_cafe, shop_shutter, fruitstand, flowerstand, halal, menuboard, hatch, shed, bike, bikedock, pipes, litter, freight):
     build()
 export(OUT, normals=True, uvs=False)
 print('wrote', OUT, os.path.getsize(OUT), 'bytes')

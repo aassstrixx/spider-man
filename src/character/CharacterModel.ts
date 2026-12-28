@@ -221,8 +221,8 @@ const CLOTH = `
   vec2 suitCut(vec3 p) {
     float ax = abs(p.x), y = p.y;
     // the flanks: from under the arm to the waist, the inner edge broken twice
-    float edge = y < 1.09 ? facet(y, 0.985, 0.118, 1.09, 0.083) : y < 1.19 ? facet(y, 1.09, 0.083, 1.19, 0.114) :
-      y < 1.235 ? facet(y, 1.19, 0.114, 1.235, 0.096) : facet(y, 1.235, 0.096, 1.345, 0.156);
+    float edge = y < 1.09 ? facet(y, 0.985, 0.1, 1.09, 0.068) : y < 1.19 ? facet(y, 1.09, 0.068, 1.19, 0.11) :
+      y < 1.235 ? facet(y, 1.19, 0.11, 1.235, 0.096) : facet(y, 1.235, 0.096, 1.345, 0.158);
     float flank = min(min(ax - edge, 0.19 - ax), min(y - 0.99 - (ax - 0.11) * 0.6, 1.305 + (ax - 0.13) * 1.5 - y));
     // the boots: over the ankle to low on the shin, the top cut into shards
     // (the way round the leg: 0 in front, positive to the outside, pi behind)

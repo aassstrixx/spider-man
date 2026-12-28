@@ -25,8 +25,7 @@ float gCel = 0.0;
 
 void RE_Direct_Toon( const in IncidentLight directLight, const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in ToonMaterial material, inout ReflectedLight reflectedLight ) {
   if (PHOTO < 0.5) {
-    vec3 flat_ = mix(vec3(saturate(dot(geometryNormal, directLight.direction))), getGradientIrradiance( geometryNormal, directLight.direction ), CEL);
-    reflectedLight.directDiffuse += flat_ * directLight.color * BRDF_Lambert( material.diffuseColor );
+    reflectedLight.directDiffuse += getGradientIrradiance( geometryNormal, directLight.direction ) * directLight.color * BRDF_Lambert( material.diffuseColor );
     return;
   }
   float nl = saturate(dot(geometryNormal, directLight.direction));

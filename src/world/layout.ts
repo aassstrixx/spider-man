@@ -21,18 +21,34 @@ export type PropKind =
   | 'lantern' | 'globe' | 'excavator' | 'railing' | 'dumpster' | 'barrier' | 'cone' | 'meter' | 'alleyfloor' | 'bleachers' | 'crates' | 'barrels' | 'bunting'
   | 'newsbox' | 'booth' | 'clockpost' | 'orb' | 'signpost' | 'scaffold' | 'bags' | 'phone' | 'ivy' | 'dome' | 'mansard' | 'bush'
   | 'column' | 'owl' | 'arch' | 'pediment' | 'vine' | 'signal' | 'treepit' | 'flag'
+  | 'playset' | 'swings' | 'sandbox' | 'boulder' | 'lily' | 'rowboat' | 'blanket' | 'backstop'
+  | 'gazebo' | 'parkfence' | 'flowerbed' | 'picnictable' | 'goal' | 'volleynet' | 'parasol' | 'kite' | 'dog' | 'dogsit' | 'chalk'
   | 'shrub' | 'yew' | 'hedge' | 'bed' | 'bedwild' | 'ivywall' | 'planterbox' | 'vegbed' | 'reeds' | 'rock'
   | 'shop_a' | 'shop_b' | 'shop_c' | 'shop_d' | 'fruitstand' | 'flowerstand' | 'halal' | 'menuboard' | 'hatch' | 'shed' | 'bike' | 'bikedock' | 'pipes' | 'litter' | 'freight' | 'areaway' | 'binstore';
 export interface Prop {
   kind: PropKind;
   x: number; y: number; z: number; rot: number; sx: number; sy: number; sz: number; variant: number; color?: string;
+  /** how near it must be for its full shape, where that differs from its kind's */
+  swap?: number;
+  /** throws no shadow of its own */
+  shadeless?: boolean;
+  /** park furniture that is not scattered but built into one mesh with its neighbours (parkWorks.ts) */
+  works?: boolean;
 }
 
 export type District = 'brooklyn' | 'midtown' | 'neon' | 'docks' | 'park' | 'finance' | 'uptown' | 'market';
 
 /** what somebody at a fixed spot is doing */
 export type Activity = 'sit' | 'talk' | 'queue' | 'watch' | 'vendor' | 'guitar' | 'sax' | 'stroll';
-export interface Spot { x: number; y: number; z: number; yaw: number; act: Activity }
+export interface Spot {
+  x: number; y: number; z: number; yaw: number; act: Activity;
+  /** for a stroll: the far end of it, walked there and back; `run` for a jogger */
+  walk?: [number, number, number]; run?: boolean;
+  /** smaller than a grown person, as a child is */
+  size?: number;
+  /** with a dog: at heel on a walk, or racing round the one who stands */
+  dog?: boolean;
+}
 /** a lit screen or billboard on a wall or roof */
 export interface Screen {
   x: number; y: number; z: number; rot: number; w: number; h: number; kind: 'wide' | 'tall' | 'ticker' | 'gate' | 'square'; seed: number;

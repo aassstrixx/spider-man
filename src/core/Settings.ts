@@ -1,9 +1,9 @@
 export type Quality = 'low' | 'medium' | 'high';
-export type Comic = 'off' | 'light' | 'full' | 'toon';
+export type Comic = 'off' | 'light' | 'full';
 
 export interface SettingsData {
   quality: Quality;
-  /** the style of the picture: 'full' the drawn page, 'light' comic and realism, 'off' realism, 'toon' the animated film */
+  /** the style of the picture: 'full' the drawn page, 'light' comic and realism, 'off' realism */
   comic: Comic;
   /** which defaults these settings were saved under */
   rev: number;
@@ -35,6 +35,8 @@ export class Settings {
     try { saved = JSON.parse(localStorage.getItem(KEY) ?? '{}'); } catch { /* storage may be unavailable */ }
     // (the default look changed to comic and realism: settings saved before that carry the old one)
     if (Object.keys(saved).length && (saved.rev ?? 1) < 2) delete saved.comic;
+    // (the animated film was a style of its own for a while; it is part of 'light' now)
+    if ((saved.comic as string) === 'toon') saved.comic = 'light';
     this.data = { ...DEFAULTS, ...saved, rev: 2, bindings: { ...DEFAULT_BINDINGS, ...(saved.bindings ?? {}) } };
   }
 

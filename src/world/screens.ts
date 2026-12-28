@@ -5,6 +5,7 @@ import {
   BoxGeometry, CanvasTexture, Group, InstancedBufferAttribute, InstancedMesh, Matrix4, MeshToonMaterial,
   PlaneGeometry, Quaternion, ShaderMaterial, SRGBColorSpace, UniformsLib, UniformsUtils, Vector3,
 } from 'three';
+import { drawAd } from './adart';
 import type { Screen } from './layout';
 import { worldGradient, worldUniforms } from './materials';
 import { skyUniform } from './sky';
@@ -110,31 +111,7 @@ function text(g: CanvasRenderingContext2D, s: string, x: number, y: number, size
 
 function poster(g: CanvasRenderingContext2D, ad: Ad, w: number, h: number) {
   const [a, b, small, from, to, ink, kind] = ad;
-  const wash = g.createLinearGradient(0, 0, w * 0.8, h);
-  wash.addColorStop(0, from);
-  wash.addColorStop(1, to);
-  g.fillStyle = wash; g.fillRect(0, 0, w, h);
-  // a soft studio light behind the product
-  const tall = h >= w * 0.9, even = tall && h < w * 1.2;
-  const mx = tall ? w * 0.5 : w * 0.77, my = tall ? h * (even ? 0.29 : 0.33) : h * 0.47;
-  const glow = g.createRadialGradient(mx, my, 4, mx, my, Math.min(w, h) * 0.7);
-  glow.addColorStop(0, 'rgba(255,255,255,0.28)');
-  glow.addColorStop(1, 'rgba(255,255,255,0)');
-  g.fillStyle = glow; g.fillRect(0, 0, w, h);
-  motif(g, kind, mx, my, Math.min(w, h) * (even ? 0.27 : 0.42), ink, to);
-  g.fillStyle = ink;
-  g.textBaseline = 'alphabetic';
-  if (tall) {
-    text(g, a, w / 2, h * 0.7, 56, w - 24, '900', 'center');
-    text(g, b, w / 2, h * 0.81, 56, w - 24, '900', 'center');
-    g.fillRect(w * 0.3, h * 0.845, w * 0.4, 4);
-    text(g, small, w / 2, h * 0.92, 24, w - 28, '600', 'center');
-  } else {
-    text(g, a, 26, h * 0.4, 72, w * 0.55);
-    text(g, b, 26, h * 0.7, 72, w * 0.55);
-    g.fillRect(28, h * 0.76, 90, 5);
-    text(g, small, 28, h * 0.91, 24, w * 0.56, '600');
-  }
+  drawAd(g, [a, b, small, from, to, ink], w, h, (x, y, s) => motif(g, kind, x, y, s, ink, to));
 }
 
 function atlas(): CanvasTexture {

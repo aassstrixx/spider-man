@@ -35,18 +35,18 @@ const NIGHT_LATEX = `
     // (broad and soft: anything narrow along a silhouette reads as a drawn line)
     outgoingLight += vec3(0.10, 0.19, 0.38) * smoothstep(0.2, 1.0, 1.0 - facing) * 0.22 * NIGHT * RIMLIGHT;`;
 
-/** the animated style's two-colour rim on the suit: warm and violet by day, cyan and magenta after dark */
+/** the painted style's two-colour rim on the suit: warm and violet by day, cyan and magenta after dark */
 const TOON_LATEX = `
     float grazing = smoothstep(0.45, 0.95, 1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0));
     float lightSide = smoothstep(-0.25, 0.3, dot(normal, normalize((viewMatrix * vec4(SUNDIR, 0.0)).xyz)));
     vec3 keyRim = mix(mix(vec3(0.04, 0.35, 0.55), vec3(0.95, 0.5, 0.22), lightSide), mix(vec3(0.85, 0.04, 0.26), vec3(0.02, 0.5, 0.82), lightSide), NIGHT);
-    outgoingLight += keyRim * grazing * mix(0.16, 0.22, NIGHT) * (1.0 + FALL) * KEYS;
+    outgoingLight += keyRim * grazing * mix(0.16, 0.22, NIGHT) * (1.0 + FALL) * PAINTED;
     // (and a little of the night's colour on the black, so that he does not become a hole)
-    outgoingLight += vec3(0.012, 0.009, 0.038) * (0.4 + 0.6 * grazing) * NIGHT * KEYS;`;
+    outgoingLight += vec3(0.012, 0.009, 0.038) * (0.4 + 0.6 * grazing) * NIGHT * PAINTED;`;
 
 /** GLSL to run after a figure's own shading has written outgoingLight */
 export function heroAfter(surface: string): string {
-  return surface === 'latex' || surface === 'mark' ? `if (PHOTO > 0.5) {${NIGHT_LATEX}\n}\nif (KEYS > 0.0) {${TOON_LATEX}\n}` : '';
+  return surface === 'latex' || surface === 'mark' ? `if (PHOTO > 0.5 && PAINTED < 0.5) {${NIGHT_LATEX}\n}\nif (PAINTED > 0.0) {${TOON_LATEX}\n}` : '';
 }
 
 /** GLSL for a figure's surface, to run before the lights are summed */

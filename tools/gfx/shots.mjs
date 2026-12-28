@@ -55,13 +55,13 @@ for (const cond of conds.split(',')) {
       const back = new V(...at).sub(new V(...to)).setY(0).normalize();
       p.teleport(new V(at[0] + back.x * 30, 200, at[2] + back.z * 30), 0);
       const eye = new V(...at);
-      g.world.prewarm(eye);
-      for (let i = 0; i < 40; i++) g.world.update(0.05, eye);
-      for (let i = 0; i < 40; i++) g.life.update(0.1, eye);
       cam.position.set(...at);
       cam.lookAt(new V(...to));
       cam.fov = 62;
       cam.updateProjectionMatrix();
+      g.world.prewarm(eye, cam);
+      for (let i = 0; i < 40; i++) g.world.update(0.05, eye, cam);
+      for (let i = 0; i < 40; i++) g.life.update(0.1, eye, cam);
       g.env.update(eye, cam.position);
       if (g.post.mirrors) g.post.mirrors.haveProbe = false;
       g.render();

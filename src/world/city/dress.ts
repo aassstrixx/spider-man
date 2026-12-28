@@ -75,6 +75,12 @@ export function rooftop(b: Block, out: Prop[]) {
   if (r() < 0.08 && size > 200) put('skylight', 2);
   if (b.h > 110 && r() < 0.35) put('antenna', 2);
   if (size > 500 && r() < 0.2) put('duct', 3);
+  // here and there somebody has made a garden of their roof: boxes of green, a table, a seat
+  if (b.h < 70 && size > 150 && r() < (old ? 0.14 : 0.08)) {
+    for (let i = 3 + ((r() * 4) | 0); i > 0; i--) put('planterbox', 1.3, { color: LEAVES[(r() * LEAVES.length) | 0] });
+    if (r() < 0.7) put('cafe', 1.8, { color: ['#c83a2a', '#e8b030', '#2a6a9a', '#e8e0d0'][(r() * 4) | 0] });
+    if (r() < 0.5) put('bench', 1.6);
+  }
 }
 
 export interface Signal {
@@ -141,6 +147,40 @@ function plazaFittings(chunk: CityChunk, out: Prop[], spots: Spot[], skip: (x: n
   }
 }
 
+/**
+ * The lamp posts down both kerbs of a chunk's streets, where the road's paint
+ * expects their light. Apart from the rest of the dressing, so that the lights
+ * of the whole city can be set at their heads before any street is dressed.
+ */
+export function streetLamps(chunk: CityChunk, inSquare: (x: number, z: number) => boolean): Prop[] {
+  const out: Prop[] = [];
+  for (const s of chunk.streets) {
+    if (s.kind !== Kind.Street || s.points.length < 2) continue;
+    const mid = s.points[s.points.length >> 1];
+    if (inPark(mid[0], mid[1])) continue;
+    const [from, to] = crossing(s);
+    let total = 0;
+    for (let i = 1; i < s.points.length; i++) total += Math.hypot(s.points[i][0] - s.points[i - 1][0], s.points[i][1] - s.points[i - 1][1]);
+    const out_ = s.width / 2 + 0.7, shift = s.shift ?? 0, surveyed = ((s.marks ?? 0) & Marks.Surveyed) !== 0;
+    let done = 0;
+    for (let i = 1; i < s.points.length; i++) {
+      const [ax, az] = s.points[i - 1], [bx, bz] = s.points[i];
+      const L = Math.hypot(bx - ax, bz - az);
+      if (L < 0.5) continue;
+      const dx = (bx - ax) / L, dz = (bz - az) / L, nx = -dz, nz = dx;
+      for (const side of [-1, 1]) {
+        for (let u = 16; u < total; u += 32) {
+          if (u < done || u >= done + L || u <= from || u >= total - to) continue;
+          const v = side * out_ + shift, x = ax + dx * (u - done) + nx * v, z = az + dz * (u - done) + nz * v;
+          if (!inSquare(x, z) && !(surveyed && onRoadway(x, z))) out.push(prop('lamp', x, 0, z, Math.atan2(-nx * side, -nz * side)));
+        }
+      }
+      done += L;
+    }
+  }
+  return out;
+}
+
 export function dressChunk(chunk: CityChunk, inSquare: (x: number, z: number) => boolean): Dressing {
   const steps = dressSteps(chunk, inSquare);
   for (;;) {
@@ -174,6 +214,8 @@ export function* dressSteps(chunk: CityChunk, inSquare: (x: number, z: number) =
   yield;
   const lights = signals(chunk, props);
   yield;
+  props.push(...streetLamps(chunk, inSquare));
+  yield;
   for (const s of chunk.streets) {
     if (++n % 4 === 0) yield;
     if (s.kind !== Kind.Street || s.points.length < 2) continue;
@@ -199,11 +241,6 @@ export function* dressSteps(chunk: CityChunk, inSquare: (x: number, z: number) =
       const clear = (u: number) => u > from + 6 && u < total - to - 6;
       for (const side of [-1, 1]) {
         const facing = Math.atan2(-nx * side, -nz * side);
-        // lamps, where the road's paint expects their light
-        for (let u = 16; u < total; u += 32) {
-          const p = at(u, side * (half + 0.7));
-          if (p && u > from && u < total - to && !inSquare(p[0], p[1]) && footway(p)) props.push(prop('lamp', p[0], 0, p[1], facing));
-        }
         if (s.park > (side < 0 ? 0 : 1) && !((s.marks ?? 0) & Marks.Closed)) {
           for (let u = from + 9; u < total - to - 9; u += 6.8) {
             const taken = r() < 0.55, taxi = r() < 0.22, van = r() < 0.16, color = CARS[(r() * CARS.length) | 0];

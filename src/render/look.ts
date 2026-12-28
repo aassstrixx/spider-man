@@ -28,59 +28,31 @@ export interface Look {
   colour: number;
   /** 10: a clean edge of light on the figures, warm towards the sun and cool away from it, 0..1 */
   rim: number;
-  /** 11: Ben-Day dots on the surfaces, in the shade and along the edge of the light, 0..1 */
-  dots: number;
-  /** 12: pen strokes on the surfaces turned away from the sun, 0..1 */
-  hatch: number;
-  /** 13: colour plates out of register with distance, in place of a lens's blur, 0..1 */
-  plates: number;
-  /** 14: coloured key and rim light: warm sun, violet shade, a second colour round things, 0..1 */
-  keys: number;
-  /** 15: the far city and sky painted with a loose brush, 0..1 */
-  brush: number;
-  /** 16: lamps and screens glow in dots, 0..1 */
-  glowDots: number;
-  /** 17: fine pen lines on near creases, 0..1 */
-  lines: number;
-  /** 18: the city itself painted: flat planes with brush dabs, windows merging into shapes,
-   * accent strokes on some roofs, streaked reflections, a brushed sky, 0..1 */
+  /** 11: painted as an animated comic: saturated hours with their own skies, a hue for every
+   * house, coloured key and rim light, distance in flat layers, 0..1 */
   paint: number;
 }
 
 const effects = { bloom: true, volumetric: true, wet: true, grading: true };
-const unprinted = { dots: 0, hatch: 0, plates: 0, keys: 0, brush: 0, glowDots: 0, lines: 0, paint: 0 };
-
 export const STYLES: Record<Comic, Look> = {
   /** the drawn page the game began with */
-  full: { photo: false, ink: 1, halftone: 1, cel: 1, offset: 1, colour: 0, rim: 0, ...effects, ...unprinted },
+  full: { photo: false, ink: 1, halftone: 1, cel: 1, offset: 1, colour: 0, rim: 0, paint: 0, ...effects },
   /**
-   * The game's own look, comic and realism: real light and surfaces, figures lit
-   * in soft steps with a clean edge of light, and printed colour. No lines, dots
-   * or plate offset: on a screen they read as dirt and pixels.
+   * The game's own look, comic and realism: real light and materials, figures lit
+   * in soft steps, and over them the palette, light and haze of a painted comic
+   * film (see docs/spiderverse-look.md). No lines, dots, plate offset or motion
+   * blur: on a screen they read as dirt, pixels and broken buildings.
    */
-  light: { photo: true, ink: 0, halftone: 0, cel: 0.6, offset: 0, colour: 1, rim: 1, ...effects, ...unprinted },
+  light: { photo: true, ink: 0, halftone: 0, cel: 0.6, offset: 0, colour: 1, rim: 1, paint: 1, ...effects },
   /** realism alone */
-  off: { photo: true, ink: 0, halftone: 0, cel: 0, offset: 0, colour: 0, rim: 0, ...effects, ...unprinted },
-  /**
-   * The animated film: painted skies and saturated hours, light in flat steps,
-   * printed dots and strokes, plates out of register for distance, coloured
-   * key and rim. No outlines and no motion blur. See docs/spiderverse-look.md.
-   */
-  toon: { photo: false, ink: 0, halftone: 0, cel: 1, offset: 0, colour: 0, rim: 0, ...effects,
-    dots: 1, hatch: 1, plates: 1, keys: 1, brush: 1, glowDots: 1, lines: 0, paint: 1 },
+  off: { photo: true, ink: 0, halftone: 0, cel: 0, offset: 0, colour: 0, rim: 0, paint: 0, ...effects },
 };
 
 export const look: Look = { ...STYLES.light };
 
-/** dots and strokes are sized against a 720p picture; 0 while something else than the picture is drawn */
-export function printScale(scale: number) {
-  skyData[21 * 3 + 1] = scale;
-}
-
 /** hand the switches the shaders read to them, and let the sky follow */
 export function publishLook() {
-  skyData.set([look.photo ? 1 : 0, look.cel, look.wet ? 1 : 0, look.rim, look.dots, look.hatch, look.keys], 19 * 3);
-  skyData[22 * 3] = look.paint;
+  skyData.set([look.photo ? 1 : 0, look.cel, look.wet ? 1 : 0, look.rim, look.paint], 19 * 3);
   sky.apply();
 }
 

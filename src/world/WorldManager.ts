@@ -15,9 +15,9 @@ import { Harbour } from './boats';
 import { parkFill, parkGround, parkSolids, parkSquares, parkWall, parkWater } from './city/park';
 import { Quads, roofAt, shellGeometry, trim } from './city/buildings';
 import { buildingsNear, CHUNK, chunksNear, data, inRing, onLand, ringArea, type CityChunk } from './city/data';
-import { dressChunk, dressSteps, roofSpot, kerbs } from './city/dress';
+import { dressChunk, dressSteps, streetLamps, roofSpot, kerbs } from './city/dress';
 import { frontage } from './city/frontage';
-import { plantSteps, type Planting } from './city/greenery';
+import { plantSteps, smallParkLamps, type Planting } from './city/greenery';
 import { landSheet, parkSheet, pierWorks, quaySheet, Sheet, streetSheets, surveySheets, WATER_Y } from './city/ground';
 import { landmarks } from './city/landmarks';
 import { cityMap } from './city/map';
@@ -26,6 +26,10 @@ import { composeSquare, glowMesh } from './city/boards';
 import { signage, standLegs } from './city/signage';
 import { buildSquare, inSquare } from './city/square';
 import { Detail } from './detail';
+import { Birds } from './birds';
+import { Planes } from './planes';
+import { ParkWorks } from './parkWorks';
+import { Relief } from './relief';
 import { streetModels } from './streetModels';
 import { signal, signalClock } from './traffic';
 import type { Signal } from './city/dress';
@@ -36,6 +40,7 @@ import { propStyles, signPlane } from './props';
 import { NightLights } from './nightLights';
 import { bulbs, lampCones } from './scenery';
 import { buildScreens } from './screens';
+import { sky } from './sky';
 import { bakeSunShade } from './sunShade';
 import { signAtlas, signRect } from './textures';
 import { Fleet, NEAR_CAR, vehicles, type VehicleName } from './vehicleModels';
@@ -53,6 +58,7 @@ const RANGE: Partial<Record<PropKind, number>> = {
   shop_a: 150, shop_b: 140, shop_c: 140, shop_d: 150, fruitstand: 100, flowerstand: 90, halal: 160, menuboard: 70, hatch: 80, shed: 240,
   areaway: 90, binstore: 90, bike: 80, bikedock: 120, pipes: 90, litter: 42, freight: 90,
   shrub: 95, yew: 120, hedge: 90, bed: 65, bedwild: 70, ivywall: 150, planterbox: 95, vegbed: 90, reeds: 120, rock: 220,
+  playset: 200, swings: 200, sandbox: 110, boulder: 260, lily: 80, rowboat: 260, blanket: 100, backstop: 260,
 };
 /** what has leaves, drawn with the foliage material */
 const LEAFY = new Set<PropKind>(['tree', 'shrub', 'yew', 'hedge', 'bed', 'bedwild', 'ivywall', 'planterbox', 'vegbed', 'reeds']);
@@ -128,6 +134,11 @@ export class WorldManager {
   readonly grapple = new Grapple((x, z) => playEdge(x, z).d > -20);
   private rain: Rain;
   private detail: Detail;
+  private relief: Relief;
+  readonly birds: Birds;
+  private planes: Planes;
+  private works: ParkWorks;
+  private was = new Vector3();
   private solids: Solids;
   private styles = propStyles();
   private facade = facadeMaterial(true);
@@ -177,6 +188,9 @@ export class WorldManager {
 
   readonly harbour: Harbour;
   private nightLights!: NightLights;
+  private bridgeLights: Vector3[] = [];
+  private squareLamps: Prop[] = [];
+  private parkLamps: Generator<Prop[] | void, void> | null = null;
 
   constructor(private scene: Scene, private physics: Physics) {
     this.signMat = new MeshBasicMaterial({ map: signAtlas(), color: new Color(1.08, 1.08, 1.08), side: DoubleSide, alphaTest: 0.35 });
@@ -194,11 +208,16 @@ export class WorldManager {
     const shaded = new Set(['tree', 'tree1', 'tree2', 'lamp', 'signal', 'cart', 'busstop', 'kiosk', 'cafe', 'planter', 'subway', 'clockpost', 'flag', 'mailbox']);
     for (const [name, geometry] of streetModels) table[name] = { ...table[name], geometry, shadow: shaded.has(name) };
     table.cafe1 = table.cafe;
+    table.boulder = table.rock;
     for (const name of ['tree', 'tree1', 'tree2', 'tree3', 'tree4', 'shrub', 'yew', 'hedge']) this.treeFar.set(table[name]!.geometry, streetModels.get(`${name}_far`)!);
     table.kiosk!.solid = [3.1, 2.6, 1.7, 1.3];
     scene.add(this.lenses);
     this.lenses.frustumCulled = false;
     this.detail = new Detail(physics, this.styles);
+    this.relief = new Relief(scene, this.propMat);
+    this.birds = new Birds(scene);
+    this.planes = new Planes(scene);
+    this.works = new ParkWorks(scene, this.propMat, (p) => this.styles[p.kind]?.geometry);
     this.city = {
       roofs: [], spots: [], screens: [], stops: [], doors: [],
       zones: data.index.parks.filter((p) => p.rings[0]).map((p) => {
@@ -218,6 +237,7 @@ export class WorldManager {
     this.harbour = new Harbour(scene, this.propMat, this.solidMat, physics, this.grapple);
     this.city.map = cityMap();
     this.standTrees();
+    this.buildNightLights();
     this.waiting = [...data.chunks];
     this.rain = new Rain(scene, physics);
     bakeSunShade(this.city.start.x, this.city.start.z);
@@ -358,7 +378,10 @@ export class WorldManager {
     stone.side = DoubleSide;
     this.scene.add(new Mesh(parkWall().geometry(), stone));
     for (const { vertices, indices } of parkSolids()) this.physics.addTrimesh(vertices, indices);
-    for (const [i, j] of parkSquares()) data.ensure(i, j);
+    for (const [i, j] of parkSquares()) {
+      data.ensure(i, j);
+      this.works.add(parkFill(i, j)!.props);
+    }
   }
 
   private buildBridges() {
@@ -376,14 +399,37 @@ export class WorldManager {
       this.grapple.addMesh(mesh);
     }
     this.scene.add(bulbs(lights, 0.2, '#ffe0b0', 2.8));
-    this.nightLights = new NightLights(lights);
+    this.bridgeLights = lights;
+  }
+
+  /** the city's far lights, with a glow on the head of every lamp post there is or will be */
+  private buildNightLights() {
+    const posts: Prop[] = [...this.squareLamps];
+    for (const chunk of data.chunks) {
+      for (const p of streetLamps(chunk, inSquare)) posts.push(p);
+      for (const p of parkFill(chunk.i, chunk.j)?.props ?? []) if (p.kind === 'lamp') posts.push(p);
+    }
+    this.nightLights = new NightLights(this.bridgeLights, posts);
     this.scene.add(this.nightLights.group);
+    this.parkLamps = smallParkLamps(this.city.start.x, this.city.start.z);
+    // (those about the start at once, the rest a little every frame)
+    this.lightParks(120);
+  }
+
+  private lightParks(budget: number) {
+    const until = performance.now() + budget;
+    while (this.parkLamps && performance.now() < until) {
+      const step = this.parkLamps.next();
+      if (step.done) this.parkLamps = null;
+      else if (step.value) this.nightLights.addPosts(step.value);
+    }
   }
 
   /** lit boards on the walls round the square */
   private buildScreens() {
     const boards = composeSquare();
     this.city.screens = boards.screens;
+    this.relief.avoid(boards.screens);
     if (!boards.screens.length) return;
     this.detail.add([], boards.screens);
     const group = buildScreens(boards.screens);
@@ -415,6 +461,7 @@ export class WorldManager {
     this.detail.add(square.props);
     this.hook(square.props);
     this.squareProps = group;
+    this.squareLamps = square.props.filter((p) => p.kind === 'lamp');
     this.city.spots.push(...square.spots);
   }
 
@@ -438,10 +485,21 @@ export class WorldManager {
 
   /** hang a list of props: signs as meshes of their own, all else as pieces to be scattered (see place) */
   private buildProps(props: Prop[]): Group {
+    const steps = this.propSteps(props);
+    for (;;) {
+      const step = steps.next();
+      if (step.done) return step.value;
+    }
+  }
+
+  /** the same a little at a time: a square of the great park holds many thousands */
+  private *propSteps(props: Prop[]): Generator<void, Group> {
     const g = new Group();
     const groups = new Map<PropKind, Prop[]>();
     const pieces: Piece[] = (g.userData.pieces = []);
+    let n = 0;
     for (const p of props) {
+      if (++n % 700 === 0) yield;
       if (p.kind === 'sign' || p.kind === 'vsign' || p.kind === 'clock') {
         let list = groups.get(p.kind);
         if (!list) groups.set(p.kind, (list = []));
@@ -472,6 +530,8 @@ export class WorldManager {
 
   /** a fitting or a tree as a piece to be scattered */
   private piece(p: Prop): Piece | null {
+    // (park works are drawn square by square, see parkWorks.ts)
+    if (p.works) return null;
     const style = this.styles[(p.kind === 'tree' && p.variant ? `tree${p.variant}` : p.kind === 'cafe' && p.variant ? 'cafe1' : p.kind) as PropKind];
     if (!style) return null;
     const leaved = LEAFY.has(p.kind), tree = p.kind === 'tree', simple = this.treeFar.get(style.geometry);
@@ -481,9 +541,9 @@ export class WorldManager {
       matrix, color: p.color, tree,
       // (a range is from the thing itself, a little beyond its kind's)
       range: (RANGE[p.kind] ?? 300) + (SMALL.has(p.kind) ? 30 : 100),
-      swap: tree ? TREE_SWAP : simple ? BUSH_SWAP : p.kind === 'cafe' ? 34 : 48,
+      swap: p.swap ?? (tree ? TREE_SWAP : simple ? BUSH_SWAP : p.kind === 'cafe' ? 34 : 48),
       // (bushes and flowers throw none, nor what never did)
-      casts: tree || (!leaved && !!style.shadow),
+      casts: !p.shadeless && (tree || (!leaved && !!style.shadow)),
     };
   }
 
@@ -503,7 +563,7 @@ export class WorldManager {
       lamp: [[0, 0, 0, 0, 6.4, 0, 0.1], [0, 6.6, 0.3, 0, 6.6, 1.5, 0.08]], tree: [[0, 0, 0, 0, 3, 0, 0.2]], antenna: [[0, 0, 0, 0, 16, 0, 0.12]],
     };
     // (a line takes no hold of a bush or a flower)
-    const flat = new Set<PropKind>(['grate', 'bags', 'skylight', ...[...SMALL].filter((k) => !HOLDS.has(k))]);
+    const flat = new Set<PropKind>(['grate', 'bags', 'skylight', 'kite', 'dog', 'dogsit', 'flowerbed', 'chalk', 'parkfence', 'parasol', 'picnictable', 'volleynet', ...[...SMALL].filter((k) => !HOLDS.has(k))]);
     const m = new Matrix4(), q = new Quaternion(), pos = new Vector3(), scale = new Vector3(), up = new Vector3(0, 1, 0);
     const a = new Vector3(), b = new Vector3();
     const enter = (p: Prop) => {
@@ -608,9 +668,10 @@ export class WorldManager {
     const street = signage(chunk);
     standLegs(q, street.legs);
     const boards = street.screens.length ? buildScreens(street.screens) : null;
+    this.relief.avoid(street.screens);
     for (const p of street.props) props.push(p);
     yield;
-    const group = this.buildProps(props.filter((p) => p.kind !== 'car' && p.kind !== 'van'));
+    const group = yield* this.propSteps(props.filter((p) => p.kind !== 'car' && p.kind !== 'van'));
     yield;
 
     // ---- everything is ready: into the city with it
@@ -699,6 +760,12 @@ export class WorldManager {
     worldUniforms.uTime.value += dt;
     this.rain.update(dt, focus, this.detailRadius);
     this.harbour.update(dt, focus);
+    // (how fast the player goes tells the birds how early to be off)
+    const moved = this.was.distanceTo(focus);
+    // (a jump across the city is no rush at them)
+    this.birds.update(dt, focus, dt > 0 && moved < 12 ? moved / dt : 0);
+    this.was.copy(focus);
+    this.planes.update(dt, focus, worldUniforms.uNight.value);
     bakeSunShade(focus.x, focus.z);
     this.stream(focus, 1);
     this.show(focus, eye);
@@ -707,7 +774,8 @@ export class WorldManager {
   private show(focus: Vector3, eye?: PerspectiveCamera) {
     const k = this.detailRadius / 260;
     const view = this.detailRadius < 200 ? VIEW.low : this.detailRadius < 300 ? VIEW.medium : VIEW.high;
-    this.nightLights.update(focus, view, worldUniforms.uNight.value);
+    this.nightLights.update(focus, view, worldUniforms.uNight.value, Math.max(sky.air.fog, sky.air.storm));
+    this.lightParks(0.8);
     for (const t of this.tiles) {
       const d = away(focus.x, focus.z, t.x, t.z, TILE / 2);
       t.shell.visible = d < view;
@@ -725,6 +793,8 @@ export class WorldManager {
     }
     // (the crowns fold away just where the trees stand in leaf, so both are settled together)
     if (eye && this.scatter.update(eye, focus, k, LEAF_RANGE * k)) this.leafAt.value.set(focus.x, focus.z, LEAF_RANGE * k);
+    if (eye) this.relief.update(eye, k);
+    this.works.update(focus, k);
     this.fleet.begin();
     const reach = (RANGE.car ?? 300) * k;
     for (const n of this.near.values()) {
@@ -759,7 +829,8 @@ export class WorldManager {
     for (const chunk of data.chunks) {
       const trees = [
         ...chunk.trees.filter((t) => !inPark(t.x, t.z)).map((t) => ({ x: t.x, y: 0, z: t.z, k: 0.62 + Math.min(t.trunk, 36) / 44, w: 1 })),
-        ...(parkFill(chunk.i, chunk.j)?.props ?? []).filter((p) => p.kind === 'tree').map((p) => ({ x: p.x, y: p.y, z: p.z, k: p.sy, w: p.variant === 1 ? 0.8 : 1 })),
+        // (the park's crowns are drawn broad, a wood's broadest, to read as cover from above)
+        ...(parkFill(chunk.i, chunk.j)?.props ?? []).filter((p) => p.kind === 'tree').map((p) => ({ x: p.x, y: p.y, z: p.z, k: p.sy, w: (p.sx / p.sy) * (p.variant === 1 || p.variant === 3 ? 0.8 : 1) * (p.swap ? 1.3 : 1.1) })),
       ];
       if (!trees.length) continue;
       const key = this.canopyKey(chunk);
@@ -865,6 +936,7 @@ export class WorldManager {
   prewarm(focus: Vector3, eye: PerspectiveCamera) {
     this.stream(focus, 99);
     this.solidify(focus, undefined, undefined, undefined, true);
+    this.works.update(focus, this.detailRadius / 260, true);
     this.update(0, focus, eye);
   }
 

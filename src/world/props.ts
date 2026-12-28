@@ -1,7 +1,7 @@
 // Geometry library for everything that is not a plain building volume. Wall props
 // are authored with the wall at z = 0 and +z pointing outwards.
 import {
-  BufferGeometry, ConeGeometry, CylinderGeometry, ExtrudeGeometry, Float32BufferAttribute, IcosahedronGeometry, CircleGeometry, Matrix4, PlaneGeometry,
+  BufferAttribute, BufferGeometry, ConeGeometry, CylinderGeometry, ExtrudeGeometry, Float32BufferAttribute, IcosahedronGeometry, CircleGeometry, Matrix4, OctahedronGeometry, PlaneGeometry,
   Shape, SphereGeometry, TorusGeometry, Vector3,
 } from 'three';
 import type { PropKind } from './layout';
@@ -536,11 +536,176 @@ function bandstand(): BufferGeometry {
   return paint(parts);
 }
 
+/** a garden pavilion: eight posts, a rail, and a pointed roof */
+function gazebo(): BufferGeometry {
+  const white = '#d8d4c6';
+  const parts: Part[] = [[cyl(3.1, 3.3, 0.35, 0, 0.17, 0, 8), '#9a948a'], [new ConeGeometry(3.7, 1.7, 8).translate(0, 4.15, 0), '#3a6a72'], [cyl(3.4, 3.4, 0.2, 0, 3.25, 0, 8), white],
+    [new ConeGeometry(0.16, 0.8, 6).translate(0, 5.3, 0), '#c8a850'], [new SphereGeometry(0.14, 6, 4).translate(0, 3, 0), '#ffd088', 2.6]];
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2, b = a + Math.PI / 4;
+    parts.push([box(0.14, 2.9, 0.14, Math.sin(a) * 2.85, 1.8, Math.cos(a) * 2.85), white]);
+    // (open on two sides)
+    if (i % 4) parts.push([beam([Math.sin(a) * 2.85, 1.25, Math.cos(a) * 2.85], [Math.sin(b) * 2.85, 1.25, Math.cos(b) * 2.85], 0.08), white]);
+  }
+  return paint(parts);
+}
+
+/** four metres of post-and-rail, a metre high, along x */
+function parkFence(): BufferGeometry {
+  const wood = '#4a3a2e';
+  const parts: Part[] = [];
+  for (const x of [-2, 0, 2]) parts.push([box(0.11, 1.05, 0.11, x, 0.52, 0), wood]);
+  for (const y of [0.5, 0.92]) parts.push([box(4, 0.08, 0.06, 0, y, 0), '#5a4838']);
+  return paint(parts);
+}
+
+/** an oval bed thick with flowers; the blooms take its colour */
+function flowerBed(): BufferGeometry {
+  const r = rng(53);
+  const parts: Part[] = [[cyl(1.9, 2.05, 0.16, 0, 0.08, 0, 10).scale(1, 1, 0.66), '#4a3424']];
+  for (let i = 0; i < 26; i++) {
+    const a = i * 2.4, far = Math.sqrt((i + 0.5) / 26);
+    const x = Math.cos(a) * far * 1.7, z = Math.sin(a) * far * 1.1;
+    if (i % 3 === 0) parts.push([new OctahedronGeometry(0.27 + r() * 0.1, 0).scale(1, 0.75, 1).translate(x, 0.24, z), i % 2 ? '#3f7a30' : '#549a3a']);
+    else parts.push([new OctahedronGeometry(0.14 + r() * 0.08, 0).translate(x, 0.36 + r() * 0.16, z), W]);
+  }
+  return paint(parts);
+}
+
+/** a plank table with a bench fixed either side */
+function picnicTable(): BufferGeometry {
+  const wood = '#9a6a40', dark = '#5a4030';
+  const parts: Part[] = [[box(1.8, 0.08, 0.8, 0, 0.76, 0), wood]];
+  for (const z of [-0.66, 0.66]) parts.push([box(1.8, 0.07, 0.28, 0, 0.45, z), wood]);
+  for (const x of [-0.65, 0.65]) parts.push([box(0.08, 0.74, 0.5, x, 0.37, 0), dark], [box(0.08, 0.07, 1.55, x, 0.4, 0), dark]);
+  return paint(parts);
+}
+
+/** a football goal, five metres wide, its mouth to +z */
+function goal(): BufferGeometry {
+  const white = '#e8e8e4', net = '#b8bcc0';
+  const parts: Part[] = [[box(5.1, 0.1, 0.1, 0, 2.05, 0), white], [box(5, 0.04, 0.04, 0, 1.9, -1.1), white]];
+  for (const x of [-2.5, 2.5]) parts.push([box(0.1, 2.1, 0.1, x, 1.05, 0), white], [beam([x, 2.05, 0], [x, 1.9, -1.1], 0.04), white], [beam([x, 1.9, -1.1], [x, 0, -1.5], 0.04), white]);
+  for (let x = -2.2; x <= 2.21; x += 0.55) parts.push([beam([x, 1.9, -1.1], [x, 0, -1.5], 0.015), net]);
+  for (const y of [0.4, 0.9, 1.4]) parts.push([box(5, 0.015, 0.015, 0, y, -1.5 + (y / 1.9) * 0.4), net]);
+  return paint(parts);
+}
+
+/** a volleyball net on two poles, eight metres along x */
+function volleyNet(): BufferGeometry {
+  const parts: Part[] = [];
+  for (const x of [-4, 4]) parts.push([cyl(0.06, 0.07, 2.6, x, 1.3, 0, 6), '#d8a030']);
+  for (const y of [1.5, 1.75, 2.0, 2.25, 2.45]) parts.push([box(8, y > 2.4 ? 0.09 : 0.015, 0.02, 0, y, 0), '#e8e8e4']);
+  for (let x = -3.6; x <= 3.61; x += 0.4) parts.push([box(0.015, 0.95, 0.015, x, 1.98, 0), '#c8ccd0']);
+  return paint(parts);
+}
+
+/** a sun umbrella stuck in the grass; its cloth takes its colour */
+function parasol(): BufferGeometry {
+  return paint([[cyl(0.03, 0.03, 1.9, 0, 0.95, 0, 5), '#d8d8d8'], [new ConeGeometry(1.25, 0.42, 8).translate(0, 2.05, 0), W], [cyl(1.26, 1.26, 0.07, 0, 1.82, 0, 8), '#f4efe4']]);
+}
+
+/** a kite on its line: the flyer stands at the origin, the kite rides high ahead */
+function kite(): BufferGeometry {
+  const at: [number, number, number] = [0, 13, 7];
+  const tri = (a: number[], b: number[], c: number[]) => {
+    const g = new BufferGeometry();
+    g.setAttribute('position', new BufferAttribute(new Float32Array([...a, ...b, ...c, ...a, ...c, ...b]), 3));
+    g.computeVertexNormals();
+    return g;
+  };
+  const [x, y, z] = at;
+  const top = [x, y + 1.1, z + 0.3], left = [x - 0.75, y + 0.25, z], right = [x + 0.75, y + 0.25, z], foot = [x, y - 0.9, z - 0.3], mid = [x, y + 0.25, z];
+  const parts: Part[] = [[beam([0, 1.3, 0.2], [x, y, z], 0.015), '#d8d8d8'],
+    [tri(top, left, mid), W, 0.25], [tri(top, mid, right), '#f4d040', 0.25], [tri(left, foot, mid), '#3ab0e0', 0.25], [tri(mid, foot, right), W, 0.25]];
+  for (let i = 1; i < 5; i++) parts.push([tri([x + Math.sin(i * 1.9) * 0.3, y - 0.9 - i * 0.55, z - 0.3 - i * 0.2], [x + 0.25, y - 1.05 - i * 0.55, z - 0.3 - i * 0.2], [x - 0.25, y - 1.05 - i * 0.55, z - 0.3 - i * 0.2]), i % 2 ? '#e8503c' : '#f4d040', 0.2]);
+  return paint(parts);
+}
+
+/** a dog facing +z: on its feet, or sat on its haunches; the coat takes its colour */
+export function dog(sat: boolean): BufferGeometry {
+  const nose = '#1c1418';
+  const parts: Part[] = [];
+  const body = (w: number, h: number, d: number, x: number, y: number, z: number, tilt = 0, color = W) => parts.push([box(w, h, d).rotateX(tilt).translate(x, y, z), color]);
+  if (sat) {
+    body(0.3, 0.3, 0.6, 0, 0.36, -0.06, -0.75);
+    body(0.34, 0.2, 0.3, 0, 0.12, -0.2);
+    for (const x of [-0.1, 0.1]) body(0.08, 0.42, 0.09, x, 0.21, 0.2);
+    body(0.07, 0.07, 0.34, 0, 0.06, -0.46);
+  } else {
+    body(0.28, 0.28, 0.66, 0, 0.45, -0.04);
+    for (const x of [-0.1, 0.1]) for (const z of [-0.3, 0.24]) body(0.08, 0.34, 0.09, x, 0.17, z);
+    body(0.07, 0.07, 0.34, 0, 0.66, -0.46, 0.7);
+  }
+  const up = sat ? 0.12 : 0;
+  body(0.24, 0.23, 0.24, 0, 0.66 + up, 0.33);
+  body(0.13, 0.11, 0.18, 0, 0.61 + up, 0.52);
+  body(0.07, 0.06, 0.04, 0, 0.64 + up, 0.62, 0, nose);
+  for (const x of [-0.11, 0.11]) body(0.06, 0.16, 0.09, x, 0.76 + up, 0.29, 0, '#8a7a70');
+  return paint(parts);
+}
+
 /** a clump of crowns, for the far view of a park; unit size */
 function copse(): BufferGeometry {
   const r = rng(29);
   const parts: Part[] = [[box(0.08, 0.5, 0.08, 0, 0.25, 0), '#3a2a24']];
   for (let i = 0; i < 6; i++) parts.push([new IcosahedronGeometry(0.28 + r() * 0.16, 0).translate((r() - 0.5) * 0.7, 0.7 + r() * 0.3, (r() - 0.5) * 0.7), i % 2 ? '#ffffff' : '#c8c8c8']);
+  return paint(parts);
+}
+
+/** a little rowing boat with its oars out; the hull takes its colour */
+function rowboat(): BufferGeometry {
+  const hull = new Shape();
+  hull.moveTo(0, 1.55); hull.quadraticCurveTo(0.8, 0.9, 0.72, -0.2); hull.lineTo(0.5, -1.35); hull.lineTo(-0.5, -1.35); hull.lineTo(-0.72, -0.2); hull.quadraticCurveTo(-0.8, 0.9, 0, 1.55);
+  const shell = new ExtrudeGeometry(hull, { depth: 0.34, bevelEnabled: false, curveSegments: 5 }).rotateX(Math.PI / 2).translate(0, 0.3, 0);
+  const inside = shell.clone().scale(0.82, 0.3, 0.86).translate(0, 0.23, 0);
+  const parts: Part[] = [[shell, W], [inside, '#7a5434']];
+  for (const z of [-0.8, 0.1]) parts.push([box(1.06, 0.06, 0.26, 0, 0.37, z), '#c8a070']);
+  for (const s of [-1, 1]) parts.push([box(1.5, 0.05, 0.06).rotateZ(-s * 0.16).translate(s * 1.3, 0.33, 0.1), '#c8a070'], [box(0.42, 0.03, 0.18).rotateZ(-s * 0.16).translate(s * 2.1, 0.2, 0.1), '#c8a070']);
+  return paint(parts);
+}
+
+/** water lily pads, with a flower among them */
+function lily(): BufferGeometry {
+  const r = rng(71);
+  const parts: Part[] = [];
+  for (let i = 0; i < 7; i++) {
+    const a = i * 2.4, far = 0.15 + i * 0.16;
+    parts.push([new CircleGeometry(0.2 + r() * 0.14, 7, r() * 6, Math.PI * 1.8).rotateX(-Math.PI / 2).translate(Math.cos(a) * far, 0.02 + i * 0.001, Math.sin(a) * far), i % 2 ? '#3a7a30' : '#4a8a38']);
+  }
+  parts.push([new ConeGeometry(0.11, 0.1, 6, 1, true).rotateX(Math.PI).translate(0.3, 0.09, 0.1), '#f8e8f0'], [new SphereGeometry(0.035, 5, 3).translate(0.3, 0.1, 0.1), '#f0c830']);
+  return paint(parts);
+}
+
+/** a blanket spread on the grass, with a basket and a bottle on it */
+function blanket(): BufferGeometry {
+  const parts: Part[] = [[box(1.9, 0.03, 1.6, 0, 0.02, 0), W], [box(1.92, 0.032, 0.14, 0, 0.022, -0.45), '#f4efe4'], [box(1.92, 0.032, 0.14, 0, 0.022, 0.45), '#f4efe4'],
+    [box(0.42, 0.26, 0.3, 0.1, 0.16, 0.05), '#a8743c'], [box(0.06, 0.2, 0.03, 0.1, 0.36, 0.05), '#8a5a2c'], [cyl(0.05, 0.05, 0.28, -0.25, 0.18, -0.1, 6), '#2a6a4a']];
+  return paint(parts);
+}
+
+/** the wire cage behind home plate */
+function backstop(): BufferGeometry {
+  const steel = '#5a626a';
+  const parts: Part[] = [];
+  for (const [ax, az, bx, bz] of [[-4.4, 1.4, -2.2, 0], [-2.2, 0, 2.2, 0], [2.2, 0, 4.4, 1.4]]) {
+    const L = Math.hypot(bx - ax, bz - az), n = Math.round(L / 0.55);
+    for (let i = 0; i <= n; i++) {
+      const x = ax + ((bx - ax) * i) / n, z = az + ((bz - az) * i) / n;
+      parts.push([box(i % n ? 0.025 : 0.1, 4, i % n ? 0.025 : 0.1, x, 2, z), steel]);
+    }
+    for (const y of [0.1, 1.1, 2.1, 3.1, 4]) parts.push([beam([ax, y, az], [bx, y, bz], y === 4 ? 0.08 : 0.025), steel]);
+    parts.push([beam([ax, 4, az], [ax * 0.9, 4.9, az + 1.3], 0.06), steel], [beam([bx, 4, bz], [bx * 0.9, 4.9, bz + 1.3], 0.06), steel], [beam([ax * 0.9, 4.9, az + 1.3], [bx * 0.9, 4.9, bz + 1.3], 0.06), steel]);
+  }
+  return paint(parts);
+}
+
+/** a square of sand in a timber rim, with a bucket and two little heaps */
+function sandbox(): BufferGeometry {
+  const parts: Part[] = [[box(3.2, 0.08, 3.2, 0, 0.04, 0), '#d8bc84']];
+  for (const s of [-1.65, 1.65]) parts.push([box(0.22, 0.3, 3.52, s, 0.15, 0), '#8a5a38'], [box(3.08, 0.3, 0.22, 0, 0.15, s), '#8a5a38']);
+  parts.push([new ConeGeometry(0.45, 0.35, 7).translate(-0.6, 0.24, 0.3), '#d0b078'], [new ConeGeometry(0.3, 0.26, 7).translate(0.5, 0.2, -0.7), '#d0b078'],
+    [cyl(0.16, 0.12, 0.24, 0.8, 0.2, 0.6, 7), '#d83a2a'], [box(0.08, 0.05, 0.4, 0.3, 0.11, 0.9), '#2a6ac8']);
   return paint(parts);
 }
 
@@ -593,6 +758,17 @@ export function propStyles(): Partial<Record<PropKind | 'tree1' | 'tree2' | 'caf
     fountain: { geometry: fountain(), shadow: true, far: true, solid: [8, 0.7, 8, 0.35] },
     bandstand: { geometry: bandstand(), shadow: true, far: true },
     copse: { geometry: copse(), far: true },
+    gazebo: { geometry: gazebo() },
+    parkfence: { geometry: parkFence() },
+    flowerbed: { geometry: flowerBed() },
+    picnictable: { geometry: picnicTable() },
+    goal: { geometry: goal() },
+    volleynet: { geometry: volleyNet() },
+    parasol: { geometry: parasol() },
+    kite: { geometry: kite() },
+    dog: { geometry: dog(false) },
+    dogsit: { geometry: dog(true) },
+    chalk: { geometry: paint([[box(1, 0.02, 0.16, 0, 0, 0), '#e8e8e0']]) },
     sawtooth: { geometry: paint([0, 1, 2, 3].flatMap((i) => [
       [prism([[0, 0], [0.25, 0], [0.25, 1]]).translate(-0.5 + i * 0.25, 0, 0), W] as Part,
       [box(0.012, 0.8, 0.94, -0.5 + i * 0.25 + 0.252, 0.45, 0), '#a8dcf0'] as Part,
@@ -662,6 +838,11 @@ export function propStyles(): Partial<Record<PropKind | 'tree1' | 'tree2' | 'caf
       [box(10, 0.025, 0.025, 0, 0, 0), '#2a2a32'],
       ...Array.from({ length: 17 }, (_, i) => [new ConeGeometry(0.2, 0.42, 3).rotateX(Math.PI).scale(1, 1, 0.12).translate(-4.6 + i * 0.575, -0.22, 0), ['#e8503c', '#f4c430', '#3a9a8a', '#f4efe4', '#7a5ac8'][i % 5]] as Part),
     ]) },
+    rowboat: { geometry: rowboat(), shadow: true },
+    lily: { geometry: lily() },
+    blanket: { geometry: blanket() },
+    backstop: { geometry: backstop(), shadow: true, solid: [4.4, 4, 0.2, 2] },
+    sandbox: { geometry: sandbox() },
     pond: { geometry: paint([[new CylinderGeometry(0.5, 0.5, 0.06, 28), '#060e1a', 0], [new TorusGeometry(0.5, 0.012, 5, 28).rotateX(Math.PI / 2).translate(0, 0.04, 0), '#8a8274']]), far: true },
   };
 }
