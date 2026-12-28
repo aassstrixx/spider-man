@@ -190,7 +190,7 @@ export class CameraController {
     if (mode === 'ground') want = Math.min(want, 2.85);
     if (mode === 'glide') want += 0.5;
     if (mode === 'wall' || mode === 'wallrun' || mode === 'ceiling') want = 3.1;
-    want += (3.35 + clamp((speed - 22) * 0.012, 0, 0.35) - want) * fly;
+    want += (3.75 + clamp((speed - 22) * 0.012, 0, 0.35) - want) * fly;
     want -= this.fall * 0.5;
     // the frame breathes with the arc: in close under load, out wide at the top
     want += this.apex * 0.4 - (swinging ? 0.3 * player.load * free : 0);
