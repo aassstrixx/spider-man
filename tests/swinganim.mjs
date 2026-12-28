@@ -54,7 +54,8 @@ await page.evaluate(() => {
   };
 });
 
-const run = await page.evaluate(() => {
+const run = await page.evaluate(async () => {
+  const { isTrick } = await import('/src/character/tricks.ts');
   const g = window.__game, p = g.player, A = window.A;
   A.start();
   const names = ['spine', 'chest', 'head', 'upperArmL', 'foreArmL', 'upperArmR', 'foreArmR', 'thighL', 'shinL', 'thighR', 'shinR'];
@@ -84,7 +85,7 @@ const run = await page.evaluate(() => {
     }
     r.knee = Math.max(r.knee, A.backwards('thighL', 'shinL', 'footL', 1), A.backwards('thighR', 'shinR', 'footR', 1));
     r.elbow = Math.max(r.elbow, A.backwards('upperArmL', 'foreArmL', 'handL', -1), A.backwards('upperArmR', 'foreArmR', 'handR', -1));
-    const trick = p.action && /flip|spin|twist|screw|barrel|cork|cart|layout|double|swan|pike|jack|star|scissor|fan|pir|axel|straddle|stag|coil|heron|knee|hurdle|pretzel|wall|webster|arabian|full|cannonball|eagle|butterfly|grab|rodeo|lotus|scorpion|windmill|torpedo|flare|kickout|gainer|snap|whirl|overhead|dive/.test(p.action.name);
+    const trick = p.action && isTrick(p.action.name);
     for (const n of names) {
       const q = A.bone(n).quaternion;
       // tricks are meant to be quick, and the throw of an arm is a snap by design

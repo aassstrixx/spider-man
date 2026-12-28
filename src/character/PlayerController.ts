@@ -7,7 +7,7 @@ import { AIMED_SLOPE, arcClear, attachImpulse, CLEARANCE, corridorOffset, findAn
 import { room, steerClear } from '../traversal/Avoid';
 import { findSkim, findTwin, sighted, SKIM_DIVE, SKIM_HEIGHT, SKIM_LEFT, SKIM_SPEED, type Bite } from '../traversal/LowRise';
 import { CLOSING, crouches, findPerch, pathAt, perchNear, plan, type Path, type Spot } from '../traversal/Perch';
-import { isTrick, STYLE_NAMES, styleGroup, trickGroup, TRICKS, Variety } from './tricks';
+import { howMany, isTrick, STYLE_NAMES, styleGroup, trickGroup, TRICKS, Variety } from './tricks';
 import { StuntTag } from '../fx/StuntTag';
 import { GAITS, gaitSpeed } from './gait';
 import { comic, HOLD, type Character } from './CharacterModel';
@@ -121,7 +121,12 @@ export class PlayerController {
   /** the trick now turning was a flourish on a fresh line */
   private quiet = false;
   /** the line just caught has not yet had its trick */
-  private catchDue = false;
+  /** turns to be made by himself on this line, and how many of them have been */
+  private catches = 0;
+  private caught = 0;
+  /** turns still to follow the first one of this flight; the next one armed is one of those */
+  private encores = 0;
+  private encore = false;
   private trickWait = 0;
   /** the button is asking for a line and there is nothing to take */
   noHook = false;
@@ -578,7 +583,7 @@ export class PlayerController {
     const mass = this.chest;
     this.leaveFooting();
     this.takeLine();
-    this.catchDue = false;
+    this.catches = 0;
     this.slung = false;
     this.anchor = this.lowAnchor(bite, 'skim');
     // on along the way he is going, never toward the spot
@@ -675,7 +680,7 @@ export class PlayerController {
     const flat = Math.hypot(this.vel.x, this.vel.z);
     this.leaveFooting();
     this.takeLine();
-    this.catchDue = false;
+    this.catches = 0;
     this.slung = true;
     const [lead, other] = this.swingArm === 'R' ? [twin.right, twin.left] : [twin.left, twin.right];
     this.anchor = this.lowAnchor(lead, 'sling');
@@ -774,7 +779,10 @@ export class PlayerController {
     this.diving = false;
     this.action = null;
     this.swingAge = 0;
-    this.catchDue = true;
+    this.catches = howMany(true);
+    this.caught = 0;
+    this.encores = 0;
+    this.encore = false;
     this.arc = -1;
     // never one of the last sets of shapes again
     this.shapes = +this.sets.pick(SHAPES.map((_, n) => String(n)));
@@ -951,16 +959,16 @@ export class PlayerController {
    * camera are as they would be without it.
    */
   private catchTrick(a: Anchor) {
-    if (this.catchDue && this.swingAge > 0.95) this.catchDue = false;
-    if (!this.catchDue || this.swingAge < 0.32 || this.action || this.diving || this.input.held('dive') || this.input.held('stunt')) return;
+    // (the first as the line takes him; a second, on some lines, well into the arc)
+    const second = this.caught === 1;
+    if (this.catches > this.caught && this.swingAge > (second ? 1.9 : 0.95)) this.catches = this.caught;
+    if (this.caught >= this.catches || this.swingAge < (second ? 1.2 : 0.32) || this.action || this.diving || this.input.held('dive') || this.input.held('stunt')) return;
     // how far the bottom of the arc will pass over what is below
     const floor = this.pos.y - this.clearance(0.6);
     if (this.clearance(0.6) < 7 || a.pivot.y - a.length - 1 - floor < 4) return;
-    this.catchDue = false;
+    this.caught++;
     const vy = this.vel.y, fast = Math.hypot(this.vel.x, this.vel.z) > 30;
-    const list: readonly string[] = vy > 3 ? ['line_flip', 'line_fan', 'line_scissor', 'line_heron', 'line_overhead']
-      : fast ? ['line_whirl', 'line_cork', 'line_stag', 'line_overhead', 'line_pretzel']
-        : ['line_spin', 'line_stag', 'line_pretzel', 'line_knees', 'line_scissor'];
+    const list: readonly string[] = vy > 3 ? TRICKS.lineRising : fast ? TRICKS.lineRacing : TRICKS.lineEasy;
     // decoration only: it earns nothing and joins no chain
     const name = this.tricks.pick(list);
     this.selfTrick = true;
@@ -977,11 +985,9 @@ export class PlayerController {
     const vy = this.vel.y, flat = Math.hypot(this.vel.x, this.vel.z);
     const headfirst = this.diving || this.input.held('dive') || vy < -17;
     const list: readonly string[] = headfirst ? TRICKS.dive
-      : Math.abs(this.turning) > 0.7 ? (this.turning > 0 ? [...TRICKS.left] : [...TRICKS.right])
-        : vy > 8 ? ['backflip', 'double', 'flip', 'gainer', 'full_out', 'eagle', 'webster', 'arabian', 'cannonball', 'lotus', 'straddle', 'knee_grab', 'heron', 'split_flip', 'pir_attitude', 'pir_close']
-          : vy < -22 ? ['swan', 'star', 'screw', 'scorpion', 'eagle', 'butterfly', 'pir_layback', 'pir_camel', 'stag_l', 'stag_r']
-            : flat > 28 ? ['coil_l', 'coil_r', 'corkscrew_l', 'corkscrew_r', 'reach_flip', 'rodeo', 'flare', 'butterfly', 'grab', 'kickout', 'axel_l', 'axel_r', 'stag_l', 'stag_r', 'hurdle_twist']
-              : [...TRICKS.none, ...TRICKS.forward, ...TRICKS.back];
+      : Math.abs(this.turning) > 0.7 ? (this.turning > 0 ? TRICKS.left : TRICKS.right)
+        : vy > 8 ? TRICKS.rising : vy < -22 ? TRICKS.falling : flat > 28 ? TRICKS.racing
+          : [...TRICKS.none, ...TRICKS.forward, ...TRICKS.back];
     let name = this.tricks.pick(list);
     if (!this.room(this.model.duration(name) + 0.1)) {
       // (nothing quick enough keeps the arms back: in a dive he turns no trick then)
@@ -989,6 +995,8 @@ export class PlayerController {
       name = this.tricks.pick(TRICKS.snap);
       if (!this.room(this.model.duration(name))) { this.trickWait = 0.15; return; }
     }
+    if (!this.encore) this.encores = howMany(false) - 1;
+    this.encore = false;
     this.turn(name, true);
   }
 
@@ -1068,6 +1076,12 @@ export class PlayerController {
         const done = this.action.name;
         this.action = null;
         if (isTrick(done) && !this.quiet && (this.mode === 'air' || this.mode === 'swing')) this.trickFinished();
+        // there may be another in him, after a breath
+        if (isTrick(done) && !this.quiet && this.selfTrick && this.mode === 'air' && this.encores > 0) {
+          this.encores--;
+          this.encore = this.trickDue = true;
+          this.trickWait = 0.06 + Math.random() * 0.3;
+        }
       }
     }
     if (this.frozen) { this.animate(dt); return; }

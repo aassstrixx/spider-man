@@ -24,7 +24,8 @@ async function fly(tricks) {
   await page.waitForSelector('#btn-play', { timeout: 240000 });
   await page.evaluate(() => { window.__game.manual = true; });
   await page.click('#btn-free');
-  const result = await page.evaluate(({ tricks, FLIGHTS, SECONDS }) => {
+  const result = await page.evaluate(async ({ tricks, FLIGHTS, SECONDS }) => {
+    const { isTrick } = await import('/src/character/tricks.ts');
     const g = window.__game, p = g.player, V = p.pos.constructor;
     g.life.update = () => {};
     g.ui.update = () => {};
@@ -67,7 +68,7 @@ async function fly(tricks) {
         if (p.mode === 'swing' && mode !== 'swing') lines++;
         mode = p.mode;
         const a = p.action;
-        const name = a && /^(twist|screw|star|scissor|butterfly|grab|lotus|scorpion|flare|flip|pike|double|swan|webster|arabian|cannonball|backflip|jackknife|gainer|full_out|eagle|kickout|rodeo|straddle|knee_grab|heron|split_flip|reach_flip|hurdle_twist|pir_\w+|axel_[lr]|stag_[lr]|coil_[lr]|corkscrew_[lr]|line_\w+|snap_\w+|dive_(twist|screw))$/.test(a.name) ? a : null;
+        const name = a && isTrick(a.name) ? a : null;
         if (name && name !== was) {
           shown.push(name.name);
           (p.mode === 'swing' ? onLine : after).push(name.name);
