@@ -1,7 +1,7 @@
 // Original character designs: palettes, costume colour zones and accessories.
 import { HAND_END_L, bonePos, type Vec3 } from '../src/character/rig';
 import { makeBody, merge, splitByField, rigid, decal, side, type Build, type Surface } from './body';
-import { emblemSurfaces, lensSurfaces, seat, suitSurfaces } from './hero';
+import { lensSurfaces, seat, suitSurfaces } from './hero';
 import { brows, curls, eyes, faceSurface, glints, hairMass, hex as hexRGB, maskSurface, skinColor, type RGB } from './head';
 import { cone, ellipsoid } from './sdf';
 
@@ -62,7 +62,7 @@ function seatHead(parts: Part[]) {
 }
 
 export function heroParts(pal: Palette, variant: 'hero' | 'echo'): Part[] {
-  const { body, hands, whole } = suitSurfaces();
+  const { body, hands } = suitSurfaces();
   const suit = () => pal.suit;
   const parts: Part[] = [body, ...hands].map((surface) => ({ surface, color: suit }));
 
@@ -74,9 +74,8 @@ export function heroParts(pal: Palette, variant: 'hero' | 'echo'): Part[] {
     // the rival keeps a single slit of light so the two read apart in a fight
     head.push({ surface: decal(mask.prims, mask.surface, [[-0.064, 1.679], [0.064, 1.679], [0.055, 1.664], [-0.055, 1.664]], 1, 0.0035, 0.003), color: () => pal.accent, glow: true, group: 'mask' });
   } else {
-    // his own mark, in red on the black
-    for (const e of emblemSurfaces(whole)) parts.push({ surface: e.surface, color: () => (e.dark ? '#93101f' : pal.accent), kind: 'mark' });
-    // and on the mask, two shards of the same red for eyes
+    // (his own mark is painted on the suit by the game, see tools/emblem.py)
+    // on the mask, two shards of the same red for eyes
     const tones = { rim: '#12050a', fill: pal.accent };
     for (const l of lensSurfaces(mask.surface)) head.push({ surface: l.surface, color: () => tones[l.tone], kind: 'mark', group: 'mask' });
     // unmasked: Niko's own face

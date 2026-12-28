@@ -1,7 +1,7 @@
 import {
   AnimationClip, AnimationMixer, BackSide, Bone, Color, Euler, Group, LoopOnce, LoopRepeat, Matrix4, Mesh,
   MeshBasicMaterial, MeshToonMaterial, Object3D, Quaternion, SkinnedMesh, Vector2, Vector3, Vector4,
-  type AnimationAction, type WebGLRenderer,
+  type AnimationAction, type WebGLRenderer, Texture, TextureLoader,
 } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js';
@@ -12,6 +12,7 @@ import heroUrl from '../assets/models/hero.glb?url';
 import echoUrl from '../assets/models/echo.glb?url';
 import gruntUrl from '../assets/models/grunt.glb?url';
 import bruteUrl from '../assets/models/brute.glb?url';
+import emblemUrl from '../assets/textures/emblem_a.png?url';
 import { BONES, FINGERS, clavicle, fingerQuat } from './rig';
 
 export type CharacterKind = 'hero' | 'echo' | 'grunt' | 'brute';
@@ -52,6 +53,8 @@ function mirrored(clip: AnimationClip): AnimationClip {
 export async function loadCharacters(progress: (p: number) => void): Promise<void> {
   const kinds = Object.keys(URLS) as CharacterKind[];
   let done = 0;
+  emblem.value = await new TextureLoader().loadAsync(emblemUrl);
+  emblem.value.anisotropy = 4;
   await Promise.all(kinds.map(async (k) => {
     const gltf = await parse(URLS[k]);
     if (k === 'hero') for (const c of [...gltf.animations]) if (/^(line_|hang_|swing|catch_|release)/.test(c.name)) gltf.animations.push(mirrored(c));
@@ -71,6 +74,9 @@ export const comic = { ink: { value: 1 }, dots: { value: 1 }, film: { value: 1 }
 
 /** the hero is drawn like a cartoon figure: a new pose twelve times a second */
 export const HOLD = 1 / 12;
+
+/** the spider painted on the suit; another painting can be put in its place */
+export const emblem = { value: null as Texture | null };
 
 /** how rain-soaked the figures look, 0..1 (the weather may drive it) */
 export const soak = { value: 1 };
@@ -107,27 +113,28 @@ function inkMaterial(uniforms: Record<string, { value: unknown }>, weight: numbe
 }
 
 /**
- * A pale edge just outside the pen line, so that the black figure stands off dark
- * streets and lit walls alike. Warm by day, a cool moonlit white after dark; it
- * grows a little as he gets smaller on screen.
+ * An edge of light just outside the pen line, so that the black figure stands off
+ * dark streets and lit walls alike: cool down one side of him, red down the other.
+ * It grows a little as he gets smaller on screen.
  */
 function haloMaterial(uniforms: Record<string, { value: unknown }>): MeshBasicMaterial {
   const mat = new MeshBasicMaterial({ color: '#ffffff', side: BackSide, polygonOffset: true, polygonOffsetFactor: 4, polygonOffsetUnits: 16 });
   mat.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, uniforms, { uView: view, uInk: comic.ink, uSky: skyUniform });
-    s.vertexShader = 'uniform vec2 uView; uniform float uInk;\n' + s.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
+    s.vertexShader = 'uniform vec2 uView; uniform float uInk; varying float vSide;\n' + s.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
       #ifdef USE_SKINNING
         vec2 haloDir = -transformedNormal.xy;
         haloDir /= max(length(haloDir), 1e-4);
+        vSide = haloDir.x;
         float near = 0.022 * projectionMatrix[1][1] * uView.y * 0.5 / max(gl_Position.w, 0.1);
         float inkPx = min(uView.y * 0.0021, near);
         float edgePx = min(uView.y * 0.0024, near * 1.2) * mix(0.8, 1.2, smoothstep(5.0, 14.0, gl_Position.w));
         gl_Position.xy += haloDir * (inkPx + edgePx) * uInk * 2.0 / uView * gl_Position.w;
         if (uInk <= 0.0) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
       #endif`);
-    s.fragmentShader = GLSL_SKY + 'uniform float uCamo;\n' + s.fragmentShader.replace('#include <opaque_fragment>', `
+    s.fragmentShader = GLSL_SKY + 'uniform float uCamo; varying float vSide;\n' + s.fragmentShader.replace('#include <opaque_fragment>', `
       if (uCamo > 0.3) discard;
-      outgoingLight = mix(vec3(0.92, 0.84, 0.72), vec3(0.42, 0.66, 1.0), NIGHT);
+      outgoingLight = mix(mix(vec3(0.62, 0.8, 1.0), vec3(1.0, 0.09, 0.1), smoothstep(-0.25, 0.25, vSide)), mix(vec3(0.3, 0.55, 1.0), vec3(0.9, 0.05, 0.12), smoothstep(-0.25, 0.25, vSide)), NIGHT);
       #include <opaque_fragment>`);
   };
   mat.customProgramCacheKey = () => 'char-halo';
@@ -212,6 +219,20 @@ const PAINT = `
  */
 const CLOTH = `
   float inside(float d) { float a = fwidth(d) + 1e-5; return smoothstep(-a, a, d); }
+  /**
+   * The spider painted across his chest, and larger across his back (see
+   * tools/emblem.py): x paint, y glow, z how deep a red. Laid on from the front
+   * and from behind, so it keeps to the trunk and moves with it.
+   */
+  vec3 suitMark(vec3 p, vec3 rn) {
+    float front = smoothstep(0.04, 0.3, rn.z), back = smoothstep(0.04, 0.3, -rn.z);
+    float trunk = 1.0 - smoothstep(0.138, 0.156, abs(p.x));
+    vec2 q = p.z > -0.02 ? p.xy : vec2(-p.x, (p.y - 1.262) / 1.1 + 1.262);
+    q.x /= p.z > -0.02 ? 1.0 : 1.1;
+    vec2 uv = (q - vec2(-0.17, 1.07)) / vec2(0.34, 0.38);
+    float within = step(0.0, uv.x) * step(uv.x, 1.0) * step(0.0, uv.y) * step(uv.y, 1.0);
+    return texture2D(uEmblem, uv).rgb * (p.z > -0.02 ? front : back) * trunk * within;
+  }
   /** straight from (x0, y0) to (x1, y1), for x between them */
   float facet(float x, float x0, float y0, float x1, float y1) { return mix(y0, y1, clamp((x - x0) / (x1 - x0), 0.0, 1.0)); }
   /**
@@ -297,10 +318,18 @@ const SHADING: Record<Exclude<Surface, 'glow'>, string> = {
   latex: `
     vec3 base = diffuseColor.rgb;
     float rough = 0.38;
+    vec3 mark = vec3(0.0);
+    float red = 0.0;
     if (uSuit > 0.5) {
       vec2 cut = suitCut(vRest);
-      base = mix(base, vec3(0.45, 0.009, 0.018), cut.x);
-      base = mix(base, vec3(0.15, 0.003, 0.009), cut.y);
+      mark = suitMark(vRest, vRestN);
+      // deep satin black, not wet latex
+      base = vec3(0.003, 0.0034, 0.0058);
+      rough = 0.6;
+      base = mix(base, vec3(0.6, 0.008, 0.018), cut.x);
+      base = mix(base, vec3(0.16, 0.002, 0.008), cut.y);
+      base = mix(base, mix(vec3(0.75, 0.008, 0.016), vec3(0.16, 0.001, 0.006), mark.z), mark.x);
+      red = max(cut.x * (1.0 - cut.y), mark.x * (1.0 - 0.75 * mark.z));
     }
     ${GLOSS}
     // drawn styles: the light on the latex in flat steps with a brushed edge, the
@@ -323,12 +352,33 @@ const SHADING: Record<Exclude<Surface, 'glow'>, string> = {
     }
     // far from the camera the rim widens and brightens, or he would sink into dark walls
     float far = smoothstep(5.0, 14.0, length(vViewPosition));
+    if (uSuit > 0.5) {
+      // painted like a panel of a film: the form picked out in cool brush
+      // strokes that run down the body, broad and faint, then narrow and bright
+      float stroke = paintNoise(vRest * vec3(84.0, 11.0, 46.0)) * 0.7 + paintNoise(vRest * vec3(190.0, 24.0, 110.0)) * 0.3 - 0.5;
+      float key = dot(n, vec3(-0.53, 0.5, 0.685)) + stroke * 0.13;
+      float counter = dot(n, vec3(0.82, 0.12, 0.56)) + stroke * 0.12;
+      // under the mirrored sky of latex the black would turn grey: most of it goes
+      painted = mix(painted, base * (sky * 0.5 + sunCol * ndl * 0.34), 0.72 * (1.0 - red));
+      vec3 cool = vec3(0.002, 0.004, 0.012) * smoothstep(0.66, 0.72, key) + vec3(0.007, 0.014, 0.04) * smoothstep(0.87, 0.9, key)
+        + vec3(0.075, 0.14, 0.3) * smoothstep(0.962, 0.976, key) + vec3(0.004, 0.007, 0.022) * smoothstep(0.91, 0.95, counter);
+      painted += cool * (1.0 - red) * (0.8 + 0.25 * (1.0 - far));
+      // the red holds its colour in shade and at night, and glows round the spider
+      painted = mix(painted, painted * (0.78 + 0.5 * stroke) + base * 0.42, red);
+      painted += vec3(0.85, 0.012, 0.03) * mark.y * (0.055 + 0.2 * far);
+    }
     // (the style can switch this edge of light off, see render/look.ts)
     painted += smoothstep(0.62 - 0.14 * far, 0.95, 1.0 - nv) * uRim * (0.1 + 0.22 * far) * (PHOTO > 0.5 ? RIMLIGHT : 1.0);
+    // the hero's drawn edge of light: a thin cool line down the side of him turned
+    // left on screen, a red one down the side turned right
+    if (uSuit > 0.5) {
+      vec3 edgeLight = mix(vec3(0.3, 0.52, 0.95), vec3(0.95, 0.04, 0.06), smoothstep(-0.2, 0.2, n.x));
+      painted = mix(painted, edgeLight, 0.85 * smoothstep(0.71, 0.8, 1.0 - nv) * (PHOTO > 0.5 ? RIMLIGHT : 1.0));
+    }
     // rain: thin runs creeping down the latex and beads that catch the light
     float run = paintNoise(vec3(vRest.x * 70.0, vRest.y * 11.0 + uTime * 0.7, vRest.z * 70.0));
     float bead = paintNoise(vRest * 130.0 + vec3(0.0, uTime * 0.25, 0.0));
-    painted += (skyCol + sunCol * 0.2) * 0.022 * (smoothstep(0.73, 0.8, run) * 0.6 + smoothstep(0.8, 0.86, bead)) * uSoak;
+    painted += (skyCol + sunCol * 0.2) * 0.022 * (smoothstep(0.73, 0.8, run) * 0.6 + smoothstep(0.8, 0.86, bead) * (1.0 - uSuit)) * uSoak * (1.0 - 0.6 * uSuit);
     outgoingLight = painted;`,
   skin: `${PAINT}
     // faces take broader, gentler steps than cloth, without the brush grain, so features don't break up
@@ -404,9 +454,9 @@ export class Character {
         ? new MeshBasicMaterial({ vertexColors: true, color: new Color(1.5, 1.5, 1.5) })
         : new MeshToonMaterial({ vertexColors: true, gradientMap: toonGradient() });
       mat.onBeforeCompile = (s) => {
-        Object.assign(s.uniforms, this.uniforms, { uView: view, uDots: comic.dots, uSoak: soak, uFilm: comic.film, uSuit: { value: this.kind === 'hero' ? 1 : 0 } });
-        s.vertexShader = 'varying vec3 vRest;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvRest = position;');
-        s.fragmentShader = 'uniform vec3 uRim; uniform float uCamo; uniform float uTime; uniform float uFlash; uniform vec2 uView; uniform float uDots; uniform float uSoak; uniform float uFilm; uniform float uSuit; varying vec3 vRest;\n' + NOISE + CLOTH +
+        Object.assign(s.uniforms, this.uniforms, { uView: view, uDots: comic.dots, uSoak: soak, uFilm: comic.film, uSuit: { value: this.kind === 'hero' ? 1 : 0 }, uEmblem: emblem });
+        s.vertexShader = 'varying vec3 vRest; varying vec3 vRestN;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvRest = position;\nvRestN = normal;');
+        s.fragmentShader = 'uniform vec3 uRim; uniform float uCamo; uniform float uTime; uniform float uFlash; uniform vec2 uView; uniform float uDots; uniform float uSoak; uniform float uFilm; uniform float uSuit; uniform sampler2D uEmblem; varying vec3 vRest; varying vec3 vRestN;\n' + NOISE + CLOTH +
           s.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
             ${heroPhoto(surface)}`).replace('#include <opaque_fragment>', `
             ${surface === 'glow' ? '' : PHOTO_SURFACES.has(surface) ? `if (PHOTO < 0.5) {${SHADING[surface]}}` : `{${SHADING[surface]}}`}
