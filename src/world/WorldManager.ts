@@ -12,7 +12,7 @@ import { Grapple } from '../traversal/Grapple';
 import type { MapSource } from '../ui/mapData';
 import { buildBridge } from './bridge';
 import { Harbour } from './boats';
-import { parkFill, parkGround, parkSolids, parkSquares, parkWall, parkWater } from './city/park';
+import { PARK_PATCH, parkFill, parkGround, parkSolids, parkSquares, parkWall, parkWater } from './city/park';
 import { Quads, roofAt, shellGeometry, trim } from './city/buildings';
 import { buildingsNear, CHUNK, chunksNear, data, inRing, onLand, ringArea, type CityChunk } from './city/data';
 import { dressChunk, dressSteps, streetLamps, roofSpot, kerbs } from './city/dress';
@@ -79,6 +79,8 @@ const CANOPIES = ['#3f7236', '#4a7c34', '#55863a', '#37663a', '#5e8434', '#2f5c3
 const SPREAD = TILE * 2;
 /** how near a tree's own shape is drawn, and a bush's */
 const TREE_SWAP = 85, BUSH_SWAP = 45;
+/** how near a patch of the park must be to have its ground drawn finely */
+const PARK_NEAR = 450;
 /** roughly how far the city is drawn, by quality */
 const VIEW = { low: 1700, medium: 2800, high: 3900 };
 
@@ -153,6 +155,8 @@ export class WorldManager {
   private plane = signPlane();
   private ground = [0, 1, 2, 3, 4].map((layer) => cityGroundMaterial(layer));
   private tiles: Tile[] = [];
+  /** the ground of the great park, fine and coarse, patch by patch */
+  private parkPatches: { x: number; z: number; far: boolean; mesh: Mesh }[] = [];
   private ground_: { x: number; z: number; meshes: Mesh[] }[] = [];
   /** the crowns seen from afar, one mesh to a big square of the city (and one for its part of the great park) */
   private canopy = new Map<string, Canopy>();
@@ -193,7 +197,7 @@ export class WorldManager {
   private parkLamps: Generator<Prop[] | void, void> | null = null;
 
   constructor(private scene: Scene, private physics: Physics) {
-    this.signMat = new MeshBasicMaterial({ map: signAtlas(), color: new Color(1.08, 1.08, 1.08), side: DoubleSide, alphaTest: 0.35 });
+    this.signMat = new MeshBasicMaterial({ map: signAtlas(), color: new Color(1.08, 1.08, 1.08), side: DoubleSide, alphaTest: 0.35, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -24 });
     this.signMat.onBeforeCompile = (s) => {
       s.vertexShader = 'attribute vec4 aCell;\n' + s.vertexShader.replace('#include <uv_vertex>', '#include <uv_vertex>\n#ifdef USE_MAP\n  vMapUv = aCell.xy + uv * aCell.zw;\n#endif');
     };
@@ -364,7 +368,14 @@ export class WorldManager {
 
   /** the big park: its land, water, wall and the solid ground under them */
   private buildCentralPark() {
-    for (const { sheet, layer } of parkGround()) this.add(sheet, layer);
+    for (const far of [false, true]) {
+      for (const { sheet, layer, i, j } of parkGround(far)) {
+        const mesh = this.add(sheet, layer);
+        if (!mesh) continue;
+        mesh.visible = false;
+        this.parkPatches.push({ x: (i + 0.5) * PARK_PATCH, z: (j + 0.5) * PARK_PATCH, far, mesh });
+      }
+    }
     const lakes = parkWater();
     if (lakes) {
       // (pulled forward past everything laid on the ground, which is pulled forward too)
@@ -780,6 +791,10 @@ export class WorldManager {
       const d = away(focus.x, focus.z, t.x, t.z, TILE / 2);
       t.shell.visible = d < view;
       t.shell.castShadow = d < 80;
+    }
+    for (const t of this.parkPatches) {
+      const d = away(focus.x, focus.z, t.x, t.z, PARK_PATCH / 2);
+      t.mesh.visible = t.far ? d >= PARK_NEAR * k && d < view : d < PARK_NEAR * k;
     }
     for (const t of this.ground_) {
       const visible = away(focus.x, focus.z, t.x, t.z, SPREAD / 2) < view;

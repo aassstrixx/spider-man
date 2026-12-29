@@ -31,6 +31,11 @@ float h21(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); 
 float vnoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h21(i), h21(i + vec2(1.0, 0.0)), f.x), mix(h21(i + vec2(0.0, 1.0)), h21(i + vec2(1.0, 1.0)), f.x), f.y); }
 // box filtered stripe: 1 inside [a,b] of a repeating cell, antialiased
 float band(float x, float a, float b){ float w = fwidth(x) + 1e-4; return smoothstep(a - w, a + w, x) - smoothstep(b - w, b + w, x); }
+// step(from, fract(x)) averaged over the pixel: far off, stripes melt into their mean instead of shimmering
+float pulses(float x, float from){
+  float w = max(fwidth(x), 1e-4), d = 1.0 - from, a = x - 0.5 * w, b = x + 0.5 * w;
+  return clamp(((floor(b) - floor(a)) * d + max(fract(b) - from, 0.0) - max(fract(a) - from, 0.0)) / w, 0.0, 1.0);
+}
 `;
 
 /** the colour a building's lamps burn: the same sum as `crownHue` in city/buildings.ts */
@@ -712,7 +717,7 @@ export function cityGroundMaterial(layer: number): MeshToonMaterial {
             col = mix(col, metal, iron);
             col *= 1.0 - 0.45 * cover * band(d, 0.43, 0.5) * detail;
           } else if (kind == 2) {
-            line = max(band(a, halfW - 0.7, halfW - 0.55), band(abs(fract((across + travel) / 3.4) - 0.5), 0.47, 0.5) * step(0.55, fract(along / 9.0)) * step(a, travel - 1.0));
+            line = max(band(a, halfW - 0.7, halfW - 0.55), band(abs(fract((across + travel) / 3.4) - 0.5), 0.47, 0.5) * pulses(along / 9.0, 0.55) * step(a, travel - 1.0));
             if (both) yellow = band(a, 0.12, 0.32);
           } else {
             // metres past the near edge of the crossing street at whichever end is closer
@@ -724,12 +729,12 @@ export function cityGroundMaterial(layer: number): MeshToonMaterial {
               float lane = travel * 2.0 / float(lanes);
               float at = (across + travel) / lane;
               line = (1.0 - smoothstep(0.05, 0.09, abs(at - floor(at + 0.5)) * lane)) * step(0.5, at) * step(at, float(lanes) - 0.5)
-                * step(0.5, fract(along / 7.0)) * mid * (both ? step(0.6, a) : 1.0);
+                * pulses(along / 7.0, 0.5) * mid * (both ? step(0.6, a) : 1.0);
             }
             if (park > 0.5) line = max(line, band(a, travel - 0.06, travel + 0.06) * mid);
             // a zebra crossing just clear of the corner, with a stop bar behind it
             if (len > 30.0 && halfW > 3.2) {
-              float zebra = band(end, 0.8, 3.8) * step(0.5, fract(across / 1.15)) * step(a, halfW - 0.5);
+              float zebra = band(end, 0.8, 3.8) * pulses(across / 1.15, 0.5) * step(a, halfW - 0.5);
               float stop = band(end, 4.8, 5.3) * step(a, halfW - 0.5);
               line = max(line, max(zebra, stop));
             }
@@ -757,9 +762,9 @@ export function cityGroundMaterial(layer: number): MeshToonMaterial {
           col = mix(col, vec3(0.12, 0.13, 0.035), smoothstep(0.55, 0.8, vnoise(p * 0.035 + 7.0)));
           stuff = 10; span = 2.8;
           col *= surfColour(stuff, st, span);
-          if (kind == 3) col *= 1.0 + 0.1 * step(0.5, fract((p.x + p.y * 0.3) / 7.0));
+          if (kind == 3) col *= 1.0 + 0.1 * pulses((p.x + p.y * 0.3) / 7.0, 0.5);
           if (kind == 8) col *= vec3(0.66, 0.7, 0.62) + 0.5 * smoothstep(0.55, 0.75, vnoise(p * 1.3)) * vec3(0.5, 0.35, 0.2);
-          if (kind == 10) col *= 1.15 + 0.12 * step(0.5, fract(p.x / 4.0));
+          if (kind == 10) col *= 1.15 + 0.12 * pulses(p.x / 4.0, 0.5);
           wet = 0.15;
         } else if (kind == 4) {
           stuff = 15; span = 2.5;

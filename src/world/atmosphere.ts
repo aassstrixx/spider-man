@@ -73,8 +73,10 @@ ShaderChunk.fog_fragment = /* glsl */`
         float murk = (1.0 - exp(-max(dist - 14.0, 0.0) * 0.0085)) * FOGGY * mix(1.0, 0.45, smoothstep(40.0, 260.0, up));
         gl_FragColor.rgb = mix(gl_FragColor.rgb, uSky[18] + haze * 0.25, murk);
       }
-      vec3 beyond = skyGradient(normalize(vec3(ray.x, max(ray.y, 0.0) * 0.5 + 0.035, ray.z)), cameraPosition.xz);
-      gl_FragColor.rgb = mix(gl_FragColor.rgb, beyond * 0.95, smoothstep(ff * 0.6, ff * 1.45, dist) * 0.85);
+      if (dist > ff * 0.6) {
+        vec3 beyond = skyGradient(normalize(vec3(ray.x, max(ray.y, 0.0) * 0.5 + 0.035, ray.z)), cameraPosition.xz);
+        gl_FragColor.rgb = mix(gl_FragColor.rgb, beyond * 0.95, smoothstep(ff * 0.6, ff * 1.45, dist) * 0.85);
+      }
     } else if (PHOTO > 0.5) {
       // clear air: things pale and cool evenly with distance, sooner in weather
       vec3 air = mix(hazeColor(fw), horizonColor(fw), 0.35 + 0.4 * t * t);

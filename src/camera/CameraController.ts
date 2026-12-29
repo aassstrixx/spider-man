@@ -253,6 +253,9 @@ export class CameraController {
     cam.rotateZ(this.roll);
     const fov = 62 + clamp((speed - 12) * 0.2, 0, 9) + fly * clamp((speed - 20) * 0.15, 0, 4) + this.fall * 4 + player.load * (3 + fly) - this.apex * 3 + this.punch;
     cam.fov += (fov - cam.fov) * damp(6, dt);
+    // (as far out as the room behind him allows: depth is told apart the better for it far off, so
+    // that things lying close together there do not flicker)
+    cam.near = clamp(dist * 0.1, 0.15, 0.35);
     cam.updateProjectionMatrix();
   }
 }

@@ -172,12 +172,15 @@ function cut(poly: P[], a: P, b: P, c: P): P[] {
 
 class Drapes {
   /** by layer and patch of ground */
-  readonly sheets = new Map<string, { sheet: Sheet; layer: number }>();
+  readonly sheets = new Map<string, { sheet: Sheet; layer: number; i: number; j: number }>();
+
+  /** `cell` is how finely the ground follows the height field, `lift` how far each layer stands above the last */
+  constructor(private cell = CELL, private lift = 0.004) {}
 
   private sheet(layer: number, x: number, z: number): Sheet {
-    const key = `${layer}:${Math.floor(x / PATCH)},${Math.floor(z / PATCH)}`;
+    const i = Math.floor(x / PATCH), j = Math.floor(z / PATCH), key = `${layer}:${i},${j}`;
     let s = this.sheets.get(key);
-    if (!s) this.sheets.set(key, (s = { sheet: new Sheet(), layer }));
+    if (!s) this.sheets.set(key, (s = { sheet: new Sheet(), layer, i, j }));
     return s.sheet;
   }
 
@@ -186,11 +189,12 @@ class Drapes {
     const surf: [number, number, number, number] = [kind, 0, 0, 0];
     const [a, b, c, d] = boundsOf(t);
     const edges: [P, P, P][] = [[t[0], t[1], t[2]], [t[1], t[2], t[0]], [t[2], t[0], t[1]]];
-    const i1 = Math.floor((b - x0) / CELL), j1 = Math.floor((d - z0) / CELL);
-    for (let j = Math.floor((c - z0) / CELL); j <= j1; j++) {
-      for (let i = Math.floor((a - x0) / CELL); i <= i1; i++) {
-        const x = x0 + i * CELL, z = z0 + j * CELL;
-        const p: P = [x, z], q: P = [x + CELL, z], r: P = [x + CELL, z + CELL], s: P = [x, z + CELL];
+    const cell = this.cell;
+    const i1 = Math.floor((b - x0) / cell), j1 = Math.floor((d - z0) / cell);
+    for (let j = Math.floor((c - z0) / cell); j <= j1; j++) {
+      for (let i = Math.floor((a - x0) / cell); i <= i1; i++) {
+        const x = x0 + i * cell, z = z0 + j * cell;
+        const p: P = [x, z], q: P = [x + cell, z], r: P = [x + cell, z + cell], s: P = [x, z + cell];
         for (const half of [[p, q, r], [p, r, s]] as [P, P, P][]) {
           let poly: P[] = half;
           for (const [e, f, g] of edges) {
@@ -199,7 +203,7 @@ class Drapes {
           }
           if (poly.length < 3) continue;
           const sheet = this.sheet(layer, x, z);
-          const ids = poly.map(([u, v]) => sheet.vertex(u, parkHeight(u, v) + 0.004 * layer, v, surf));
+          const ids = poly.map(([u, v]) => sheet.vertex(u, parkHeight(u, v) + this.lift * layer, v, surf));
           for (let n = 2; n < ids.length; n++) sheet.tri(ids[0], ids[n - 1], ids[n]);
         }
       }
@@ -251,10 +255,17 @@ function infields(): { home: P; from: number; sweep: number }[] {
   return out;
 }
 
-/** the surfaces of the park, patch by patch, with the layer each lies on */
-export function parkGround(): { sheet: Sheet; layer: number }[] {
+/** side of the patches the park's ground is split into */
+export const PARK_PATCH = PATCH;
+
+/**
+ * The surfaces of the park, patch by patch, with the layer each lies on. The
+ * `far` one is for patches at a distance: a grid four times as coarse, with
+ * only the drives and roads drawn across it.
+ */
+export function parkGround(far = false): { sheet: Sheet; layer: number; i: number; j: number }[] {
   if (!heights) build();
-  const { park } = data, d = new Drapes();
+  const { park } = data, d = far ? new Drapes(CELL * 4, 0.08) : new Drapes();
   const areas = park.areas, lines = park.lines;
   d.ring(park.outline, Surface.Lawn, 1);
   const cover: [string, Surface][] = [['wood', Surface.Wild], ['garden', Surface.Wild], ['grass', Surface.Lawn], ['sand', Surface.Sand], ['pitch', Surface.Field], ['diamond', Surface.Field], ['rock', Surface.Rock]];
@@ -269,7 +280,10 @@ export function parkGround(): { sheet: Sheet; layer: number }[] {
     d.ring(arc, Surface.Sand, 3);
   }
   const bands: [string, number, Surface, number][] = [['stream', 3, Surface.Rock, 2], ['bridle', 3.6, Surface.Sand, 3], ['path', 2.8, Surface.Path, 3], ['steps', 3, Surface.Stone, 4], ['drive', 9, Surface.Asphalt, 4], ['road', 11, Surface.Asphalt, 4], ['mall', 7, Surface.Plaza, 4]];
-  for (const [name, width, kind, layer] of bands) for (const l of lines[name] ?? []) d.band(l.p, l.w ?? width, kind, layer);
+  for (const [name, width, kind, layer] of bands) {
+    if (far && name !== 'drive' && name !== 'road') continue;
+    for (const l of lines[name] ?? []) d.band(l.p, l.w ?? width, kind, layer);
+  }
   return [...d.sheets.values()];
 }
 

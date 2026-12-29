@@ -157,6 +157,8 @@ function screenMaterial(): ShaderMaterial {
   uniforms.uSky = skyUniform;
   material = new ShaderMaterial({
     fog: true,
+    // (the housing and the wall lie a hair behind: far off the depth buffer cannot tell them apart)
+    polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -32,
     uniforms,
     vertexShader: `
       attribute vec4 aShow;      // kind, first tile, phase, mode
@@ -273,7 +275,7 @@ export function buildScreens(screens: Screen[]): Group {
     faces.setMatrixAt(i, m.compose(p.set(b.x, b.y, b.z), q, s.set(b.w, b.h, 1)));
     if (b.mode === 'paint') return;
     // the housing, from the wall out to just behind the face
-    p.set(b.x - Math.sin(b.rot) * 0.11, b.y, b.z - Math.cos(b.rot) * 0.11);
+    p.set(b.x - Math.sin(b.rot) * 0.16, b.y, b.z - Math.cos(b.rot) * 0.16);
     frames.setMatrixAt(edge++, m.compose(p, q, s.set(b.w + 0.18, b.h + 0.18, 0.2)));
   });
   plane.setAttribute('aShow', new InstancedBufferAttribute(show, 4));

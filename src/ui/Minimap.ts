@@ -53,7 +53,7 @@ export class Minimap {
   draw(dt: number, at: Vector3, camYaw: number, heroYaw: number, marks: MapMark[]) {
     this.clock -= dt;
     if (this.clock > 0) return;
-    this.clock = 1 / 24;
+    this.clock = 1 / 15;
     const c = this.canvas.getContext('2d');
     if (!c || !this.source) return;
     const mid = SIZE / 2, turn = camYaw - Math.PI;

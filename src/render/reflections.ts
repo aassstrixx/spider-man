@@ -165,8 +165,11 @@ export class Reflections {
     }
   }
 
-  /** leave out what a mirror cannot show or need not: particles, the ground itself, small things and the far city */
-  private trim(scene: Scene, eye: Vector3, far: number, flat: boolean): Object3D[] {
+  /**
+   * leave out what a mirror cannot show or need not: particles, the ground itself, small things and the far city.
+   * `strewn` is how far the things set out in numbers (cars, people, trees, fittings) are still drawn, 0 for none.
+   */
+  private trim(scene: Scene, eye: Vector3, far: number, flat: boolean, strewn: number): Object3D[] {
     const hidden: Object3D[] = [];
     const s = new Sphere();
     const walk = (o: Object3D) => {
@@ -179,10 +182,11 @@ export class Reflections {
         if (k === 'water') drop = true;
         else if (o instanceof InstancedMesh) {
           if (!geo.boundingBox) geo.computeBoundingBox();
-          if (o.boundingSphere) {
+          if (strewn === 0) drop = true;
+          else if (o.boundingSphere) {
             s.copy(o.boundingSphere).applyMatrix4(o.matrixWorld);
             const low = geo.boundingBox!.max.y - geo.boundingBox!.min.y < 0.7 && geo.type !== 'PlaneGeometry';
-            drop = s.center.distanceTo(eye) - s.radius > (low ? 60 : far);
+            drop = s.center.distanceTo(eye) - s.radius > (low ? 60 : Math.min(far, strewn));
           }
         } else if (mesh.frustumCulled) {
           if (!geo.boundingSphere) geo.computeBoundingSphere();
@@ -224,16 +228,16 @@ export class Reflections {
       u.uMirrorOn.value.set(0, 0);
       u.uMirrorG.value = u.uMirrorW.value = black;
 
-      if (this.probeLevel) this.capture(renderer, scene, eye);
-
       // a mirror every other frame is plenty: a stale one still carries the matrix it was drawn with
       this.tick ^= 1;
       const bare = (wantGround && !this.ground.fresh) || (wantWater && !this.water.fresh);
-      if ((wantGround || wantWater) && (this.tick || bare)) {
+      const mirrored = (wantGround || wantWater) && (this.tick === 1 || bare);
+      if (this.probeLevel) this.capture(renderer, scene, eye, mirrored);
+      if (mirrored) {
         // one mirror at a time: each keeps the matrix it was drawn with until its turn comes again
         const both = wantGround && wantWater;
         const mirror = both ? (this.turn++ % 2 ? this.water : this.ground) : wantGround ? this.ground : this.water;
-        const hidden = this.trim(scene, eye, this.level!.far, mirror === this.ground);
+        const hidden = this.trim(scene, eye, this.level!.far, mirror === this.ground, 220);
         mirror.render(renderer, scene, camera, this.level!.far);
         for (const o of hidden) o.visible = true;
       }
@@ -250,17 +254,22 @@ export class Reflections {
     this.counting = !!this.level;
   }
 
-  private capture(renderer: WebGLRenderer, scene: Scene, eye: Vector3) {
+  /** frames since a face of the panorama was last taken */
+  private since = 0;
+
+  private capture(renderer: WebGLRenderer, scene: Scene, eye: Vector3, busy: boolean) {
     const cube = this.cube!, cam = this.cubeCamera!, level = this.probeLevel!;
     // the first one, and after a jump, all at once; otherwise a face at a time
     const all = !this.haveProbe || eye.distanceTo(this.probeAt) > 90;
-    if (!all && this.frame % level.every) return;
+    // (a face waits for a frame that has no mirror to draw)
+    if (!all && (++this.since < level.every || busy)) return;
+    this.since = 0;
     if (cam.coordinateSystem !== renderer.coordinateSystem) {
       cam.coordinateSystem = renderer.coordinateSystem;
       cam.updateCoordinateSystem();
     }
     if (all) this.face = 0;
-    const hidden = this.trim(scene, eye, 450, false);
+    const hidden = this.trim(scene, eye, 350, false, 0);
     do {
       if (this.face === 0) this.taking.set(eye.x, Math.max(eye.y, 7), eye.z);
       cam.position.copy(this.taking);

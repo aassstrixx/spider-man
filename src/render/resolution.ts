@@ -5,8 +5,8 @@
 // (on low it is fixed, a little under).
 import type { Quality } from '../core/Settings';
 
-/** pixels a level starts with at most: about 1440p, and 4K on high */
-const BUDGET: Record<Quality, number> = { low: 1.2e6, medium: 3.8e6, high: 8.3e6 };
+/** pixels a level starts with at most: about 1440p, and a little over that on high */
+const BUDGET: Record<Quality, number> = { low: 1.2e6, medium: 3.8e6, high: 4.2e6 };
 /** of the window's own size: the least that is drawn when frames are slow */
 const FLOOR = 0.85;
 
@@ -45,16 +45,18 @@ export class Resolution {
     if (this.time < 2) return false;
     const mean = this.time / this.frames;
     this.frames = this.time = 0;
-    if (mean > 1 / 45 && this.now > this.least + 0.01) {
+    // (anything under some 55 a second is felt)
+    if (mean > 1 / 55 && this.now > this.least + 0.01) {
       this.ceiling = this.scale;
       // (a bigger step when far behind)
       this.scale *= mean > 1 / 30 ? 0.75 : 0.85;
       this.smooth = 0;
       return true;
     }
-    this.smooth = mean < 1 / 56 ? this.smooth + 1 : 0;
-    // (after a long spell without trouble, the size that once was too much is tried again)
-    if (this.smooth >= 3 && this.now < this.most - 0.01 && (this.scale * 1.15 < this.ceiling || this.smooth >= 12)) {
+    this.smooth = mean < 1 / 58 ? this.smooth + 1 : 0;
+    // (the size that once was too much, or near it, is tried again only after a minute without
+    // trouble: each change of size is itself a hitch)
+    if (this.smooth >= 3 && this.now < this.most - 0.01 && (this.scale * 1.15 < this.ceiling * 0.95 || this.smooth >= 30)) {
       this.scale *= 1.15;
       this.smooth = 0;
       return true;

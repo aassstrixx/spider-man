@@ -93,10 +93,16 @@ export class PostPipeline {
           vec2 px = unit / uRes;
           float here = nearness(uv);
           float line = 0.0, outer = 0.0; vec3 tint = vec3(0.0);
+          // the wider reach first: a surface with no step in it, most of the picture, is done with here
+          vec4 wide = vec4(nearness(uv - vec2(px.x * 3.2, 0.0)), nearness(uv + vec2(px.x * 3.2, 0.0)),
+                           nearness(uv - vec2(0.0, px.y * 3.2)), nearness(uv + vec2(0.0, px.y * 3.2)));
+          vec2 step_ = abs(vec2(wide.x + wide.y, wide.z + wide.w) - 2.0 * here);
+          float closest = max(here, max(max(wide.x, wide.y), max(wide.z, wide.w)));
+          if (max(step_.x, step_.y) < 0.045 * min(here, closest)) return p;
           // (two reaches, the nearer one stronger: a soft edge, not a step)
           for (int k = 0; k < 2; k++) {
             float r = k == 0 ? 1.3 : 3.2, weight = k == 0 ? 1.0 : 0.85;
-            vec4 s = vec4(nearness(uv - vec2(px.x * r, 0.0)), nearness(uv + vec2(px.x * r, 0.0)),
+            vec4 s = k == 1 ? wide : vec4(nearness(uv - vec2(px.x * r, 0.0)), nearness(uv + vec2(px.x * r, 0.0)),
                           nearness(uv - vec2(0.0, px.y * r)), nearness(uv + vec2(0.0, px.y * r)));
             // a flat surface seen at any angle cancels out here: only a step is left
             vec2 bend = vec2(s.x + s.y, s.z + s.w) - 2.0 * here;
@@ -118,6 +124,7 @@ export class PostPipeline {
                 : (high > low ? vec3(0.08, 0.62, 1.0) : vec3(0.8, 0.9, 1.0));
             }
           }
+          if (line <= 0.0 && outer <= 0.0) return p;
           // where something shines, or its glow lies on the air, the drawing gives way to the light
           float halo = luma(texture2D(tBloom, uv).rgb) * uBloom;
           outer *= 1.0 - 0.75 * smoothstep(0.04, 0.22, halo);
